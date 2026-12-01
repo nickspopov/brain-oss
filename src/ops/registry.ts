@@ -59,6 +59,9 @@ import {
   adminWebhookUpdateOp,
 } from './admin/webhooks.js';
 
+/** Owner name in operation texts (adapters reach ops/ only through the registry). */
+export { ownerRef, withOwner } from './owner.js';
+
 const ALL = [
   startHereOp,
   whoami,

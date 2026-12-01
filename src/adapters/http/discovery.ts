@@ -3,8 +3,7 @@
 // Everything is built from the registry and the process config; no DB data (space or agent names) here.
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Caller } from '../../ops/execute.js';
-import { ownerRef, withOwner } from '../../ops/owner.js';
-import { inputJsonSchema, listOps, outputJsonSchema, visibleOps } from '../../ops/registry.js';
+import { inputJsonSchema, listOps, outputJsonSchema, ownerRef, visibleOps, withOwner } from '../../ops/registry.js';
 import { CONTRACT_VERSION, SERVER_VERSION } from '../../version.js';
 import { authenticateRequest, presentedCredential, type AuthDeps } from './auth.js';
 import { sendCode } from './envelope.js';

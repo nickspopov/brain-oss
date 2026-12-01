@@ -3,8 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { AnyOp, ExecResult } from '../../ops/execute.js';
-import { withOwner } from '../../ops/owner.js';
-import { getOp, inputJsonSchema, renderOutput } from '../../ops/registry.js';
+import { getOp, inputJsonSchema, renderOutput, withOwner } from '../../ops/registry.js';
 
 /** `initialize.instructions`: a short memo for the agent. */
 export const MCP_INSTRUCTIONS = 'Call start_here once before using other Brain tools.';
