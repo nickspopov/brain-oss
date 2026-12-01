@@ -1,4 +1,4 @@
-// handoff_send, handoff_inbox, handoff_ack: messages between agents and Alice, with
+// handoff_send, handoff_inbox, handoff_ack: messages between agents and people, with
 // explicit acknowledgement. Reading a message uses the ordinary `read`.
 import { z } from 'zod';
 import { forbidden } from '../../core/errors.js';
@@ -17,6 +17,7 @@ import {
 } from '../../core/inbox.js';
 import { ackMessage, sendableRecipients, sendMessage } from '../../core/messages.js';
 import { defineOp } from '../define.js';
+import { OWNER } from '../owner.js';
 import { DocInfoSchema, IdSchema, IsoTime, RequestIdSchema, SlugSchema } from '../types.js';
 import { MISSING_ID, recheckDocReplay, RevNumber, writeCtx } from './common.js';
 import { quoted } from './llmtext.js';
@@ -70,9 +71,9 @@ export const EXTERNAL_RECIPIENT_WARNING = 'Recipient is EXTERNAL: no secrets, no
 
 export const handoffSendOp = defineOp({
   name: 'handoff_send',
-  summary: 'Send a message to another agent or to alice; the recipient acks it.',
+  summary: `Send a message to another agent or to ${OWNER}; the recipient acks it.`,
   description:
-    'Sends a message to one recipient (an agent name, or alice for the owner). The server stores it at ' +
+    `Sends a message to one recipient by exact principal name: an agent, or a person such as ${OWNER}. The server stores it at ` +
     '<space>/<to>/<date>-<title>.md with you as the sender; the recipient sees it on their next Brain call. ' +
     'space: a space with messages on; default handoff, or your only one, or the space of reply_to (an old inbox slug ' +
     'still works: it names its project space). ' +

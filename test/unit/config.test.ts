@@ -12,6 +12,9 @@ describe('config', () => {
     expect(c.limits.maxRequestBytes).toBe(2 * 1024 * 1024);
     expect(c.limits.ratePerMinute).toEqual({ write: 30, read: 300, search: 60 });
     expect(c.tokenDays).toBe(90);
+    expect(c.owner).toBeNull();
+    expect(loadConfig({ BRAIN_DEV: '1', BRAIN_OWNER: '' }).owner).toBeNull();
+    expect(loadConfig({ BRAIN_DEV: '1', BRAIN_OWNER: 'carol' }).owner).toBe('carol');
   });
 
   it('refuses a non-https origin without BRAIN_DEV', () => {
@@ -22,5 +25,6 @@ describe('config', () => {
   it('rejects invalid values', () => {
     expect(() => loadConfig({ BRAIN_DEV: '1', BRAIN_PORT: 'abc' })).toThrow(ConfigError);
     expect(() => loadConfig({ BRAIN_DEV: '1', BRAIN_TENANT: 'Bad Slug' })).toThrow(ConfigError);
+    expect(() => loadConfig({ BRAIN_DEV: '1', BRAIN_OWNER: 'Carol' })).toThrow(ConfigError);
   });
 });

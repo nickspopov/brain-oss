@@ -239,8 +239,8 @@ describe('tool list hygiene', () => {
 
 describe('docs point to start_here', () => {
   it('agents.md, llms.txt and admin_connect_guide: URL, header, "call start_here"', async () => {
-    expect(buildAgentsMd('https://b.example')).toContain('Call `start_here` once');
-    expect(buildLlmsTxt('https://b.example')).toContain('start_here');
+    expect(buildAgentsMd('https://b.example', null)).toContain('Call `start_here` once');
+    expect(buildLlmsTxt('https://b.example', null)).toContain('start_here');
     const g = await w.client('alice', 'rest').call<{ text: string }>('admin_connect_guide', { principal: 'alphabot' });
     expect(g.text).toContain(`Connect the MCP server "brain" at ${h.config.origin}/mcp/v1`);
     expect(g.text).toContain('"Authorization: Bearer <your token>"');

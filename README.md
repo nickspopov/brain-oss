@@ -61,7 +61,8 @@ Requires Docker with the compose plugin and a hostname pointing at the host.
 ```sh
 git clone https://github.com/nickspopov/brain-oss brain && cd brain/deploy
 cp .env.example .env && cp proxy.env.example proxy.env && chmod 600 .env proxy.env
-# set BRAIN_ORIGIN in .env and BRAIN_DOMAIN in proxy.env to your hostname
+# set BRAIN_ORIGIN in .env and BRAIN_DOMAIN in proxy.env to your hostname;
+# optionally BRAIN_OWNER=alice in .env, so agents know whom to message (default wording: "the owner")
 docker compose up -d --build
 docker compose exec brain node dist/src/cli.js admin create --name alice   # the first superadmin
 ```

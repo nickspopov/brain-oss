@@ -112,6 +112,7 @@ export function createApp(config: Config, opts: AppOptions = {}): App {
     maxImportBytes: config.limits.maxImportBytes,
     trustedProxy: config.trustedProxy,
     webDir: config.webDir,
+    owner: config.owner,
   });
   const stopBackground = config.background ? startBackground(core, { readOps: readOpNames() }) : async () => {};
   // server.close() closes idle keep-alive sockets once, at its start. A response still being sent

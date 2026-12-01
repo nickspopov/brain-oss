@@ -5,6 +5,7 @@ import { Client as SdkClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { withOwner } from '../../src/ops/owner.js';
 import { listOps } from '../../src/ops/registry.js';
 import type { ReadResult, WriteResult } from '../helpers/api.js';
 import { McpClient, MCP_PROTOCOL_VERSION } from '../helpers/clients/mcp.js';
@@ -95,7 +96,7 @@ describe('MCP over streamable HTTP with the SDK client', () => {
     expect(names).toEqual([...AGENT_OPS].sort());
     for (const t of tools) {
       const op = listOps().find((o) => o.name === t.name)!;
-      expect(t.description).toBe(op.description);
+      expect(t.description).toBe(withOwner(op.description, null));
       expect(t.inputSchema.type).toBe('object');
       expect(t.inputSchema).not.toHaveProperty('$schema');
       expect(t.annotations?.readOnlyHint).toBe(op.effect === 'read');

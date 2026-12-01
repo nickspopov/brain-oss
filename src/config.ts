@@ -63,8 +63,14 @@ const EnvSchema = z.object({
         .filter(Boolean),
     ),
   BRAIN_TRUSTED_PROXY: int(0, 0),
-  // Agent that gets the `admin` capability at startup (e.g. alice-assistant).
+  // Agent that gets the `admin` capability at startup (e.g. my-assistant).
   BRAIN_BOOTSTRAP_ADMIN_AGENT: z
+    .string()
+    .optional()
+    .transform((v) => (v === undefined || v === '' ? undefined : v))
+    .pipe(z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/).optional()),
+  // Principal name of the person who runs this Brain; agent-facing texts name it (handoff_send, agents.md).
+  BRAIN_OWNER: z
     .string()
     .optional()
     .transform((v) => (v === undefined || v === '' ? undefined : v))
@@ -113,6 +119,8 @@ export interface Config {
   webhookAllowHosts: string[];
   trustedProxy: number;
   bootstrapAdminAgent: string | null;
+  /** BRAIN_OWNER: the owner's principal name in agent-facing texts; `null` = neutral wording. */
+  owner: string | null;
   /** Directory of the built UI, or `null`. */
   webDir: string | null;
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
@@ -164,6 +172,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     webhookAllowHosts: e.BRAIN_WEBHOOK_ALLOW_HOSTS,
     trustedProxy: e.BRAIN_TRUSTED_PROXY,
     bootstrapAdminAgent: e.BRAIN_BOOTSTRAP_ADMIN_AGENT ?? null,
+    owner: e.BRAIN_OWNER ?? null,
     webDir: e.BRAIN_WEB_DIR === '' ? null : path.resolve(e.BRAIN_WEB_DIR),
     logLevel: e.BRAIN_LOG_LEVEL,
   };

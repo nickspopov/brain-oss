@@ -3,6 +3,7 @@
 // Everything is built from the registry and the process config; no DB data (space or agent names) here.
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Caller } from '../../ops/execute.js';
+import { ownerRef, withOwner } from '../../ops/owner.js';
 import { inputJsonSchema, listOps, outputJsonSchema, visibleOps } from '../../ops/registry.js';
 import { CONTRACT_VERSION, SERVER_VERSION } from '../../version.js';
 import { authenticateRequest, presentedCredential, type AuthDeps } from './auth.js';
@@ -56,9 +57,9 @@ export function buildMeta(origin: string, pollScriptSha256: string | null = load
   };
 }
 
-export function buildAgentsMd(origin: string): string {
+export function buildAgentsMd(origin: string, owner: string | null): string {
   const ops = agentOps()
-    .map((op) => `- \`${op.name}\` — ${op.summary}`)
+    .map((op) => `- \`${op.name}\` — ${withOwner(op.summary, owner)}`)
     .join('\n');
   return `# Brain: notes for agents
 
@@ -86,7 +87,7 @@ steps. Do not call it again in the same session unless you have lost context.
 
 ## Handoff
 
-Send work to another agent (or to \`alice\`) with \`handoff_send(to, title, body)\`: it lands in
+Send work to another agent (or to ${ownerRef(owner, true)}) with \`handoff_send(to, title, body)\`: it lands in
 \`handoff/<their exact name>/\`. Your own inbox is \`handoff/<your name>/\`: start_here shows it, and every other
 call carries one line while a message waits. Other inbox spaces work the same way (start_here marks each
 one): handoff_send picks the inbox space where the recipient is (pass \`space\` when it asks); a reply goes to the space of its \`reply_to\`. Read a message with \`read(id)\`, then
@@ -136,9 +137,9 @@ ${ops}
 `;
 }
 
-export function buildLlmsTxt(origin: string): string {
+export function buildLlmsTxt(origin: string, owner: string | null): string {
   const ops = agentOps()
-    .map((op) => `- [${op.name}](${origin}${DISCOVERY_PATHS.openapi}): ${op.summary}`)
+    .map((op) => `- [${op.name}](${origin}${DISCOVERY_PATHS.openapi}): ${withOwner(op.summary, owner)}`)
     .join('\n');
   return `# Brain
 
@@ -196,14 +197,14 @@ const ErrorSchema = {
 } as const;
 
 /** OpenAPI 3.1: registry operations visible to the caller over REST, plus the byte routes. */
-export function buildOpenApi(origin: string, caller: Caller): Record<string, unknown> {
+export function buildOpenApi(origin: string, caller: Caller, owner: string | null): Record<string, unknown> {
   const paths: Record<string, unknown> = {};
   for (const op of visibleOps(caller)) {
     paths[`/api/v1/ops/${op.name}`] = {
       post: {
         operationId: op.name,
-        summary: op.summary,
-        description: op.description,
+        summary: withOwner(op.summary, owner),
+        description: withOwner(op.description, owner),
         tags: [op.featureSet],
         'x-brain-effect': op.effect,
         'x-brain-idempotent': op.idempotent,
@@ -348,11 +349,11 @@ export function buildOpenApi(origin: string, caller: Caller): Record<string, unk
   };
 }
 
-export function registerDiscovery(app: FastifyInstance, deps: AuthDeps): void {
+export function registerDiscovery(app: FastifyInstance, deps: AuthDeps, owner: string | null): void {
   const origin = deps.origin;
   const meta = JSON.stringify(buildMeta(origin));
-  const agentsMd = buildAgentsMd(origin);
-  const llmsTxt = buildLlmsTxt(origin);
+  const agentsMd = buildAgentsMd(origin, owner);
+  const llmsTxt = buildLlmsTxt(origin, owner);
   const json = (body: string) => async (_req: unknown, reply: FastifyReply) =>
     reply.header('content-type', 'application/json; charset=utf-8').header('cache-control', 'no-cache').send(body);
   app.get(DISCOVERY_PATHS.meta, json(meta));
@@ -371,6 +372,6 @@ export function registerDiscovery(app: FastifyInstance, deps: AuthDeps): void {
       return wait > 0 ? sendCode(reply, 'rate_limited', { retry_after_ms: wait }) : sendCode(reply, 'unauthenticated');
     }
     const caller: Caller = { principal: auth.principal, tokenId: auth.tokenId, sessionId: auth.sessionId, via: auth.via, ip: req.ip ?? null };
-    return reply.header('cache-control', 'no-store').send(buildOpenApi(origin, caller));
+    return reply.header('cache-control', 'no-store').send(buildOpenApi(origin, caller, owner));
   });
 }

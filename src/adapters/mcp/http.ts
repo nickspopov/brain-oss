@@ -57,6 +57,8 @@ export interface McpDeps extends Pick<AuthDeps, 'authenticate' | 'authFailed'> {
   executor: Executor;
   /** `read`-class limit for requests other than tools/call; a refusal is ms until the next attempt. */
   limitRequest: (principalId: string) => number;
+  /** BRAIN_OWNER for tool texts. */
+  owner: string | null;
 }
 
 export function registerMcp(app: FastifyInstance, deps: McpDeps): void {
@@ -82,7 +84,7 @@ export function registerMcp(app: FastifyInstance, deps: McpDeps): void {
       const wait = deps.limitRequest(auth.principal.id);
       if (wait > 0) return sendCode(reply, 'rate_limited', { retry_after_ms: wait });
     }
-    await handle(req, reply, base, deps.executor);
+    await handle(req, reply, base, deps.executor, deps.owner);
   });
 
   const notAllowed = async (_req: FastifyRequest, reply: FastifyReply) =>
@@ -94,10 +96,10 @@ export function registerMcp(app: FastifyInstance, deps: McpDeps): void {
   app.delete(MCP_PATH, notAllowed);
 }
 
-async function handle(req: FastifyRequest, reply: FastifyReply, base: Omit<Caller, 'requestId'>, executor: Executor): Promise<void> {
+async function handle(req: FastifyRequest, reply: FastifyReply, base: Omit<Caller, 'requestId'>, executor: Executor, owner: string | null): Promise<void> {
   const { Server, StreamableHTTPServerTransport, CallToolRequestSchema, ListToolsRequestSchema } = await loadSdk();
   const server = new Server({ name: 'brain', version: SERVER_VERSION }, { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS });
-  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolsFor(executor.advertisedOps(base)) }));
+  server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolsFor(executor.advertisedOps(base), owner) }));
   // The client going away (or cancelling) releases a parked handoff_wait at once.
   const gone = new AbortController();
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {

@@ -45,6 +45,7 @@ All commands below run from the `deploy/` directory of a checkout on the host. T
    cp .env.example .env && cp proxy.env.example proxy.env && chmod 600 .env proxy.env
    # proxy.env: BRAIN_DOMAIN=brain.example.com
    # .env:      BRAIN_ORIGIN=https://brain.example.com, BRAIN_TRUSTED_PROXY=1 (the defaults in the example)
+   #            optional BRAIN_OWNER=alice: the superadmin's name, shown to agents as the person to message
    docker compose build
    docker compose up -d
    docker compose ps          # brain: healthy; caddy: running

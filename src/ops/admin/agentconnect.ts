@@ -87,7 +87,7 @@ export const adminAgentConnectOp = defineOp({
       token: r.token,
       info: tokenOut(r.token_view),
       spaces: r.target.spaces,
-      bundle: connectBundle(i.harness, transport, urlsOf(ctx.core.config.origin), r.target, r.token),
+      bundle: connectBundle(i.harness, transport, urlsOf(ctx.core.config.origin), r.target, ctx.core.config.owner, r.token),
     };
   },
   // Who was connected where, never the token or the bundle.

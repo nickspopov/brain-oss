@@ -175,7 +175,7 @@ describe('case-insensitive paths', () => {
   });
 
   it('documented in /agents.md, docs and the write/move descriptions', () => {
-    expect(buildAgentsMd('https://b.example')).toContain('Paths are case-insensitive');
+    expect(buildAgentsMd('https://b.example', null)).toContain('Paths are case-insensitive');
     expect(getOp('write')!.description).toContain('Paths are case-insensitive');
     expect(getOp('move')!.description).toContain('Paths are case-insensitive');
     expect(fs.readFileSync(new URL('../../docs/connect/README.md', import.meta.url), 'utf8')).toContain('Paths are case-insensitive');

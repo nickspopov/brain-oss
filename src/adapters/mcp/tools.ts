@@ -3,20 +3,21 @@
 import { randomBytes } from 'node:crypto';
 import type { CallToolResult, Tool } from '@modelcontextprotocol/sdk/types.js';
 import type { AnyOp, ExecResult } from '../../ops/execute.js';
+import { withOwner } from '../../ops/owner.js';
 import { getOp, inputJsonSchema, renderOutput } from '../../ops/registry.js';
 
 /** `initialize.instructions`: a short memo for the agent. */
 export const MCP_INSTRUCTIONS = 'Call start_here once before using other Brain tools.';
 
 /** Tools for MCP: operations the caller can use (executor.advertisedOps). */
-export function toolsFor(ops: AnyOp[]): Tool[] {
+export function toolsFor(ops: AnyOp[], owner: string | null): Tool[] {
   return ops.map((op) => ({
     name: op.name,
-    title: op.summary,
-    description: op.description,
+    title: withOwner(op.summary, owner),
+    description: withOwner(op.description, owner),
     inputSchema: inputJsonSchema(op) as Tool['inputSchema'],
     annotations: {
-      title: op.summary,
+      title: withOwner(op.summary, owner),
       readOnlyHint: op.effect === 'read',
       // An agent write creates a revision and the earlier ones remain; only admin actions are destructive.
       ...(op.effect === 'read' ? {} : { destructiveHint: op.effect === 'admin' }),

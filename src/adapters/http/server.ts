@@ -29,6 +29,8 @@ export interface HttpDeps {
   trustedProxy: number;
   /** Directory of the built UI (BRAIN_WEB_DIR), or `null`. */
   webDir?: string | null;
+  /** BRAIN_OWNER: the owner's name in agent-facing texts, or `null`. */
+  owner: string | null;
 }
 
 /** Only the path is logged: the query may contain a token or a search string. */
@@ -94,10 +96,10 @@ export function buildServer(deps: HttpDeps): FastifyInstance {
   app.get('/healthz', async () => ({ ok: true }));
 
   const auth = { authenticate: deps.authenticate, authFailed: deps.authFailed, sessions: deps.sessions, origin: deps.origin };
-  registerDiscovery(app, auth);
+  registerDiscovery(app, auth, deps.owner);
   registerSessionRoutes(app, { ...auth, secureCookie: deps.origin.startsWith('https://') });
   registerRest(app, { ...auth, executor: deps.executor });
-  registerMcp(app, { ...auth, executor: deps.executor, limitRequest: deps.limitMcpRequest });
+  registerMcp(app, { ...auth, executor: deps.executor, limitRequest: deps.limitMcpRequest, owner: deps.owner });
   registerFiles(app, { ...auth, executor: deps.executor, maxFileBytes: deps.maxFileBytes, maxImportBytes: deps.maxImportBytes });
   registerUi(app, deps.webDir ?? null);
   return app;

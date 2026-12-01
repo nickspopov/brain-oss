@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { adminConnectTarget, type ConnectTarget } from '../../core/admin.js';
 import { invalidInput } from '../../core/errors.js';
 import { defineOp } from '../define.js';
+import { ownerRef } from '../owner.js';
 import { RoleSchema, TrustSchema } from '../types.js';
 import { ADMIN, ADMIN_ISOLATION, NameSchema } from './common.js';
 
@@ -196,7 +197,13 @@ const HEADERS_NOTE =
   'If your network requires extra headers on every request to Brain, set BRAIN_HEADERS to a JSON object, e.g. ' +
   `BRAIN_HEADERS='{"X-Header":"value"}' (brain-mcp and inbox-poll.sh send them; Authorization always comes from BRAIN_TOKEN).`;
 
-function guideText(harness: Harness, transport: Transport, u: Urls, target: ConnectTarget | null, cfg: { where: string; config: string }, token?: string): string {
+function guideText(
+  harness: Harness,
+  transport: Transport,
+  u: Urls,
+  target: ConnectTarget | null,
+  owner: string | null,
+  cfg: { where: string; config: string }, token?: string): string {
   const who = target?.principal;
   const lines: string[] = [];
   lines.push(`# Connect ${who ? `${who.name} ` : 'an agent '}to Brain from ${TITLES[harness]}`, '');
@@ -247,7 +254,7 @@ function guideText(harness: Harness, transport: Transport, u: Urls, target: Conn
   );
   lines.push(`## ${n++}. Messages`, '');
   lines.push(
-    `Other agents and alice reach ${who ? who.name : 'the agent'} with handoff_send. It sees waiting messages in start_here and`,
+    `Other agents and ${ownerRef(owner)} reach ${who ? who.name : 'the agent'} with handoff_send. It sees waiting messages in start_here and`,
     'in a one-line hint on every Brain call until it acks them (handoff_ack). Brain does not push: a harness with a',
     `heartbeat or cron can poll GET ${u.origin}/api/v1/inbox with the same token (no model needed; inbox-poll.sh`,
     'exits 0 only when there is mail) and wake the agent only then. To watch for a while: inbox-poll.sh --wait <seconds>',
@@ -283,7 +290,14 @@ export interface Bundle {
 }
 
 /** The Connect-agent bundle (shown once): config with the real URL and token, the sentence, the guide. */
-export function connectBundle(harness: Harness, transport: Transport, u: Urls, target: ConnectTarget, token: string): Bundle {
+export function connectBundle(
+  harness: Harness,
+  transport: Transport,
+  u: Urls,
+  target: ConnectTarget,
+  owner: string | null,
+  token: string,
+): Bundle {
   checkTransport(harness, transport);
   const cfg = connectConfig(harness, transport, u, token);
   return {
@@ -294,7 +308,7 @@ export function connectBundle(harness: Harness, transport: Transport, u: Urls, t
     where: cfg.where,
     config: cfg.config,
     sentence: pasteSentence(harness),
-    text: guideText(harness, transport, u, target, cfg, token),
+    text: guideText(harness, transport, u, target, owner, cfg, token),
     filename: `brain-${target.principal.name}-${harness}.${harness === 'claude-code' && transport === 'stdio' ? 'sh' : BUNDLE_EXT[harness]}`,
   };
 }
@@ -362,7 +376,7 @@ export const adminConnectGuideOp = defineOp({
           }
         : {}),
       config: cfg.config,
-      text: guideText(harness, transport, u, target, cfg),
+      text: guideText(harness, transport, u, target, ctx.core.config.owner, cfg),
       docs: docsPath(harness),
     };
   },

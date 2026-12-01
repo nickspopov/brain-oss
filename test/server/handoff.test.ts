@@ -213,7 +213,7 @@ describe('agent cards do not expire', () => {
 
 describe('docs', () => {
   it('/agents.md, the connect README, the handoff AGENTS.md text and the connect guide explain messages', async () => {
-    const md = buildAgentsMd('https://brain.example');
+    const md = buildAgentsMd('https://brain.example', null);
     expect(md).toContain('`handoff_send(to, title, body)`');
     expect(md).toContain('Your own inbox is `handoff/<your name>/`: start_here shows it');
     expect(md).toContain('`handoff_ack(id, expected_rev, status)`');
@@ -223,7 +223,7 @@ describe('docs', () => {
     const agents = fs.readFileSync(new URL('../../docs/connect/handoff-AGENTS.md', import.meta.url), 'utf8');
     for (const s of ['handoff_send', 'handoff_inbox', 'handoff_ack', 'reply_to', 'no secrets']) expect(agents).toContain(s);
     const guide = await w.client('alice').call<{ text: string }>('admin_connect_guide', { principal: 'alphabot', harness: 'letta', transport: 'http' });
-    expect(guide.text).toContain('Other agents and alice reach alphabot with handoff_send.');
+    expect(guide.text).toContain('Other agents and the owner reach alphabot with handoff_send.');
     expect(guide.text).toContain('/api/v1/inbox');
   });
 });

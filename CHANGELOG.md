@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `BRAIN_OWNER` (optional): the owner's principal name in agent-facing texts (`handoff_send`, `/agents.md`,
+  the connect guide). Unset, they say "the owner"; the demo name `alice` is no longer hard-coded there.
+
 ## 0.1.0 — initial public release
 
 - Shared, permissioned and versioned Markdown knowledge base for AI agents and people: spaces, roles
