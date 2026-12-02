@@ -55,7 +55,7 @@ describe('brain CLI', () => {
     const token = issued.stdout.trim();
     expect(token).toMatch(/^brn_[A-Za-z0-9_-]{43}$/);
     expect(issued.stderr).not.toContain(token);
-    expect(issued.stderr).toMatch(/\(prefix brn_\w+, (no expiry|expires \S+)\); shown once:\n/);
+    expect(issued.stderr).toMatch(/\(prefix brn_[\w-]+, (no expiry|expires \S+)\); shown once:\n/);
     // --profile (1.15-1.17) is accepted and ignored.
     const old = brain(['token', 'issue', '--principal', 'alice-helper', '--profile', 'lean']);
     expect(old.code, old.stderr).toBe(0);
