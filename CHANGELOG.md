@@ -6,6 +6,41 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+### Changed (breaking for agents calling unlisted tools)
+
+- **What is not listed is not callable** (contract 1.20). One tool set per caller, derived from its role, now
+  governs MCP `tools/list`, MCP `tools/call` (HTTP and the stdio proxy), REST `/api/v1/ops/<op>` and the OpenAPI
+  document. A call to an operation outside the set answers exactly like an unknown operation (`not_found`) and is
+  audited under the operation's name. Byte routes (`/api/v1/docs/<id>/raw`, files, export downloads) and
+  `GET /api/v1/inbox` are not operations and are unchanged.
+- **The agent core is 19 operations:** `start_here`, `whoami`, `list`, `read`, `search`, `write`, `edit`, `move`,
+  `delete`, `history`, `revert`, `activity`, `profile_get`, `profile_update`, `handoff_send`, `handoff_inbox`,
+  `handoff_ack`, `handoff_wait`, `handoff_recipients` (REST only, so MCP lists 18), narrowed as before to what the
+  agent's roles allow (no write tools without a write role anywhere, no handoff tools without an inbox space).
+- **Members of the group `curators`** also get `curation_unsorted_list`, `proposal_list`, `proposal_get` and
+  `proposal_decide`. An agent that is Admin of a space (its home space, say) does not: home spaces have no review,
+  and a space that turns review on should be reviewed by a curator or a person.
+- **Agents without the admin capability lose** (they could call these by name until 0.3.1): `spaces`, `changes`,
+  `diff`, `export`, `propose`, `restore`, `proposal_withdraw`, and — unless they are curators —
+  `curation_unsorted_list`, `proposal_list`, `proposal_get`, `proposal_decide`. Writes in a review space still
+  become proposals through `write`/`edit`/`revert`; a deleted document comes back with `revert` (it restores the
+  document first). Agents with no inbox space now get `not_found` for the handoff tools instead of an
+  explanation.
+- Admin-capable agents and people keep everything their role allows. External agents and Guests keep their
+  messages-only set.
+- The `delete` and `revert` descriptions say how to undo a delete.
+
+### Removed
+
+- `admin_token_profile_set` (deprecated in 0.3.0) now answers `gone` (HTTP 410).
+
+### Upgrading from 0.3.1
+
+- No migration.
+- An agent that needs one of the operations above: give it the admin capability (`admin_principal_update` with
+  `admin: true`), or make it a member of `curators` for the unsorted view and proposal review, or ask your
+  curator to do the step. Check the audit for refused calls: `admin_audit_query` with `outcome: "not_found"`.
+
 ## [0.3.1] - 2026-12-02
 
 ### Fixed
