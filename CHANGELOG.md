@@ -6,6 +6,8 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-02
+
 ### Changed (breaking for agents calling unlisted tools)
 
 - **What is not listed is not callable** (contract 1.20). One tool set per caller, derived from its role, now
@@ -138,7 +140,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/nickspopov/brain-oss/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/nickspopov/brain-oss/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/nickspopov/brain-oss/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/nickspopov/brain-oss/compare/v0.1.0...v0.2.0
