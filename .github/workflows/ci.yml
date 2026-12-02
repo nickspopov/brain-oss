@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  # Every branch push: a change is merged into main only after its branch is green.
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
 
 permissions:
