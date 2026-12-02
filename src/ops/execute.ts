@@ -2,7 +2,7 @@
 // visibility → limit → validation → ctx → handler → output check → audit → errors.
 import { recordAudit, recordDenial } from '../core/audit.js';
 import type { Core } from '../core/context.js';
-import { contextFor, hasAdminCapability, type AccessContext } from '../core/guard.js';
+import { contextFor, type AccessContext } from '../core/guard.js';
 import { newId } from '../core/ids.js';
 import { withIdempotency } from '../core/idempotency.js';
 import { pollInbox } from '../core/inbox.js';
@@ -13,8 +13,8 @@ import type { RateClass } from '../core/ratelimit.js';
 import type { AnyOp, Caller, OpContext } from './define.js';
 import { errorBody, ERROR_HTTP, invalidFields, OpError, type ErrorBody } from './errors.js';
 import { handoffNotes, handoffSummary, inboxNotes, type HandoffSummary } from './handoff.js';
-import { connectInstructions, CORE_TOOLS, messageOnly, orientAttachments, orientNotes, usableBy, type Attachments } from './orient.js';
-import { getOp, isVisibleTo, visibleOps } from './registry.js';
+import { callerOps, connectInstructions, orientAttachments, orientNotes, type Attachments } from './orient.js';
+import { getOp, isVisibleTo } from './registry.js';
 import { getRouteOp } from './routes.js';
 import { validationIssues } from './validation.js';
 
@@ -59,16 +59,24 @@ const OP_NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
 
 export function createExecutor(core: Core): Executor {
   async function execute(name: string, rawInput: unknown, caller: Caller): Promise<ExecResult> {
-    return run(getOp(name), name, rawInput, caller);
+    return run(getOp(name), name, rawInput, caller, true);
   }
 
   async function executeRoute(name: string, rawInput: unknown, caller: Caller): Promise<ExecResult> {
-    return run(getRouteOp(name), name, rawInput, caller);
+    // Byte routes (raw document, files, import/export downloads) are not operations of the tool set.
+    return run(getRouteOp(name), name, rawInput, caller, false);
   }
 
-  async function run(op: AnyOp | undefined, name: string, rawInput: unknown, caller: Caller): Promise<ExecResult> {
-    // 1. An unknown or invisible operation is indistinguishable from a non-existent one.
-    if (!op || !isVisibleTo(op, caller)) {
+  /** Outside the caller's tool set (callerOps). Removed operations keep answering `gone` to those who see them. */
+  function outsideSet(op: AnyOp, caller: Caller): boolean {
+    if (op.removed) return false;
+    return !callerOps({ ...contextFor(core, caller.principal), caller }).some((o) => o.name === op.name);
+  }
+
+  async function run(op: AnyOp | undefined, name: string, rawInput: unknown, caller: Caller, registryOp: boolean): Promise<ExecResult> {
+    // 1. An unknown or invisible operation, or one outside the caller's tool set, is indistinguishable from a
+    // non-existent one; the refusal is audited under the operation's name.
+    if (!op || !isVisibleTo(op, caller) || (registryOp && outsideSet(op, caller))) {
       // A stream of calls to non-existent operations consumes the read-class limit (as do
       // invisible ones: the answers are indistinguishable); beyond it — `rate_limited` with thinned audit.
       // A name outside the pattern is recorded as `unknown` (MCP lets any string through).
@@ -257,12 +265,7 @@ export function createExecutor(core: Core): Executor {
   }
 
   function advertisedOps(caller: Caller): AnyOp[] {
-    const ctx: OpContext = { ...contextFor(core, caller.principal), caller };
-    const usable = usableBy(ctx, visibleOps(caller));
-    // The list follows the role: agents without the admin capability get the agent core, admins and people
-    // everything usable. Message-only callers keep their own narrower surface (EXTERNAL_SURFACE).
-    const coreOnly = caller.principal.kind === 'agent' && !hasAdminCapability(caller.principal) && !messageOnly(ctx);
-    return coreOnly ? usable.filter((op) => CORE_TOOLS.has(op.name)) : usable;
+    return callerOps({ ...contextFor(core, caller.principal), caller });
   }
 
   async function inboxPoll(caller: Caller, waitMs = 0, opts: InboxPollOptions = {}): Promise<ExecResult> {

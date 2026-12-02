@@ -20,6 +20,8 @@ describe('byte routes, export and import', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h, 'rest');
+    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
+    w.fullSet('alice-assistant', 'alphabot');
     claude = w.client('alice-assistant');
     alice = w.client('alice');
   });

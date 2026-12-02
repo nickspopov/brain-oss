@@ -88,11 +88,6 @@ export interface OpDef<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.
    * advertised (MCP tools/list, OpenAPI) and every call answers `gone` before input validation.
    */
   removed?: true;
-  /**
-   * Deprecated: still runs for old callers but is not advertised (MCP tools/list, OpenAPI). Unlike `removed`,
-   * a call is accepted and answered normally.
-   */
-  deprecated?: true;
 }
 
 const NAME_RE = /^[a-z][a-z0-9_]*$/;

@@ -7,6 +7,7 @@ import { Client as SdkClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { HARNESSES } from '../../src/ops/admin/connect.js';
+import { CORE_TOOLS } from '../../src/ops/orient.js';
 import { listOps } from '../../src/ops/registry.js';
 import { CONTRACT_VERSION } from '../../src/version.js';
 import { buildWorld, ALICE_PASSWORD, SPACES, AGENTS, seedBeta, type World } from '../helpers/fixtures.js';
@@ -111,17 +112,18 @@ describe('/api/v1/openapi.json', () => {
     }
   });
 
-  it('an agent sees exactly the agent operations with input and output schemas; no admin operations', async () => {
+  it('an agent sees exactly its tool set (the agent core) with input and output schemas; no admin operations', async () => {
     const r = await get('/api/v1/openapi.json', { authorization: `Bearer ${w.tokens.alphabot}` });
     expect(r.status).toBe(200);
     const d = JSON.parse(r.text) as Doc;
     expect(d.openapi).toBe('3.1.0');
     expect(d.info.version).toBe(CONTRACT_VERSION);
     const agentOps = listOps()
-      .filter((o) => o.requires === 'any' && o.expose.includes('rest'))
+      .filter((o) => o.requires === 'any' && o.expose.includes('rest') && CORE_TOOLS.has(o.name))
       .map((o) => o.name)
       .sort();
     expect(opIds(d)).toEqual(agentOps);
+    expect(agentOps).toEqual([...CORE_TOOLS].sort());
     const write = d.paths['/api/v1/ops/write']!.post!;
     expect(write.requestBody.content['application/json'].schema.properties).toHaveProperty('expected_rev');
     expect(write.responses['200'].content['application/json'].schema.properties.result.properties).toHaveProperty('status');
@@ -137,7 +139,7 @@ describe('/api/v1/openapi.json', () => {
     expect(opIds(d)).toContain('admin_connect_guide');
     expect(opIds(d)).toEqual(
       listOps()
-        .filter((o) => o.expose.includes('rest') && !o.removed && !o.deprecated)
+        .filter((o) => o.expose.includes('rest') && !o.removed)
         .map((o) => o.name)
         .sort(),
     );

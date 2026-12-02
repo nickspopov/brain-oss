@@ -179,6 +179,13 @@ describe('mail read predicate: an unrelated member with write sees no one elseâ€
 
   it('changes: no change of other peopleâ€™s messages, with or without own changes', async () => {
     const s = await setup();
+    // A plain agent has no changes (1.20): the unknown-operation answer. With the full tool set (admin capability,
+    // no change to what it can read) the feed still shows no one else's mail.
+    for (const input of [{}, { include_own: true }]) {
+      expect((await s.betabot.raw('changes', input)).text).toBe((await s.betabot.raw('no_such_operation', {})).text);
+    }
+    // alice-assistant (space admin) reads the feed too, so it gets the full tool set as well.
+    w.fullSet('betabot', 'alice-assistant');
     for (const input of [{}, { include_own: true }, { spaces: ['handoff'], include_own: true }]) {
       const raw = await s.betabot.raw<ChangesResult>('changes', input);
       expect(raw.status).toBe(200);
@@ -197,6 +204,10 @@ describe('mail read predicate: an unrelated member with write sees no one elseâ€
 
   it('export (head) by a non-admin excludes other peopleâ€™s mail; full needs Admin; a later download re-checks', async () => {
     const s = await setup();
+    // A plain agent has no export (1.20): the unknown-operation answer. With the full tool set (admin capability,
+    // which is not the space Admin role) the original guarantees hold.
+    expect((await s.betabot.raw('export', { space: 'handoff', mode: 'head' })).text).toBe((await s.betabot.raw('no_such_operation', {})).text);
+    w.fullSet('betabot', 'alice-assistant');
     const mine = await s.betabot.call<ExportResult>('export', { space: 'handoff', mode: 'head' });
     const res = await download(w.tokens.betabot, mine.download_path);
     expect(res.status).toBe(200);
@@ -377,9 +388,17 @@ describe('Guest: messaging membership only', () => {
     ] as [string, Record<string, unknown>, Record<string, unknown>][]) {
       await sameAsMissing(g, op, hidden, missing);
     }
-    expect((await g.call<SearchResult>('search', { query: s.word })).results).toEqual([]);
-    expect((await g.call<SearchResult>('search', { query: 'rules' })).results).toEqual([]);
-    expect((await g.call<{ spaces: unknown[] }>('list', {})).spaces).toEqual([]);
+    // Messages only: search, list and activity are outside the Guest's tool set (1.20) and answer like an unknown
+    // operation, whatever the input.
+    const unknownOp = (await g.raw('no_such_operation', {})).text;
+    for (const [op, input] of [
+      ['search', { query: s.word }],
+      ['search', { query: 'rules' }],
+      ['list', {}],
+      ['activity', {}],
+    ] as [string, Record<string, unknown>][]) {
+      expect((await g.raw(op, input)).text, op).toBe(unknownOp);
+    }
     expect((await err(g.call('write', { space: 'handoff', path: 'notes/x.md', content: 'x', message: 'm' }))).code).toBe('not_found');
     for (const input of [{}, { space: 'handoff' }, { author: 'alice-helper' }]) assertNone((await g.raw('activity', input)).text, s.markers, 'guest activity');
     assertNone((await g.raw('changes', { include_own: true })).text, s.markers, 'guest changes');

@@ -22,6 +22,8 @@ describe('regressions: rewrites, file bodies, cursors, moves, audit', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h);
+    // These regressions exercise diff, changes, spaces, restore and export, which are outside the agent core (1.20).
+    w.fullSet('alice-helper', 'alphabot');
     hermes = w.client('alice-helper');
     alphabot = w.client('alphabot');
     alice = w.client('alice');
@@ -101,6 +103,10 @@ describe('regressions: rewrites, file bodies, cursors, moves, audit', () => {
     it('an agent without any rights: responses without the cursor are identical, the cursor is random and of fixed width', async () => {
       const nobody = createPrincipal(h.core, { name: 'nobody', kind: 'agent', trust: 'limited', ownerId: w.principals.alice.id }, w.principals.alice.id);
       const agent = makeClient('rest', h, issueToken(h.core, nobody.id, { label: 't', createdBy: w.principals.alice.id }).token);
+      // A plain agent has no changes (1.20): the unknown-operation answer. With the full tool set (admin capability,
+      // still no rights on any space) the cursor guarantees below hold as before.
+      expect((await agent.raw('changes', {})).text).toBe((await agent.raw('no_such_operation', {})).text);
+      h.core.db.prepare('UPDATE principals SET can_admin = 1 WHERE id = ?').run(nobody.id);
       const strip = (r: ChangesResult) => JSON.stringify({ ...r, cursor: undefined });
       const c1 = await agent.call<ChangesResult>('changes', {});
       const c2 = await agent.call<ChangesResult>('changes', {});

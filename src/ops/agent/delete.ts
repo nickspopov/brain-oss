@@ -12,7 +12,8 @@ export const deleteOp = defineOp({
     'Deletes a document by id or space+path. Needs write on its path; where your writes need review (protected ' +
     'path, role propose, the space review_mode) a delete is refused (forbidden, reason "review_required"). This is ' +
     'a new revision of kind "delete": the history stays, the path becomes free, the document disappears from list ' +
-    'and search. Reversible: restore(id) or revert(id, to_rev) brings it back. expected_rev is optional.',
+    'and search. To undo a delete: revert(id, to_rev=<the last revision before the delete>) restores the document ' +
+    'first and brings that content back (see history(id)). expected_rev is optional.',
   input: z.object({ ...docRef, expected_rev: ExpectedRev.optional(), message: MessageSchema.optional(), ...writeMeta }).strict(),
   output: DocResultSchema,
   effect: 'write',

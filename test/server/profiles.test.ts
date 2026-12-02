@@ -102,7 +102,7 @@ describe('profile_get / profile_update', () => {
     removeGrant(h.core, { spaceId: w.spaces.shared.id, scope: 'space', subjectType: 'principal', subjectId: w.principals.alphabot.id });
     await sameAsMissing(betabot, 'alphabot');
     // Both still read recipes through the computed all-agents group: ambient access is not a membership.
-    expect((await betabot.call<{ spaces: { slug: string }[] }>('spaces', {})).spaces.map((s) => s.slug)).toContain('recipes');
+    expect((await betabot.call<{ spaces: { slug: string }[] }>('whoami')).spaces.map((s) => s.slug)).toContain('recipes');
     // Nothing of alphabot's profile reaches betabot anywhere.
     const texts: [string, RawResponse][] = [
       ['recipients', await betabot.raw('handoff_recipients', {})],

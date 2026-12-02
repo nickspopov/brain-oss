@@ -272,25 +272,26 @@ async function seedDocs(): Promise<void> {
   const old = revs.get('shared/drafts/old-plan.md');
   if (old) await call('alice', 'delete', { space: 'shared', path: 'drafts/old-plan.md', expected_rev: old.rev, message: 'superseded by roadmap' });
 
-  // Proposals: letta (propose on specs/) → one accepted, one open; executable shared → attention.
+  // Proposals: letta (role propose on specs/) writes, and its writes become proposals → one accepted, one open;
+  // executable shared → attention. (propose itself is outside the agent core since 1.20.)
   at(5, 16);
   const billing = revs.get('proj-alpha/specs/billing.md');
-  const accepted = await call<{ proposal: { id: string } }>('alice-coder', 'propose', {
+  const accepted = await call<{ proposal: { id: string } }>('alice-coder', 'write', {
     space: 'proj-alpha',
     path: 'specs/billing.md',
     content: md('Billing', 'Invoices are monthly. VAT is added for EU customers.', 'Refunds are issued within 14 days.'),
-    base_rev: billing?.rev,
+    expected_rev: billing?.rev,
     message: 'add refunds',
   });
   tick(90);
   await call('bob', 'proposal_decide', { id: accepted.proposal.id, decision: 'accept', note: 'Thanks, good catch.' });
   at(6, 10);
   const api = revs.get('proj-alpha/specs/api.md');
-  await call('alice-coder', 'propose', {
+  await call('alice-coder', 'write', {
     space: 'proj-alpha',
     path: 'specs/api.md',
     content: md('API spec', 'All endpoints need a bearer token.', '`POST /invoices` creates an invoice.\n\n`GET /invoices/:id` returns it.\n\n`POST /payouts` starts a payout (idempotent with `Idempotency-Key`).\n\n`GET /payouts/:id` returns the payout status.'),
-    base_rev: api?.rev,
+    expected_rev: api?.rev,
     message: 'document payout status endpoint',
   });
   // Attention item: a non-admin (trusted) agent edits the executable space.

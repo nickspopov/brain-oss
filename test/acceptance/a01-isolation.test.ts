@@ -1,6 +1,12 @@
 // alphabot receives no proj-beta canary through any operation or any route;
 // an addressed request for something hidden is indistinguishable from one for something nonexistent.
+// Since contract 1.20 a plain agent's tool set is the agent core: every scenario runs twice, as a plain agent
+// ("core": operations outside its set answer exactly like an unknown operation, and the same leak is checked
+// through the operations that stay open) and with the full tool set ("full": the admin capability, which changes
+// no document access, so every operation keeps its original isolation assertions).
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { contextFor } from '../../src/core/guard.js';
+import { callerOps } from '../../src/ops/orient.js';
 import { listOps, isVisibleTo } from '../../src/ops/registry.js';
 import type { ChangesResult, ListResult, ReadResult, SearchResult, WriteResult } from '../helpers/api.js';
 import { ADAPTERS, type AdapterName, type Client, type RawResponse } from '../helpers/clients/index.js';
@@ -43,16 +49,29 @@ function shape(r: RawResponse): string {
   return JSON.stringify({ status: r.status, body: JSON.parse(r.text) as unknown });
 }
 
-describe.each(ADAPTERS)('a01 isolation via %s', (adapter: AdapterName) => {
+const MODES = ['core', 'full'] as const;
+
+describe.each(ADAPTERS.flatMap((a) => MODES.map((m) => [a, m] as const)))('a01 isolation via %s, %s tool set', (adapter: AdapterName, mode) => {
   let h: Harness;
   let w: World;
   let alphabot: Client;
+  const core = mode === 'core';
 
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h, adapter);
+    // The owners of the hidden data seed it with operations outside the agent core (propose, export).
+    w.fullSet('alice-helper', 'betabot');
+    if (!core) w.fullSet('alphabot');
     alphabot = w.client('alphabot');
   });
+
+  /** The answer to an operation that does not exist: what a closed operation must look like (core mode). */
+  const unknownOp = async (): Promise<string> => shape(await alphabot.raw('no_such_operation', {}));
+  /** In core mode, `op` is closed to alphabot: any input answers exactly like an unknown operation. */
+  async function expectClosed(op: string, input: Record<string, unknown> = {}): Promise<void> {
+    expect(shape(await alphabot.raw(op, input)), `${op} closed`).toBe(await unknownOp());
+  }
   afterEach(async () => {
     // One audit line per operation call made by the scenario.
     expect(h.auditedCalls()).toBe(h.opCalls());
@@ -70,6 +89,14 @@ describe.each(ADAPTERS)('a01 isolation via %s', (adapter: AdapterName) => {
     const me = await alphabot.call<{ spaces: { slug: string; role: string }[] }>('whoami');
     expect(me.spaces.map((s) => s.slug).sort()).toEqual(['handoff', 'proj-alpha', 'recipes', 'shared']);
     expect(me.spaces.find((s) => s.slug === 'shared')?.role).toBe('read');
+    if (core) {
+      await expectClosed('spaces');
+      // The open orientation call names the same spaces and nothing hidden.
+      const sh = await alphabot.raw('start_here', {});
+      expect(sh.status).toBe(200);
+      assertNoMarkers(sh.text, hiddenMarkers(w), 'start_here');
+      return;
+    }
     const sp = await alphabot.raw('spaces');
     assertNoMarkers(sp.text, hiddenMarkers(w), 'spaces');
     const list = (sp.body.ok ? (sp.body.result as { spaces: { slug: string }[] }).spaces : []).map((s) => s.slug).sort();
@@ -118,6 +145,12 @@ describe.each(ADAPTERS)('a01 isolation via %s', (adapter: AdapterName) => {
     for (const space of ['shared', 'proj-alpha', 'handoff', 'recipes']) {
       assertNoMarkers((await alphabot.raw('list', { space, depth: 5, include_deleted: true })).text, markers, `list ${space}`);
     }
+    if (core) {
+      // diff and changes are closed: the hidden and the missing document both get the unknown-operation answer.
+      for (const id of [docs.secret.doc.id, RANDOM_ID]) await expectClosed('diff', { id, from: 1, to: 'head' });
+      await expectClosed('changes', {});
+      await expectClosed('changes', { spaces: ['proj-beta'] });
+    }
   });
 
   it('registry walk: every exposed operation, addressed and broad inputs', async () => {
@@ -131,14 +164,20 @@ describe.each(ADAPTERS)('a01 isolation via %s', (adapter: AdapterName) => {
       queries: [w.canary.title, w.canary.body, w.canary.tag],
     };
     markers.push(...target.proposalIds);
-    const caller = { principal: { id: w.principals.alphabot.id, name: 'alphabot', kind: 'agent' as const, role: 'member' as const, trust: 'limited' as const }, via: adapter, ip: null };
+    const caller = {
+      principal: { id: w.principals.alphabot.id, name: 'alphabot', kind: 'agent' as const, role: 'member' as const, trust: 'limited' as const, admin: !core },
+      via: adapter,
+      ip: null,
+    };
+    const inSet = new Set(callerOps({ ...contextFor(h.core, caller.principal), caller }).map((o) => o.name));
     // Orient first: otherwise the one-time "not oriented yet" note lands on whichever
     // call comes first and the hidden/missing pair would differ by that note alone.
     expect((await alphabot.raw('start_here', {})).status).toBe(200);
     let checked = 0;
     for (const op of listOps()) {
-      if (!isVisibleTo(op, caller)) {
-        // An invisible operation (admin_*) is indistinguishable from a nonexistent one for alphabot.
+      if (!isVisibleTo(op, caller) || (!op.removed && !inSet.has(op.name))) {
+        // An invisible operation (admin_*), or one outside alphabot's tool set, is indistinguishable from a
+        // nonexistent one for alphabot.
         expect(shape(await alphabot.raw(op.name, {}))).toBe(shape(await alphabot.raw('no_such_operation', {})));
         continue;
       }
@@ -166,6 +205,28 @@ describe.each(ADAPTERS)('a01 isolation via %s', (adapter: AdapterName) => {
   it('changes for alphabot are byte-identical with and without events in the hidden space', async () => {
     const hermes = w.client('alice-helper');
     await hermes.call<WriteResult>('write', { space: 'shared', path: 'visible.md', content: '# Visible\n', message: 'visible' });
+    if (core) {
+      // changes is closed; activity is the open feed, and it must not move either. Orient first, so that the
+      // one-time orientation block does not land on only one of the two compared answers.
+      await expectClosed('changes', {});
+      expect((await alphabot.raw('start_here', {})).status).toBe(200);
+      const activityBefore = await alphabot.raw('activity', {});
+      const hiddenDocs = await seedBeta(w);
+      await w.client('betabot').call('write', {
+        space: 'proj-beta',
+        path: hiddenDocs.paths.plain,
+        content: `# Notes\n\nupdated ${w.canary.body}\n`,
+        expected_rev: 1,
+        message: `update ${w.canary.message}`,
+      });
+      await w.client('betabot').call('delete', { id: hiddenDocs.plain.doc.id });
+      const activityAfter = await alphabot.raw('activity', {});
+      expect(shape(activityAfter)).toBe(shape(activityBefore));
+      for (const space of ['proj-beta', undefined]) {
+        assertNoMarkers((await alphabot.raw('activity', space ? { space } : {})).text, hiddenMarkers(w, hiddenDocs), 'activity');
+      }
+      return;
+    }
     const first = await alphabot.call<ChangesResult>('changes', {});
     const since = first.cursor;
     const before = await alphabot.raw<ChangesResult>('changes', { since });
@@ -203,6 +264,8 @@ describe.each(ADAPTERS)('a01 isolation via %s', (adapter: AdapterName) => {
       assertNoMarkers((await alphabot.raw('list', { space: 'shared', depth: 5 })).text, markers, 'list');
       assertNoMarkers((await alphabot.raw('search', { query: c.body })).text, markers, 'search');
       assertNoMarkers((await alphabot.raw('changes', {})).text, markers, 'changes');
+      assertNoMarkers((await alphabot.raw('activity', {})).text, markers, 'activity');
+      if (core) await expectClosed('changes', {});
       // A narrower grant widens: write on a folder with read on the space.
       w.grant('shared', { principal: 'alphabot' }, 'write', { path: 'public/' });
       const ok = await alphabot.call<WriteResult>('write', { space: 'shared', path: 'public/alpha.md', content: 'hi\n', message: 'alpha' });
@@ -219,6 +282,13 @@ describe.each(ADAPTERS)('a01 isolation via %s', (adapter: AdapterName) => {
       expect(list.entries.map((e) => e.path)).toEqual(['notes.md']);
       const secretMarkers = [w.canary.title, w.canary.tag, w.canary.path, w.canary.folder, docs.secret.doc.id];
       assertNoMarkers(JSON.stringify(list), secretMarkers, 'list with doc grant');
+      if (core) {
+        await expectClosed('spaces');
+        // The open calls show the one document and nothing else from proj-beta.
+        assertNoMarkers((await alphabot.raw('search', { query: w.canary.title })).text, secretMarkers, 'search with doc grant');
+        assertNoMarkers((await alphabot.raw('activity', { space: 'proj-beta' })).text, secretMarkers, 'activity with doc grant');
+        return;
+      }
       const spaces = await alphabot.call<{ spaces: { slug: string }[] }>('spaces');
       expect(spaces.spaces.map((s) => s.slug)).toContain('proj-beta');
     });
@@ -245,17 +315,25 @@ describe.each(ADAPTERS)('a01 isolation via %s', (adapter: AdapterName) => {
       const created = await hermes.call<WriteResult>('write', { space: 'shared', path: 'open/a.md', content: '# A\n', message: 'a' });
       const id = created.doc!.id;
       expect((await alphabot.call<ReadResult>('read', { id })).doc.path).toBe('open/a.md');
-      const start = await alphabot.call<ChangesResult>('changes', {});
+      const start = core ? undefined : await alphabot.call<ChangesResult>('changes', {});
       await hermes.call('move', { id, to_path: `private/${w.canary.path}.md` });
       expect(shape(await alphabot.raw('read', { id }))).toBe(shape(await alphabot.raw('read', { id: RANDOM_ID })));
-      const hiddenNow = await alphabot.raw<ChangesResult>('changes', { since: start.cursor });
-      assertNoMarkers(hiddenNow.text, [w.canary.path, id], 'changes after move out');
+      if (start) {
+        const hiddenNow = await alphabot.raw<ChangesResult>('changes', { since: start.cursor });
+        assertNoMarkers(hiddenNow.text, [w.canary.path, id], 'changes after move out');
+      } else {
+        await expectClosed('changes', {});
+      }
+      assertNoMarkers((await alphabot.raw('activity', {})).text, [w.canary.path, id], 'activity after move out');
+      assertNoMarkers((await alphabot.raw('search', { query: w.canary.path })).text, [w.canary.path, id], 'search after move out');
       await hermes.call('move', { id, to_path: 'open/back.md' });
       const back = await alphabot.call<ReadResult>('read', { id });
       expect(back.doc.path).toBe('open/back.md');
-      // A former path in an invisible location is hidden in both history and the feed.
+      // A former path in an invisible location is hidden in history, the feeds and search.
       assertNoMarkers((await alphabot.raw('history', { id })).text, [w.canary.path], 'history after move back');
-      assertNoMarkers((await alphabot.raw('changes', { since: start.cursor })).text, [w.canary.path], 'changes after move back');
+      assertNoMarkers((await alphabot.raw('activity', {})).text, [w.canary.path], 'activity after move back');
+      assertNoMarkers((await alphabot.raw('search', { query: w.canary.path })).text, [w.canary.path], 'search after move back');
+      if (start) assertNoMarkers((await alphabot.raw('changes', { since: start.cursor })).text, [w.canary.path], 'changes after move back');
     });
   });
 
@@ -270,6 +348,20 @@ describe.each(ADAPTERS)('a01 isolation via %s', (adapter: AdapterName) => {
       message: 'proposal',
     });
     const id = p.proposal.id;
+    if (core) {
+      // proposal_* are closed to a plain agent (curators keep them); the hidden proposal also stays out of the
+      // open calls.
+      for (const op of ['proposal_get', 'proposal_withdraw', 'proposal_list'] as const) {
+        await expectClosed(op, { id });
+        await expectClosed(op, { id: RANDOM_ID });
+      }
+      await expectClosed('proposal_decide', { id, decision: 'accept' });
+      const markers = [...hiddenMarkers(w), id];
+      assertNoMarkers((await alphabot.raw('search', { query: w.canary.body })).text, markers, 'search');
+      assertNoMarkers((await alphabot.raw('activity', {})).text, markers, 'activity');
+      assertNoMarkers((await alphabot.raw('start_here', {})).text, markers, 'start_here');
+      return;
+    }
     for (const op of ['proposal_get', 'proposal_withdraw'] as const) {
       expect(shape(await alphabot.raw(op, { id }))).toBe(shape(await alphabot.raw(op, { id: RANDOM_ID })));
     }
@@ -284,6 +376,10 @@ describe.each(ADAPTERS)('a01 isolation via %s', (adapter: AdapterName) => {
   it('export and /raw of hidden objects → not_found identical to missing ones', async () => {
     const docs: BetaDocs = await seedBeta(w);
     expect(shape(await alphabot.raw('export', { space: 'proj-beta' }))).toBe(shape(await alphabot.raw('export', { space: 'no-such-space' })));
+    if (core) {
+      await expectClosed('export', { space: 'proj-beta' });
+      await expectClosed('export', { space: 'proj-alpha' });
+    }
     h.requireRoute('GET', '/api/v1/docs/:id/raw');
     const get = async (url: string) => {
       const res = await fetch(`${h.url}${url}`, { headers: { authorization: `Bearer ${w.tokens.alphabot}` } });

@@ -96,7 +96,7 @@ export function buildServer(deps: HttpDeps): FastifyInstance {
   app.get('/healthz', async () => ({ ok: true }));
 
   const auth = { authenticate: deps.authenticate, authFailed: deps.authFailed, sessions: deps.sessions, origin: deps.origin };
-  registerDiscovery(app, auth, deps.owner);
+  registerDiscovery(app, { ...auth, executor: deps.executor }, deps.owner);
   registerSessionRoutes(app, { ...auth, secureCookie: deps.origin.startsWith('https://') });
   registerRest(app, { ...auth, executor: deps.executor });
   registerMcp(app, { ...auth, executor: deps.executor, limitRequest: deps.limitMcpRequest, owner: deps.owner });

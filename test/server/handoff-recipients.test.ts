@@ -87,9 +87,10 @@ describe('spaces[].archived', () => {
     const mine = (await s.alice.call<{ spaces: Sp[] }>('spaces', {})).spaces;
     expect(mine.find((x) => x.slug === 'alpha-handoff')?.archived).toBe(true);
     expect(mine.find((x) => x.slug === 'shared')).not.toHaveProperty('archived');
-    expect((await s.alphabot.call<{ spaces: Sp[] }>('spaces', {})).spaces.map((x) => x.slug)).not.toContain('alpha-handoff');
-    // An archived inbox space offers nobody (recipients come only from active inbox spaces).
-    expect((await recipients(s.alphabot)).length).toBe(0);
+    expect((await s.alphabot.call<{ spaces: Sp[] }>('whoami')).spaces.map((x) => x.slug)).not.toContain('alpha-handoff');
+    // An archived inbox space offers nobody (recipients come only from active inbox spaces). It was alphabot's
+    // only inbox space, so since 1.20 handoff_recipients is outside its tool set: the unknown-operation answer.
+    expect((await s.alphabot.raw('handoff_recipients', {})).text).toBe((await s.alphabot.raw('no_such_operation', {})).text);
     expect((await recipients(s.alice)).every((r) => !r.spaces.includes('alpha-handoff'))).toBe(true);
   });
 });

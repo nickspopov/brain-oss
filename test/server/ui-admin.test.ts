@@ -110,7 +110,7 @@ describe('UI admin path over REST with a session cookie', () => {
     expect(JSON.stringify(replay.body)).not.toContain(token);
 
     // Until access is granted the agent cannot see the space.
-    const before = await bearer<{ spaces: { slug: string }[] }>(token, 'spaces');
+    const before = await bearer<{ spaces: { slug: string }[] }>(token, 'whoami');
     expect(before.body.result.spaces.map((s) => s.slug)).not.toContain('team-x');
     const grant = await op<{ grant: { scope: string; role: string; subject: { type: string; name: string } } }>(cookie, 'admin_grant_set', {
       space: 'team-x',
@@ -125,7 +125,7 @@ describe('UI admin path over REST with a session cookie', () => {
     const ambient = await op(cookie, 'admin_grant_set', { space: 'proj-x', scope: 'space', subject: { type: 'group', name: 'all-agents' }, role: 'read', request_id: 'ui-req-grant-2' });
     expect(ambient.body.error).toMatchObject({ code: 'invalid_input' });
     // From the next call it is visible and writable.
-    const after = await bearer<{ spaces: { slug: string; role: string }[] }>(token, 'spaces');
+    const after = await bearer<{ spaces: { slug: string; role: string }[] }>(token, 'whoami');
     expect(after.body.result.spaces.find((s) => s.slug === 'team-x')).toMatchObject({ role: 'write' });
     const w = await bearer<{ status: string }>(token, 'write', { space: 'team-x', path: 'notes.md', content: '# Notes\n', expected_rev: 0, message: 'first' });
     expect(w.body.result.status).toBe('committed');

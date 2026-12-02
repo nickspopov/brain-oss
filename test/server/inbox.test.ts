@@ -221,7 +221,8 @@ describe('the Letta → bob-agent scenario', () => {
     expect(hintOf((await b.call('whoami')).text)).toBeUndefined();
     const ohint = 'Outbox: 1 answered — "Shop weekly numbers" done by bob-agent. Call handoff_inbox(box="out").';
     expect(outboxHintOf((await l.call('whoami')).text)).toBe(ohint);
-    expect(outboxHintOf((await l.call('spaces')).text)).toBe(ohint);
+    // The hint rides on any other result too (spaces, used here before 1.20, is outside the agent core).
+    expect(outboxHintOf((await l.call('profile_get')).text)).toBe(ohint);
     const out = await l.call('handoff_inbox', { box: 'out' });
     expect(out.text[0]).toContain('- DONE "Shop weekly numbers" to bob-agent, done by bob-agent: "Posted to the sheet."');
     expect(outboxHintOf((await l.call('whoami')).text)).toBeUndefined();
@@ -351,7 +352,8 @@ describe('isolation', () => {
     const { tools } = await c.c.listTools();
     expect(tools.map((t) => t.name).filter((n) => n.startsWith('handoff_'))).toEqual([]);
     expect(hintOf((await c.call('whoami')).text)).toBeUndefined();
-    expect((await outsider.rest.call<Inbox>('handoff_inbox')).messages).toEqual([]);
+    // Without an inbox space handoff_inbox is outside its tool set (1.20): the unknown-operation answer.
+    expect((await outsider.rest.raw('handoff_inbox', {})).text).toBe((await outsider.rest.raw('no_such_operation', {})).text);
     const raw = await outsider.rest.raw('whoami');
     expect((JSON.parse(raw.text) as { handoff?: unknown }).handoff).toBeUndefined();
 

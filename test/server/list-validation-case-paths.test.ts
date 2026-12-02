@@ -20,6 +20,8 @@ const open: SdkClient[] = [];
 beforeEach(async () => {
   h = await startHarness();
   w = buildWorld(h, 'rest');
+  // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
+  w.fullSet('alphabot');
 });
 afterEach(async () => {
   for (const c of open.splice(0)) await c.close();

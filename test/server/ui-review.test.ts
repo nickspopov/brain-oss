@@ -13,6 +13,8 @@ let w: World;
 beforeEach(async () => {
   h = await startHarness();
   w = buildWorld(h);
+  // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
+  w.fullSet('alice-helper');
 });
 afterEach(async () => {
   await h.close();

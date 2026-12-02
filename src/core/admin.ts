@@ -398,15 +398,6 @@ export function adminTokenRevoke(ctx: AccessContext, id: string): TokenView {
   return tokenView(getTokenById(ctx.core.db, id)!, nameIndex(ctx));
 }
 
-/**
- * Deprecated since contract 1.18 (`admin_token_profile_set`): the tool list follows the role, so there is
- * nothing to switch. Checks the token like any admin token call and returns it unchanged.
- */
-export function adminTokenView(ctx: AccessContext, id: string): TokenView {
-  const { owner } = tokenInTenant(ctx, id);
-  guardTarget(ctx, owner);
-  return tokenView(getTokenById(ctx.core.db, id)!, nameIndex(ctx));
-}
 
 export function adminTokenList(ctx: AccessContext, principal: string | undefined, includeRevoked: boolean): TokenView[] {
   const names = nameIndex(ctx);

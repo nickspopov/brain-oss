@@ -2,8 +2,8 @@
 // /agents.md, /llms.txt; with authentication — /api/v1/openapi.json (only operations visible to the caller).
 // Everything is built from the registry and the process config; no DB data (space or agent names) here.
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { Caller } from '../../ops/execute.js';
-import { inputJsonSchema, listOps, outputJsonSchema, ownerRef, visibleOps, withOwner } from '../../ops/registry.js';
+import type { Caller, Executor } from '../../ops/execute.js';
+import { inputJsonSchema, listOps, outputJsonSchema, ownerRef, withOwner } from '../../ops/registry.js';
 import { CONTRACT_VERSION, SERVER_VERSION } from '../../version.js';
 import { authenticateRequest, presentedCredential, type AuthDeps } from './auth.js';
 import { sendCode } from './envelope.js';
@@ -196,10 +196,10 @@ const ErrorSchema = {
   required: ['ok', 'error'],
 } as const;
 
-/** OpenAPI 3.1: registry operations visible to the caller over REST, plus the byte routes. */
-export function buildOpenApi(origin: string, caller: Caller, owner: string | null): Record<string, unknown> {
+/** OpenAPI 3.1: the caller's tool set over REST (ops/orient callerOps), plus the byte routes. */
+export function buildOpenApi(origin: string, ops: ReturnType<Executor['advertisedOps']>, owner: string | null): Record<string, unknown> {
   const paths: Record<string, unknown> = {};
-  for (const op of visibleOps(caller)) {
+  for (const op of ops) {
     paths[`/api/v1/ops/${op.name}`] = {
       post: {
         operationId: op.name,
@@ -349,7 +349,7 @@ export function buildOpenApi(origin: string, caller: Caller, owner: string | nul
   };
 }
 
-export function registerDiscovery(app: FastifyInstance, deps: AuthDeps, owner: string | null): void {
+export function registerDiscovery(app: FastifyInstance, deps: AuthDeps & { executor: Executor }, owner: string | null): void {
   const origin = deps.origin;
   const meta = JSON.stringify(buildMeta(origin));
   const agentsMd = buildAgentsMd(origin, owner);
@@ -372,6 +372,6 @@ export function registerDiscovery(app: FastifyInstance, deps: AuthDeps, owner: s
       return wait > 0 ? sendCode(reply, 'rate_limited', { retry_after_ms: wait }) : sendCode(reply, 'unauthenticated');
     }
     const caller: Caller = { principal: auth.principal, tokenId: auth.tokenId, sessionId: auth.sessionId, via: auth.via, ip: req.ip ?? null };
-    return reply.header('cache-control', 'no-store').send(buildOpenApi(origin, caller, owner));
+    return reply.header('cache-control', 'no-store').send(buildOpenApi(origin, deps.executor.advertisedOps(caller), owner));
   });
 }

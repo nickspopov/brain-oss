@@ -94,7 +94,8 @@ describe('MCP over streamable HTTP with the SDK client', () => {
 
   it('tools/list is built from the registry: agent operations with descriptions, schemas and hints; the core for a plain agent', async () => {
     const names = (await (await sdk('alphabot')).listTools()).tools.map((t) => t.name).sort();
-    expect(names).toEqual([...CORE_TOOLS].sort());
+    // handoff_recipients is REST only.
+    expect(names).toEqual([...CORE_TOOLS].filter((n) => n !== 'handoff_recipients').sort());
     // Descriptions, schemas and hints of every listed operation (a superadmin sees them all).
     const { tools } = await (await sdk('alice')).listTools();
     for (const t of tools) {
@@ -110,7 +111,7 @@ describe('MCP over streamable HTTP with the SDK client', () => {
   it('admin tools are listed for a principal with the admin capability', async () => {
     const { tools } = await (await sdk('alice')).listTools();
     const names = tools.map((t) => t.name);
-    const adminOps = listOps().filter((o) => o.name.startsWith('admin_') && o.expose.includes('mcp') && !o.removed && !o.deprecated).map((o) => o.name);
+    const adminOps = listOps().filter((o) => o.name.startsWith('admin_') && o.expose.includes('mcp') && !o.removed).map((o) => o.name);
     expect(adminOps.length).toBeGreaterThan(20);
     for (const n of adminOps) expect(names).toContain(n);
     expect(tools.find((t) => t.name === 'admin_purge')?.annotations?.destructiveHint).toBe(true);

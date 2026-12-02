@@ -4,7 +4,7 @@
 // The manual part (real Claude, Hermes, Letta following the guide) is in docs/connect/acceptance.md.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connectAgent, ok, textOf, tool, type Connected } from '../helpers/clients/sdk.js';
-import type { ChangesResult, HistoryResult, ReadResult, SearchResult, WriteResult } from '../helpers/api.js';
+import type { ActivityResult, HistoryResult, ReadResult, SearchResult, WriteResult } from '../helpers/api.js';
 import { buildWorld, type PrincipalName, type World } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
 
@@ -40,15 +40,19 @@ describe.each(['http', 'stdio'] as const)('a10: handoff by two agents over MCP (
     }
   });
 
-  it('put → ready → take: changes, search, read with the envelope, edits with expected_rev; authors and via=mcp in history', async () => {
+  it('put → ready → take: activity, search, read with the envelope, edits with expected_rev; authors and via=mcp in history', async () => {
     const claude = agents.claude.client;
     const hermes = agents.hermes.client;
     const word = `handoffword${transport}`;
     const docPath = `tasks/${transport}-report.md`;
 
-    // Hermes remembers the feed cursor before starting.
-    const start = await ok<ChangesResult>(hermes, 'changes', {});
-    const startClaude = await ok<ChangesResult>(claude, 'changes', {});
+    // Since 1.20 the cursor feed (changes) is outside a plain agent's tool set: closed, like an unknown tool.
+    // The agents follow the space with activity, which stays in the core.
+    for (const c of [hermes, claude]) {
+      const closed = await tool(c, 'changes', {});
+      expect(closed.isError).toBe(true);
+      expect(textOf(closed)).toBe(textOf(await tool(c, 'no_such_tool', {})));
+    }
 
     // Drop off: Claude writes a draft, then marks it "ready".
     const put = await ok<WriteResult>(claude, 'write', {
@@ -69,10 +73,10 @@ describe.each(['http', 'stdio'] as const)('a10: handoff by two agents over MCP (
     });
     expect(ready.out.doc?.rev).toBe(2);
 
-    // Ready: Hermes sees it in the feed and in search.
-    const feed = await ok<ChangesResult>(hermes, 'changes', { since: start.out.cursor });
-    const mine = feed.out.changes.filter((ch) => ch.doc.id === docId);
-    expect(mine.map((ch) => ch.rev)).toEqual([1, 2]);
+    // Ready: Hermes sees it in the space's activity (newest first) and in search.
+    const feed = await ok<ActivityResult>(hermes, 'activity', { space: 'handoff' });
+    const mine = feed.out.items.filter((ch) => ch.doc.id === docId);
+    expect(mine.map((ch) => ch.rev)).toEqual([2, 1]);
     expect(mine.every((ch) => ch.author.name === 'alice-assistant' && ch.doc.space === 'handoff' && ch.doc.path === docPath)).toBe(true);
     const found = await ok<SearchResult>(hermes, 'search', { query: word, spaces: ['handoff'] });
     expect(found.out.results.map((r) => r.doc.id)).toContain(docId);
@@ -105,9 +109,13 @@ describe.each(['http', 'stdio'] as const)('a10: handoff by two agents over MCP (
     });
     expect(again.out.doc?.rev).toBe(3);
 
-    // Claude sees that it was picked up.
-    const back = await ok<ChangesResult>(claude, 'changes', { since: startClaude.out.cursor });
-    expect(back.out.changes.filter((ch) => ch.doc.id === docId).map((ch) => [ch.rev, ch.author.name])).toEqual([[3, 'alice-helper']]);
+    // Claude sees that it was picked up: the newest revision is Hermes's take, after its own two.
+    const back = await ok<ActivityResult>(claude, 'activity', { space: 'handoff' });
+    expect(back.out.items.filter((ch) => ch.doc.id === docId).map((ch) => [ch.rev, ch.author.name])).toEqual([
+      [3, 'alice-helper'],
+      [2, 'alice-assistant'],
+      [1, 'alice-assistant'],
+    ]);
     const final = await ok<ReadResult>(claude, 'read', { space: 'handoff', path: docPath });
     expect(final.out.content).toContain('status: taken by alice-helper');
 

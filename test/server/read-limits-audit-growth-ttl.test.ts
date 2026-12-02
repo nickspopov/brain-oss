@@ -141,6 +141,8 @@ describe('regressions: read ceilings, binary content and more', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h, 'mcp');
+    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
+    w.fullSet('alice-helper');
   });
   afterEach(async () => {
     await h.close();
@@ -172,6 +174,8 @@ describe('regressions: read ceilings, binary content and more', () => {
       await h.close();
       h = await startHarness({ env: { BRAIN_RATE_READ_MB: '2' } });
       w = buildWorld(h, 'rest');
+      // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
+      w.fullSet('alice-helper');
       const hermes = w.client('alice-helper');
       const big = 'x'.repeat(400 * 1024);
       const r = await hermes.call<WriteResult>('write', { space: 'shared', path: 'big.md', content: big, expected_rev: 0, message: 'big' });
@@ -205,6 +209,8 @@ describe('regressions: read ceilings, binary content and more', () => {
       await h.close();
       h = await startHarness({ env: { BRAIN_RATE_READ: '10' } });
       w = buildWorld(h, 'rest');
+      // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
+      w.fullSet('alice-helper');
       const alphabot = w.client('alphabot');
       for (let i = 0; i < 100; i++) await alphabot.raw('whoami');
       expect(auditCount("op = 'whoami' AND outcome = 'ok'")).toBe(10);
@@ -219,6 +225,8 @@ describe('regressions: read ceilings, binary content and more', () => {
       await h.close();
       h = await startHarness({ env: { BRAIN_MAX_DATA_BYTES: String(3 * MB), BRAIN_AUDIT_MAX_MB: '1' } });
       w = buildWorld(h, 'rest');
+      // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
+      w.fullSet('alice-helper');
       const hermes = w.client('alice-helper');
       // 4 MB of denials in the audit (as after tens of thousands of requests), straight into the table.
       const insert = h.core.db.prepare(

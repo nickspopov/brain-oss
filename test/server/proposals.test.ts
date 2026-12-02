@@ -43,6 +43,8 @@ describe('review and proposals', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h);
+    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
+    w.fullSet('alice-assistant', 'alice-helper', 'alphabot', 'betabot');
     alice = w.client('alice');
     claude = w.client('alice-assistant');
     hermes = w.client('alice-helper');
@@ -213,6 +215,8 @@ describe('review and proposals', () => {
       await h.close();
       h = await startHarness({ env: { BRAIN_MAX_OPEN_PROPOSALS: '2' } });
       w = buildWorld(h);
+      // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
+      w.fullSet('alice-assistant', 'alice-helper', 'alphabot', 'betabot');
       alphabot = w.client('alphabot');
       w.grant('shared', { principal: 'alphabot' }, 'propose');
       for (const n of [1, 2]) await alphabot.call('propose', { space: 'shared', path: `p${n}.md`, content: 'x\n', message: 'p' });

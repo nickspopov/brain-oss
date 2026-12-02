@@ -11,6 +11,8 @@ let w: World;
 async function start(opts: HarnessOptions = {}): Promise<void> {
   h = await startHarness(opts);
   w = buildWorld(h);
+  // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
+  w.fullSet('alice-helper');
 }
 afterEach(async () => {
   await h.close();

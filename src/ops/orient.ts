@@ -1,10 +1,11 @@
 // Orientation nudges, never blocking: after a successful call over MCP, at most a soft
 // gate ("not oriented yet") once per session, and "read <space>/AGENTS.md" once per space.
-import { highestRole, rank, readableAgentsMd, visibleSpaces } from '../core/guard.js';
+import { hasAdminCapability, highestRole, rank, readableAgentsMd, visibleSpaces } from '../core/guard.js';
 import { guestSpacesOf, inboxSpacesOf } from '../core/inbox.js';
 import type { AnyOp, Caller, OpContext } from './define.js';
 import { orientKey } from './agent/start_here.js';
-import { adapterOf } from './registry.js';
+import { adapterOf, visibleOps } from './registry.js';
+import { isCuratorMember } from '../core/access/snapshot.js';
 import { ATTACH_MAX, orientationText, rulesBlock } from './orientation.js';
 
 export const NOT_ORIENTED_NOTE = 'Not oriented yet: call start_here once.';
@@ -69,8 +70,9 @@ export function orientNotes(ctx: OpContext, op: AnyOp, input: unknown, result: u
 }
 
 /**
- * The agent core (1.18; profile_get and profile_update since 1.19, as start_here asks for the profile): what MCP
- * tools/list advertises to an agent without the admin capability (intersected with usableBy). Listing only: every operation the role allows stays callable by name.
+ * The agent core: the tool set of an agent without the admin capability (intersected with usableBy; see
+ * callerOps). 1.18: the 11 of 1.15 plus move, delete, history, revert; 1.19: profile_get, profile_update;
+ * 1.20: whoami, handoff_recipients (REST only).
  */
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
   'start_here',
@@ -90,7 +92,16 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   'revert',
   'profile_get',
   'profile_update',
+  'whoami',
+  'handoff_recipients',
 ]);
+
+/**
+ * Added to the core for members of the group `curators` (1.20): the unsorted/ view and proposal review. Plain
+ * agents that are admin of a space (their home, say) do not get proposal review: a space with review on is
+ * reviewed by curators or people.
+ */
+export const CURATOR_TOOLS: ReadonlySet<string> = new Set(['curation_unsorted_list', 'proposal_list', 'proposal_get', 'proposal_decide']);
 
 export interface Attachments {
   /** Extra MCP content blocks, after the payload and the notes. */
@@ -194,6 +205,20 @@ export function usableBy(ctx: OpContext, ops: AnyOp[]): AnyOp[] {
     if (onlyInbox && !EXTERNAL_SURFACE.has(op.name)) return false;
     return canWrite || op.effect !== 'write' || OWN_RECORD.has(op.name);
   });
+}
+
+/**
+ * The caller's tool set (contract 1.20): the one place that decides which operations a caller may list and call.
+ * MCP tools/list and OpenAPI show it; execute answers anything outside it like an unknown operation (not_found).
+ * Agents without the admin capability get the agent core; admin-capable principals and people everything usable;
+ * message-only callers (external, Guest) their own narrow surface. Always within `requires`/`expose`.
+ */
+export function callerOps(ctx: OpContext): AnyOp[] {
+  const usable = usableBy(ctx, visibleOps(ctx.caller));
+  const p = ctx.caller.principal;
+  if (p.kind !== 'agent' || hasAdminCapability(p) || messageOnly(ctx)) return usable;
+  const curator = isCuratorMember(ctx.snapshot, p.id);
+  return usable.filter((op) => CORE_TOOLS.has(op.name) || (curator && CURATOR_TOOLS.has(op.name)));
 }
 
 export type { Caller };

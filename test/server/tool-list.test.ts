@@ -1,6 +1,6 @@
 // The tool list follows the role (contract 1.18): agents without the admin capability see the agent core,
-// admin-capable principals and people everything their role allows. Listing only: every operation the role
-// allows stays callable by name. The per-token profile of 1.15-1.17 is gone; its inputs are accepted and ignored.
+// admin-capable principals and people everything their role allows. Since 1.20 the list is also what may be called (closed-set.test.ts). The per-token profile of 1.15-1.17
+// is gone; its inputs are accepted and ignored.
 import { Client as SdkClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -16,6 +16,7 @@ const CORE = [
   'edit',
   'handoff_ack',
   'handoff_inbox',
+  'handoff_recipients',
   'handoff_send',
   'handoff_wait',
   'history',
@@ -27,8 +28,11 @@ const CORE = [
   'revert',
   'search',
   'start_here',
+  'whoami',
   'write',
 ];
+/** handoff_recipients is REST only: MCP never lists it. */
+const CORE_MCP = CORE.filter((n) => n !== 'handoff_recipients');
 const WRITE_OPS = ['write', 'edit', 'move', 'delete', 'revert'];
 
 let h: Harness;
@@ -57,35 +61,35 @@ const toolNames = async (token: string): Promise<string[]> => (await (await sdk(
 /** Every operation MCP may list to a superadmin: not removed, not deprecated. */
 const allMcp = () =>
   listOps()
-    .filter((o) => o.expose.includes('mcp') && o.removed !== true && o.deprecated !== true)
+    .filter((o) => o.expose.includes('mcp') && o.removed !== true)
     .map((o) => o.name)
     .sort();
 
 describe('tool list from the role', () => {
-  it('CORE_TOOLS is the 11 lean tools plus move, delete, history, revert, profile_get and profile_update', () => {
+  it('CORE_TOOLS: the 11 lean tools plus move, delete, history, revert, profile_get, profile_update, whoami, handoff_recipients', () => {
     expect([...CORE_TOOLS].sort()).toEqual(CORE);
   });
 
   it('a writer agent sees the core; whatever its token was issued with', async () => {
-    expect(await toolNames(w.tokens.alphabot)).toEqual(CORE);
+    expect(await toolNames(w.tokens.alphabot)).toEqual(CORE_MCP);
     // A token marked lean or full before 1.18 lists the same.
     h.core.db.prepare("UPDATE tokens SET tool_profile = 'lean' WHERE id = ?").run(w.tokenIds.alphabot);
-    expect(await toolNames(w.tokens.alphabot)).toEqual(CORE);
+    expect(await toolNames(w.tokens.alphabot)).toEqual(CORE_MCP);
     const { token } = await w.client('alice').call<{ token: string }>('admin_token_issue', { principal: 'alphabot', profile: 'full' });
-    expect(await toolNames(token)).toEqual(CORE);
+    expect(await toolNames(token)).toEqual(CORE_MCP);
   });
 
-  it('operations outside the core stay callable by name', async () => {
+  it('operations outside the core are not callable by name (1.20): they answer like an unknown tool', async () => {
     const c = await sdk(w.tokens.alphabot);
+    const unknown = JSON.stringify(((await c.callTool({ name: 'no_such_tool', arguments: {} })) as CallToolResult).content);
+    expect((await c.callTool({ name: 'whoami', arguments: {} })).isError).toBeFalsy();
     for (const [name, args] of [
-      ['whoami', {}],
       ['spaces', {}],
       ['restore', { id: '01JZZZZZZZZZZZZZZZZZZZZZZZ' }],
     ] as const) {
       const r = (await c.callTool({ name, arguments: args })) as CallToolResult;
-      const text = JSON.stringify(r.content);
-      if (name === 'restore') expect(text).toContain('not_found');
-      else expect(r.isError, `${name}: ${text}`).toBeFalsy();
+      expect(r.isError, name).toBe(true);
+      expect(JSON.stringify(r.content), name).toBe(unknown);
     }
   });
 
@@ -105,7 +109,7 @@ describe('tool list from the role', () => {
       .client('alice')
       .call<{ token: string }>('admin_agent_connect', { name: 'reader-bot', owner: 'alice', harness: 'claude-code', spaces: [{ space: 'proj-alpha', role: 'read' }] });
     const names = await toolNames(out.token);
-    expect(names).toEqual(['activity', 'history', 'list', 'profile_get', 'profile_update', 'read', 'search', 'start_here']);
+    expect(names).toEqual(['activity', 'history', 'list', 'profile_get', 'profile_update', 'read', 'search', 'start_here', 'whoami']);
   });
 
   it('a Guest (messages only in the inbox space, read elsewhere) gets no write tools', async () => {
@@ -126,7 +130,7 @@ describe('tool list from the role', () => {
   });
 });
 
-describe('the profile knob is gone, old callers keep working', () => {
+describe('the profile knob is gone', () => {
   it('admin_token_issue and admin_agent_connect accept profile and ignore it; token views carry no profile', async () => {
     const alice = w.client('alice');
     const a = await alice.call<{ token: string; info: Record<string, unknown> }>('admin_token_issue', { principal: 'alphabot', profile: 'lean' });
@@ -139,19 +143,17 @@ describe('the profile knob is gone, old callers keep working', () => {
       profile: 'full',
     });
     expect(b.info).not.toHaveProperty('profile');
-    expect(await toolNames(b.token)).toEqual(CORE.filter((n) => !n.startsWith('handoff_')));
+    expect(await toolNames(b.token)).toEqual(CORE_MCP.filter((n) => !n.startsWith('handoff_')));
     const { tokens } = await alice.call<{ tokens: Record<string, unknown>[] }>('admin_token_list', {});
     for (const t of tokens) expect(t).not.toHaveProperty('profile');
     await expect(alice.call('admin_token_issue', { principal: 'alphabot', profile: 'tiny' })).rejects.toMatchObject({ code: 'invalid_input' });
   });
 
-  it('admin_token_profile_set is unlisted, still answers, and changes nothing', async () => {
+  it('admin_token_profile_set is unlisted and, since 0.4.0, answers gone; tool lists are unchanged by it', async () => {
     expect(await toolNames(w.tokens.alice)).not.toContain('admin_token_profile_set');
     const id = w.tokenIds.alphabot;
-    const r = await w.client('alice').call<{ token: { id: string; principal: string } }>('admin_token_profile_set', { token_id: id, profile: 'full' });
-    expect(r.token).toMatchObject({ id, principal: 'alphabot' });
-    expect(await toolNames(w.tokens.alphabot)).toEqual(CORE);
-    await expect(w.client('alice').call('admin_token_profile_set', { token_id: 'nope', profile: 'lean' })).rejects.toMatchObject({ code: 'not_found' });
+    await expect(w.client('alice').call('admin_token_profile_set', { token_id: id, profile: 'full' })).rejects.toMatchObject({ code: 'gone' });
+    expect(await toolNames(w.tokens.alphabot)).toEqual(CORE_MCP);
     // Still an admin operation: a plain agent gets not_found.
     await expect(w.client('alphabot').call('admin_token_profile_set', { token_id: id, profile: 'lean' })).rejects.toMatchObject({ code: 'not_found' });
   });

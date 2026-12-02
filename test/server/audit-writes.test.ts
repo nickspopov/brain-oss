@@ -14,6 +14,9 @@ let w: World;
 beforeEach(async () => {
   h = await startHarness();
   w = buildWorld(h);
+  // Some write operations (restore, propose, proposal_withdraw) are outside the agent core: this test is about
+  // the audit, so the agents get the full tool set.
+  w.fullSet('alphabot');
 });
 afterEach(async () => {
   await h.close();

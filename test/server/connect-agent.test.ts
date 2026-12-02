@@ -89,7 +89,8 @@ describe('admin_agent_connect: one step, atomic', () => {
     expect(tokens.tokens.map((t) => t.id)).toEqual([out.info.id]);
     // The token works at once, for exactly these spaces.
     const agent = makeClient('mcp', h, out.token);
-    const me = await agent.call<{ spaces: { slug: string }[] }>('spaces');
+    // whoami: in every tool set (spaces is outside the agent core since 1.20).
+    const me = await agent.call<{ spaces: { slug: string }[] }>('whoami');
     expect(me.spaces.map((s) => s.slug).sort()).toEqual(['proj-alpha', 'recipes']); // recipes: ambient read (not isolated)
   });
 
@@ -127,7 +128,7 @@ describe('admin_agent_connect: one step, atomic', () => {
     });
     expect(grants.grants.map((g) => `${g.space}:${g.scope}:${g.role}`).sort()).toEqual(['agent-alpha-helper:space:admin', 'handoff:space:guest', 'proj-alpha:space:write']);
     const agent = makeClient('mcp', h, out.token);
-    expect((await agent.call<{ spaces: { slug: string }[] }>('spaces')).spaces.map((s) => s.slug).sort()).toEqual(['agent-alpha-helper', 'proj-alpha', 'recipes']);
+    expect((await agent.call<{ spaces: { slug: string }[] }>('whoami')).spaces.map((s) => s.slug).sort()).toEqual(['agent-alpha-helper', 'proj-alpha', 'recipes']);
   });
 
   it('External: a manager outside Brain, chosen by a human only (an admin agent is refused, nothing created)', async () => {

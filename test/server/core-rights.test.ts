@@ -79,9 +79,9 @@ describe('who may move, delete, revert and see history', () => {
     const gc = makeClient('rest', h, token);
     const inHandoff = await twoRevs(w.client('alice-helper'), 'handoff', 'notes/plain.md');
     expect(await outcomes(gc, inHandoff)).toEqual({ history: 'not_found', revert: 'not_found', move: 'not_found', delete: 'not_found' });
-    // recipes: read for all agents.
+    // recipes: read for all agents. With read only anywhere, the write tools are not in its set at all (1.20).
     const recipe = await twoRevs(w.client('alice-assistant'), 'recipes', 'r.md');
-    expect(await outcomes(gc, recipe)).toEqual({ history: 'ok', revert: 'forbidden', move: 'forbidden', delete: 'forbidden' });
+    expect(await outcomes(gc, recipe)).toEqual({ history: 'ok', revert: 'not_found', move: 'not_found', delete: 'not_found' });
   });
 
   it('an external agent (messages only) gets no write op, by name either', async () => {

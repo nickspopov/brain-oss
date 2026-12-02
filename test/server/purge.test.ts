@@ -19,6 +19,8 @@ describe('admin_purge', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h, 'rest');
+    // alice-assistant (space admin of shared) uses diff and export, which are outside the agent core (1.20).
+    w.fullSet('alice-assistant');
     claude = w.client('alice-assistant');
     alice = w.client('alice');
     canary = `Purgecanary${randomBytes(6).toString('hex')}`;

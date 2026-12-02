@@ -57,6 +57,11 @@ export interface World {
   groups: { curators: string };
   canary: Canaries;
   client(name: PrincipalName, adapter?: AdapterName): Client;
+  /**
+   * Give agents the admin capability, i.e. the full tool set (contract 1.20), for tests of operations outside the
+   * agent core. It changes no document access: grants still decide what they can see.
+   */
+  fullSet(...names: PrincipalName[]): void;
   /** Grant in the world (via the core; the same functions bump aclVersion). */
   grant(space: SpaceSlug, subject: { principal: PrincipalName } | { group: string }, role: Role, target?: { path?: string; docId?: string }): void;
 }
@@ -99,6 +104,9 @@ export function buildWorld(h: Harness, adapter: AdapterName = 'rest'): World {
     groups: { curators: curators.id },
     canary: makeCanaries(),
     client: (name, a = adapter) => makeClient(a, h, tokens[name]),
+    fullSet(...names) {
+      for (const n of names) core.db.prepare('UPDATE principals SET can_admin = 1 WHERE id = ?').run(principals[n].id);
+    },
     grant(space, subject, role, target) {
       const s = spaces[space];
       const subj =

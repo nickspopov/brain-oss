@@ -244,8 +244,8 @@ describe('curators, curation_unsorted_list and home spaces', () => {
       const list = await alice.call<{ principals: { name: string; home_space: string | null }[] }>('admin_principal_list', {});
       expect(list.principals.find((p) => p.name === 'betabot')?.home_space).toBe('agent-betabot');
       // Nobody else: alphabot does not see it; the curator does.
-      expect((await w.client('alphabot').call<{ spaces: { slug: string }[] }>('spaces')).spaces.map((s) => s.slug)).not.toContain('agent-betabot');
-      expect((await w.client('alice-assistant').call<{ spaces: { slug: string }[] }>('spaces')).spaces.map((s) => s.slug)).toContain('agent-betabot');
+      expect((await w.client('alphabot').call<{ spaces: { slug: string }[] }>('whoami')).spaces.map((s) => s.slug)).not.toContain('agent-betabot');
+      expect((await w.client('alice-assistant').call<{ spaces: { slug: string }[] }>('whoami')).spaces.map((s) => s.slug)).toContain('agent-betabot');
 
       // No adoption: the space exists now.
       await expectCode(alice.call('admin_home_space_create', { principal: 'betabot', dry_run: false }), 'conflict', { reason: 'space_exists' });
@@ -270,7 +270,7 @@ describe('curators, curation_unsorted_list and home spaces', () => {
       expect({ s: count('SELECT count(*) AS n FROM spaces'), g: count('SELECT count(*) AS n FROM grants'), d: count('SELECT count(*) AS n FROM documents') }).toEqual(before);
       expect(homeOf('betabot')).toBeNull();
       // The permission snapshot does not keep the rolled-back space.
-      expect((await w.client('betabot').call<{ spaces: { slug: string }[] }>('spaces')).spaces.map((s) => s.slug)).not.toContain('agent-betabot');
+      expect((await w.client('betabot').call<{ spaces: { slug: string }[] }>('whoami')).spaces.map((s) => s.slug)).not.toContain('agent-betabot');
       h.core.db.exec('DROP TRIGGER fail_home');
       await alice.call('admin_home_space_create', { principal: 'betabot', dry_run: false });
       expect(homeOf('betabot')).not.toBeNull();
@@ -332,7 +332,7 @@ describe('curators, curation_unsorted_list and home spaces', () => {
       const allAgents = (h.core.db.prepare("SELECT id FROM groups WHERE name = 'all-agents'").get() as { id: string }).id;
       const home = (h.core.db.prepare("SELECT id FROM spaces WHERE slug = 'agent-betabot'").get() as { id: string }).id;
       setGrant(h.core, { spaceId: home, scope: 'space', subjectType: 'group', subjectId: allAgents, role: 'read' }, w.principals.alice.id);
-      expect((await w.client('alphabot').call<{ spaces: { slug: string }[] }>('spaces')).spaces.map((s) => s.slug)).toContain('agent-betabot');
+      expect((await w.client('alphabot').call<{ spaces: { slug: string }[] }>('whoami')).spaces.map((s) => s.slug)).toContain('agent-betabot');
     });
   });
 });

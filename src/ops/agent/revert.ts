@@ -22,7 +22,7 @@ export const revertOp = defineOp({
   description:
     'Creates a new revision of kind "revert" whose content equals revision to_rev; nothing in the history is changed ' +
     'or removed, so a revert can itself be reverted. Needs write on the document (propose is enough to propose ' +
-    'it). A deleted document is restored first. expected_rev (optional) guards against concurrent writes. ' +
+    'it). On a deleted document revert restores it first, so reverting to the last revision before the delete undoes the delete. expected_rev (optional) guards against concurrent writes. ' +
     'message says why (required). If this write needs review for you (protected path, role propose, or the space review_mode), it is not applied but saved as a proposal: the answer is status "proposed" with proposal (a success, not an error); a space admin accepts or rejects it.',
   input: z
     .object({ ...docRef, to_rev: RevNumber, expected_rev: ExpectedRev.optional(), message: requiredMessage, ...writeMeta })

@@ -49,6 +49,8 @@ app.server.get('/api/smoke-ready', async (_req, reply) => reply.code(ready ? 200
 
 async function seed(): Promise<void> {
   w.grant('recipes', { principal: 'alice-helper' }, 'write');
+  // The seed proposes, which is outside the agent core (1.20): the seeding agent gets the full tool set.
+  w.fullSet('alice-helper');
   const hermes = w.client('alice-helper');
   await hermes.call('write', { space: 'shared', path: 'welcome.md', content: '# Welcome\n\nShared team knowledge.\n', message: 'first note' });
   // A non-admin edit in an executable space: "needs attention".

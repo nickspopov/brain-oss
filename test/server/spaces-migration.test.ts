@@ -119,6 +119,8 @@ interface Setup {
 async function setup(): Promise<Setup> {
   h = await startHarness();
   w = buildWorld(h);
+  // alphabot follows the migration through changes, which is outside the agent core (1.20).
+  w.fullSet('alphabot');
   const alice = makeClient('rest', h, w.tokens.alice);
   await alice.call('admin_space_create', { slug: 'proj-alpha-inbox', name: 'Alpha inbox', inbox: true, ttl_days: 30 });
   const created = await alice.call<{ principal: { id: string } }>('admin_principal_create', { name: 'friend-bot', kind: 'agent', trust: 'limited', external: true, owner_label: 'Erin' });
@@ -256,7 +258,8 @@ describe('migrate-spaces preview', () => {
     expect(r).toMatchObject({ dry_run: true, ok: true });
     expect(r.pairs[0]!.counts.messages).toBe(5);
     expect(r.pairs[0]!.members.find((m) => m.name === 'alice-assistant')!.flags).toContain('gains_oversight');
-    expect((await err(s.alphabot.call('admin_spaces_preview', { pairs: [PAIR] }))).code).toBe('not_found');
+    // A caller without the admin capability (alphabot has it in this file) gets not_found.
+    expect((await err(s.hermes.call('admin_spaces_preview', { pairs: [PAIR] }))).code).toBe('not_found');
     expect(space('proj-alpha-inbox').alias_of).toBeNull();
   });
 });

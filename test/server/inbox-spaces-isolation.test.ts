@@ -286,10 +286,10 @@ describe('ambient grants', () => {
     for (const slug of ['handoff', 'alpha-handoff', 'proj-beta', 'proj-alpha']) {
       setGrant(h.core, { spaceId: spaceRow(slug).id, scope: 'space', role: 'write', subjectType: 'group', subjectId: allAgents }, w.principals.alice.id);
     }
-    const fz = (await s.alphabot.call<{ spaces: { slug: string }[] }>('spaces')).spaces.map((x) => x.slug);
+    const fz = (await s.alphabot.call<{ spaces: { slug: string }[] }>('whoami')).spaces.map((x) => x.slug);
     expect(fz).not.toContain('handoff');
     expect(fz).not.toContain('proj-beta');
-    const sg = (await s.betabot.call<{ spaces: { slug: string }[] }>('spaces')).spaces.map((x) => x.slug);
+    const sg = (await s.betabot.call<{ spaces: { slug: string }[] }>('whoami')).spaces.map((x) => x.slug);
     expect(sg).not.toContain('alpha-handoff');
     expect(sg).not.toContain('proj-alpha');
     // recipes (not inbox, not proj-*) still works through all-agents.
@@ -472,12 +472,13 @@ describe('external principal', () => {
     notFound(await s.friend.raw('write', { space: 'alpha-handoff', path: '_agents/friend-bot.md', content: '# me\n', expected_rev: 0, message: 'card' }));
     notFound(await s.friend.raw('write', { space: 'alpha-handoff', path: 'alphabot/plain.md', content: '# x\n', expected_rev: 0, message: 'm' }));
     notFound(await s.friend.raw('write', { space: 'alpha-handoff', path: 'AGENTS.md', content: '# x\n', expected_rev: 0, message: 'm' }));
-    expect((await s.friend.call<{ results: unknown[] }>('search', { query: 'Private' })).results).toEqual([]);
-    expect((await s.friend.call<{ spaces: unknown[] }>('spaces')).spaces).toEqual([]);
+    // Messages only: search is outside its tool set (1.20), so it answers not_found like an unknown operation.
+    expect(shape(await s.friend.raw('search', { query: 'Private' }))).toBe(shape(await s.friend.raw('no_such_operation', {})));
+    expect((await s.friend.call<{ spaces: unknown[] }>('whoami')).spaces).toEqual([]);
     // Owner update: a human grants normal roles in other spaces (read on proj-alpha).
     await w.client('alphabot').call('write', { space: 'proj-alpha', path: 'plan.md', content: '# Plan\n\nShop plan\n', expected_rev: 0, message: 'plan' });
     await s.alice.call('admin_grant_set', { space: 'proj-alpha', scope: 'space', subject: { type: 'principal', name: 'friend-bot' }, role: 'read' });
-    expect((await s.friend.call<{ spaces: { slug: string }[] }>('spaces')).spaces.map((x) => x.slug)).toEqual(['proj-alpha']);
+    expect((await s.friend.call<{ spaces: { slug: string }[] }>('whoami')).spaces.map((x) => x.slug)).toEqual(['proj-alpha']);
     expect((await s.friend.call<{ results: { doc: { path: string } }[] }>('search', { query: 'Shop plan' })).results.map((r) => r.doc.path)).toEqual(['plan.md']);
     // Still no alpha-handoff listing.
     notFound(await s.friend.raw('list', { space: 'alpha-handoff' }));

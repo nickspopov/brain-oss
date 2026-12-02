@@ -1,7 +1,8 @@
 // admin_token_issue | revoke | list | profile_set. The plaintext token is shown once and not
 // saved for idempotency.
 import { z } from 'zod';
-import { adminTokenIssue, adminTokenList, adminTokenRevoke, adminTokenView } from '../../core/admin.js';
+import { adminTokenIssue, adminTokenList, adminTokenRevoke } from '../../core/admin.js';
+import { OpError } from '../../core/errors.js';
 import { defineOp } from '../define.js';
 import { IdSchema } from '../types.js';
 import { ADMIN, ADMIN_ISOLATION, NameSchema, RequestId, TokenViewSchema, DeprecatedProfile, tokenOut } from './common.js';
@@ -49,19 +50,20 @@ export const adminTokenRevokeOp = defineOp({
 
 export const adminTokenProfileSetOp = defineOp({
   name: 'admin_token_profile_set',
-  summary: 'Deprecated (1.18): changes nothing; the tool list follows the role (admin).',
+  summary: 'Removed in 0.4.0 (per-token tool profiles); answers gone.',
   description:
-    'Deprecated since contract 1.18 and no longer listed: the tools MCP lists follow the role (agents without the ' +
-    'admin capability get the agent core, admins and people everything their role allows), so there is no per-token ' +
-    'profile to switch. Still accepted so older callers keep working: checks the token and returns it unchanged.',
+    'Removed: the tools a caller may list and call follow its role, so there is no per-token profile to switch ' +
+    '(deprecated in contract 1.18, removed in 1.20). Every call answers gone (HTTP 410).',
   input: z.object({ token_id: IdSchema, profile: DeprecatedProfile, ...RequestId }).strict(),
   output: z.object({ token: TokenViewSchema }),
   ...ADMIN,
   idempotent: true,
-  handler: (ctx, i) => ({ token: tokenOut(adminTokenView(ctx, i.token_id)) }),
-  render: (o) => `Token ${o.token.prefix}… of ${o.token.principal}: unchanged (tool profiles were removed in 1.18; the tool list follows the role).`,
+  // Never reached (execute answers `gone` first).
+  handler: (): never => {
+    throw new OpError('gone');
+  },
   isolation: ADMIN_ISOLATION,
-  deprecated: true,
+  removed: true,
 });
 
 export const adminTokenListOp = defineOp({

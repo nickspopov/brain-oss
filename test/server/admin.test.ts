@@ -17,7 +17,8 @@ interface Space {
   role: string;
 }
 
-const spaceSlugs = async (c: Client) => (await c.call<{ spaces: Space[] }>('spaces')).spaces.map((s) => s.slug).sort();
+// The spaces a caller sees, from whoami: it is in every tool set (spaces is outside the agent core since 1.20).
+const spaceSlugs = async (c: Client) => (await c.call<{ spaces: Space[] }>('whoami')).spaces.map((s) => s.slug).sort();
 
 async function expectCode(p: Promise<unknown>, code: string, details?: Record<string, unknown>): Promise<void> {
   await expect(p).rejects.toMatchObject({ code, ...(details ? { details } : {}) });
@@ -64,6 +65,10 @@ describe('admin operations', () => {
       { slug: 'proj-new', new_slug: 'proj-renamed', executable: true, ttl_days: 7, protected_paths: ['AGENTS.md'] },
     );
     expect(upd.space).toMatchObject({ slug: 'proj-renamed', executable: true, ttl_days: 7, protected_paths: ['AGENTS.md'] });
+    // The space settings are shown by spaces, which a plain agent no longer has (1.20): a plain agent gets the
+    // unknown-operation answer; with the full tool set (admin capability, no change to document access) it sees them.
+    expect((await alphabot.raw('spaces', {})).text).toBe((await alphabot.raw('no_such_operation', {})).text);
+    w.fullSet('alphabot');
     const seen = (await alphabot.call<{ spaces: (Space & { executable: boolean; ttl_days?: number; protected_paths: string[] })[] }>('spaces')).spaces.find(
       (s) => s.slug === 'proj-renamed',
     );
@@ -252,7 +257,7 @@ describe('admin capability for an agent', () => {
     const claude = w.client('alice-assistant');
     await claude.call('admin_space_create', { slug: 'proj-x' });
     await claude.call('admin_grant_set', { space: 'proj-x', scope: 'space', subject: { type: 'principal', name: 'alphabot' }, role: 'write' });
-    expect((await w.client('alphabot').call<{ spaces: Space[] }>('spaces')).spaces.find((s) => s.slug === 'proj-x')?.role).toBe('write');
+    expect((await w.client('alphabot').call<{ spaces: Space[] }>('whoami')).spaces.find((s) => s.slug === 'proj-x')?.role).toBe('write');
     const t = await claude.call<{ token: string; info: { id: string } }>('admin_token_issue', { principal: 'alphabot' });
     await claude.call('admin_token_revoke', { id: t.info.id });
     await claude.call('admin_principal_disable', { name: 'alice-helper' });

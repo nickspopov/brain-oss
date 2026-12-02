@@ -172,6 +172,10 @@ describe('the inbox setting', () => {
     expect((await alice.call<{ space: { inbox: boolean } }>('admin_space_update', { slug: 'shared', inbox: false })).space.inbox).toBe(false);
     // A space created by code without the setting: only the slug handoff is an inbox.
     expect(createSpace(h.core, { slug: 'other' }, null).inbox).toBe(0);
+    // spaces is outside the agent core (1.20): the plain agent gets the unknown-operation answer; with the full
+    // tool set (admin capability, no change to what it can see) spaces shows the inbox flags.
+    expect((await friend.rest.raw('spaces', {})).text).toBe((await friend.rest.raw('no_such_operation', {})).text);
+    h.core.db.prepare('UPDATE principals SET can_admin = 1 WHERE id = ?').run(friend.id);
     const mine = await friend.rest.call<{ spaces: { slug: string; inbox: boolean }[] }>('spaces');
     expect(mine.spaces.map((x) => [x.slug, x.inbox])).toEqual([
       ['alpha-handoff', true],
@@ -196,9 +200,12 @@ describe('the inbox setting', () => {
     expect((await w.client('alice').call<{ spaces: { slug: string; inbox: boolean }[] }>('admin_space_list')).spaces.find((x) => x.slug === 'alpha-handoff')!.inbox).toBe(true);
     await alpha.rest.call('handoff_ack', { id: s.message.id, expected_rev: 1, status: 'done' });
     await w.client('alice').call('admin_space_update', { slug: 'alpha-handoff', inbox: false });
-    expect((await alpha.rest.call<Inbox>('handoff_inbox', { include_done: true })).messages).toEqual([]);
+    // With no inbox space left, the handoff tools are outside alpha's tool set (1.20): listing and acking answer
+    // like an unknown operation, which also means nothing is listed there.
+    const unknown = (await alpha.rest.raw('no_such_operation', {})).text;
+    expect((await alpha.rest.raw('handoff_inbox', { include_done: true })).text).toBe(unknown);
     expect(await polled(alpha.token)).toEqual({ waiting: 0, newest: null, answered: 0 });
-    expect((await err(alpha.rest.call('handoff_ack', { id: s.message.id, expected_rev: 1, status: 'received' }))).code).toBe('invalid_input');
+    expect((await alpha.rest.raw('handoff_ack', { id: s.message.id, expected_rev: 1, status: 'received' })).text).toBe(unknown);
     const plain = await friend.rest.call<{ doc: { id: string } }>('write', { space: 'alpha-handoff', path: 'pine/plain.md', content: '# P\n', message: 'm' });
     expect(h.core.db.prepare('SELECT COUNT(*) FROM handoff_messages WHERE doc_id = ?').pluck().get(plain.doc.id)).toBe(0);
     // Without any inbox space the handoff tools are not advertised.
@@ -288,8 +295,9 @@ describe('a project inbox space', () => {
     grant(otherBox, alpha.id, 'write');
     expect(await sendErr(two.rest, 'pine')).toContain('space: Specify space: one of alpha-handoff, other-box.');
     expect((await send(two.rest, 'pine', 'Picked', { space: 'alpha-handoff' })).message.space).toBe('alpha-handoff');
+    // No inbox space at all: handoff_send is outside its tool set (1.20) and answers like an unknown operation.
     const none = agent('none-bot', [w.spaces.shared]);
-    expect(await sendErr(none.rest, 'pine')).toContain('space: No inbox space you can write to.');
+    expect((await none.rest.raw('handoff_send', { to: 'pine', title: 'X', body: 'b' })).text).toBe((await none.rest.raw('no_such_operation', {})).text);
   });
 
   it('plain write registers; legacy agent cards there never expire; onboarding asks for the profile; TTL rules as in handoff', async () => {
