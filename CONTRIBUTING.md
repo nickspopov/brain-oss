@@ -64,8 +64,39 @@ Layer boundaries (adapters → ops → core → store → db) are enforced by ES
 - Database changes are new, forward-only migration files in `migrations/`; never edit a released migration.
 - Product text (server messages, UI strings, docs) is English. Code comments are English.
 
-## Pull requests
+## Workflow
 
-- Keep each pull request focused on one change, with a clear description of the why.
-- Match the existing style (`.js` suffixes in relative imports, no new runtime dependencies without discussion); `npm run lint` must pass.
-- By contributing you agree that your contribution is licensed under the project's license, AGPL-3.0-only.
+`main` is always releasable; every change reaches it through a short-lived branch.
+
+1. Branch from the latest `main`: `git fetch && git switch -c fix/<topic> origin/main`. Prefixes: `feat/`, `fix/`,
+   `docs/` (and `release/` for releases, below).
+2. Commit so that a stranger can follow: an imperative subject ("Fix …", "Add …", at most 72 characters), the why in
+   the body. Anything users or operators will notice gets a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md).
+3. Check locally: `npm run ci` passes. If the change affects how the server behaves, also run it (`BRAIN_DEV=1`, a
+   throwaway data directory, demo users such as alice and bob) and try the change by hand.
+4. Push the branch. CI runs on every branch push; wait for it to pass.
+5. Merge into `main`, fast-forward if possible, otherwise with a merge commit; push `main`, then delete the branch
+   (`git push origin --delete fix/<topic>`). `main` is never force-pushed and published history is never rewritten.
+
+From a fork: open a pull request instead of steps 4–5, one change per pull request, with the why in the description.
+Match the existing style (`.js` suffixes in relative imports, no new runtime dependencies without discussion).
+
+## Releases
+
+Versions follow [semantic versioning](https://semver.org); before 1.0 a minor release may contain breaking changes,
+and the changelog says how to upgrade.
+
+1. Branch `release/vX.Y.Z` from `origin/main` with one commit, `Release X.Y.Z`:
+   - `CHANGELOG.md`: rename "Unreleased" to `[X.Y.Z] - YYYY-MM-DD` and add an "Upgrading from …" section when the
+     release has a migration, a contract change or a changed setting;
+   - the version: `npm version X.Y.Z --no-git-tag-version && npm --prefix web version X.Y.Z --no-git-tag-version`
+     (the server reports `package.json`'s version in `whoami`, `/.well-known/brain.json` and the MCP server info).
+2. Check, push and merge it like any other change.
+3. Tag the release commit on `main`: `git tag -a vX.Y.Z -m "Brain X.Y.Z" && git push origin vX.Y.Z`. Tags are never
+   moved; a broken release is fixed by the next patch release.
+
+Installations run tags, not branches: see [deploy/README.md](deploy/README.md#upgrade).
+
+## License of contributions
+
+By contributing you agree that your contribution is licensed under the project's license, AGPL-3.0-only.
