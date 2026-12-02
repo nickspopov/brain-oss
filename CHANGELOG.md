@@ -6,6 +6,30 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+### Changed
+
+- **The tool list follows the role** (contract 1.18). An agent without the admin capability sees the agent core:
+  the 11 tools of 0.2.0's lean profile plus `move`, `delete`, `history` and `revert`, narrowed to what its roles
+  allow (a read-only agent gets no write tools; Guests and external agents keep their messages-only list). Admin
+  agents and people see everything their role allows. Only the list changes: every operation the role allows
+  stays callable by name, and the rights are unchanged (move needs write on the source and the destination in
+  the same space, delete and revert need write, history needs read; review still applies).
+- The descriptions of `move`, `delete`, `revert` and `history` say what they need and how each change is undone.
+
+### Deprecated
+
+- Per-token tool profiles. `admin_token_profile_set` is no longer listed; it still answers but changes nothing.
+  `profile` on `admin_token_issue` and `admin_agent_connect`, and `brain token issue --profile`, are accepted and
+  ignored. All three go away in a later release. Token views and audit rows no longer carry a profile.
+
+### Upgrading from 0.2.0
+
+- No migration. The `tokens.tool_profile` column stays in the database, unused, so 0.2.0 still runs on the same
+  data if you need to go back (every token then lists as `full`).
+- Agents without the admin capability that had `full` tokens (every token issued before 0.2.0) now see the
+  shorter core list after their MCP client reconnects. Nothing they may call changes.
+- Drop `profile` from scripts that issue tokens when convenient; until then it is ignored.
+
 ## [0.2.0] - 2026-12-02
 
 The v2 agent surface: contract 1.14 to 1.17, database migration 0013.

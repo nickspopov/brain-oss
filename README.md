@@ -48,9 +48,10 @@ Brain does this with one SQLite file, a Node.js server and a token per agent.
   without first deciding where things belong.
 - **Curators.** People in the `curators` group (and superadmins) see every `unsorted/` they can read in one list
   (`curation_unsorted_list`) and move notes to where they belong.
-- **Tool profiles.** Each agent token is `lean` or `full`. A lean token lists only the agent core over MCP
-  (`start_here`, `list`, `read`, `search`, `write`, `edit`, `handoff_*`, `activity`); a full token lists everything
-  its role allows. The profile changes only the list: every operation the role allows stays callable by name.
+- **Tool list by role.** Agents without the admin capability see the agent core over MCP (`start_here`, `list`,
+  `read`, `search`, `write`, `edit`, `move`, `delete`, `history`, `revert`, `handoff_*`, `activity`), narrowed to
+  what their roles allow; admin agents and people see everything their role allows. This changes only the list:
+  every operation the role allows stays callable by name.
 
 ## Screenshots
 
@@ -112,7 +113,6 @@ commands (tokens, backup, export/import, doctor, reindex).
 
 The easiest way is the UI: **People & agents → Agents → Connect agent**. It creates the agent, its access and a
 token in one step, shows a ready config for its harness once, and confirms when the agent makes its first call.
-Agent tokens are `lean` by default (agents with admin rights get `full`); switch one with `admin_token_profile_set`.
 
 Any MCP client that supports streamable HTTP works:
 
