@@ -21,6 +21,8 @@ const CORE = [
   'history',
   'list',
   'move',
+  'profile_get',
+  'profile_update',
   'read',
   'revert',
   'search',
@@ -60,7 +62,7 @@ const allMcp = () =>
     .sort();
 
 describe('tool list from the role', () => {
-  it('CORE_TOOLS is the 11 lean tools plus move, delete, history and revert', () => {
+  it('CORE_TOOLS is the 11 lean tools plus move, delete, history, revert, profile_get and profile_update', () => {
     expect([...CORE_TOOLS].sort()).toEqual(CORE);
   });
 
@@ -103,7 +105,7 @@ describe('tool list from the role', () => {
       .client('alice')
       .call<{ token: string }>('admin_agent_connect', { name: 'reader-bot', owner: 'alice', harness: 'claude-code', spaces: [{ space: 'proj-alpha', role: 'read' }] });
     const names = await toolNames(out.token);
-    expect(names).toEqual(['activity', 'history', 'list', 'read', 'search', 'start_here']);
+    expect(names).toEqual(['activity', 'history', 'list', 'profile_get', 'profile_update', 'read', 'search', 'start_here']);
   });
 
   it('a Guest (messages only in the inbox space, read elsewhere) gets no write tools', async () => {

@@ -69,8 +69,8 @@ export function orientNotes(ctx: OpContext, op: AnyOp, input: unknown, result: u
 }
 
 /**
- * The agent core (1.18): what MCP tools/list advertises to an agent without the admin capability (intersected
- * with usableBy). Listing only: every operation the role allows stays callable by name.
+ * The agent core (1.18; profile_get and profile_update since 1.19, as start_here asks for the profile): what MCP
+ * tools/list advertises to an agent without the admin capability (intersected with usableBy). Listing only: every operation the role allows stays callable by name.
  */
 export const CORE_TOOLS: ReadonlySet<string> = new Set([
   'start_here',
@@ -88,6 +88,8 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
   'delete',
   'history',
   'revert',
+  'profile_get',
+  'profile_update',
 ]);
 
 export interface Attachments {

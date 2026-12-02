@@ -49,7 +49,8 @@ Brain does this with one SQLite file, a Node.js server and a token per agent.
 - **Curators.** People in the `curators` group (and superadmins) see every `unsorted/` they can read in one list
   (`curation_unsorted_list`) and move notes to where they belong.
 - **Tool list by role.** Agents without the admin capability see the agent core over MCP (`start_here`, `list`,
-  `read`, `search`, `write`, `edit`, `move`, `delete`, `history`, `revert`, `handoff_*`, `activity`), narrowed to
+  `read`, `search`, `write`, `edit`, `move`, `delete`, `history`, `revert`, `handoff_*`, `activity`, `profile_get`,
+  `profile_update`), narrowed to
   what their roles allow; admin agents and people see everything their role allows. This changes only the list:
   every operation the role allows stays callable by name.
 

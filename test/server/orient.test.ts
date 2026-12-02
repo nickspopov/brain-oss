@@ -225,11 +225,11 @@ describe('tool list hygiene', () => {
     const rc = await sdkWith(reader());
     const r = await names(rc);
     expect(r.some((n) => n.startsWith('admin_'))).toBe(false);
-    // A read-only agent: the agent core without its write tools.
-    const writeOps = listOps().filter((o) => o.effect === 'write').map((o) => o.name);
+    // A read-only agent: the agent core without its write tools (profile_update edits only its own record).
+    const writeOps = listOps().filter((o) => o.effect === 'write' && o.name !== 'profile_update').map((o) => o.name);
     expect(writeOps.length).toBeGreaterThan(5);
     for (const n of writeOps) expect(r).not.toContain(n);
-    expect(r).toEqual(expect.arrayContaining(['start_here', 'list', 'read', 'search', 'history']));
+    expect(r).toEqual(expect.arrayContaining(['start_here', 'list', 'read', 'search', 'history', 'profile_update']));
     // Hidden is not authorization: the call still goes through execute and is refused there.
     const res = await call(rc, 'write', { space: 'recipes', path: 'x.md', content: 'x', expected_rev: 0, message: 'x' });
     expect(res.isError).toBe(true);
