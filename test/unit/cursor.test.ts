@@ -7,7 +7,8 @@ import { OpError } from '../../src/core/errors.js';
 
 const core = { secretKey: randomBytes(32) } as unknown as Core;
 const other = { secretKey: randomBytes(32) } as unknown as Core;
-const me = { core, principal: { id: 'p1' } };
+// A distinctive id and value, so that a random ciphertext cannot contain them by chance.
+const me = { core, principal: { id: 'principal-cursor-test-id' } };
 
 function code(fn: () => unknown): string | undefined {
   try {
@@ -20,10 +21,10 @@ function code(fn: () => unknown): string | undefined {
 
 describe('cursor', () => {
   it('round-trips and is opaque', () => {
-    const c = sealCursor(me, 'search', 40, { q: 'x' });
-    expect(openCursor(me, 'search', c, { q: 'x' })).toBe(40);
-    expect(Buffer.from(c, 'base64url').toString('utf8')).not.toContain('40');
-    expect(c).not.toContain('p1');
+    const c = sealCursor(me, 'search', 987654321, { q: 'x' });
+    expect(openCursor(me, 'search', c, { q: 'x' })).toBe(987654321);
+    expect(Buffer.from(c, 'base64url').toString('utf8')).not.toContain('987654321');
+    expect(c).not.toContain('principal-cursor-test-id');
   });
 
   it('is randomized and of fixed width: equal states and value sizes are not visible', () => {
