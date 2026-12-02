@@ -8,7 +8,9 @@ import { getPrincipalById } from '../store/principals.js';
 import { aclSnapshot } from './access/snapshot.js';
 import { atLeast } from './access/resolve.js';
 import { readTextBlob } from './blobs.js';
+import { recordAudit } from './audit.js';
 import type { Core } from './context.js';
+import type { WriteContext } from './documents.js';
 import { invalidInput, notFound } from './errors.js';
 import { utcDayStart } from './external.js';
 import { parseText } from './frontmatter.js';
@@ -185,12 +187,30 @@ export function applyProfile(core: Core, id: string, fields: ReturnType<typeof p
   patchPrincipal(core, id, { ...fields, profile_updated_at: core.now() });
 }
 
-/** `profile_update`: the caller edits its own profile (display name, what it does, how to reach it). */
-export function profileUpdate(ctx: AccessContext, patch: ProfilePatch): FullProfile {
+/**
+ * `profile_update`: the caller edits its own profile (display name, what it does, how to reach it). Like every
+ * write, the change and its audit row (which fields changed, not their text) commit together.
+ */
+export function profileUpdate(ctx: WriteContext, patch: ProfilePatch): FullProfile {
   const me = selfRow(ctx);
   const fields = profileFields(patch);
   if (Object.keys(fields).length === 0) throw invalidInput('what_i_do', 'Give display_name, what_i_do or contact.');
-  applyProfile(ctx.core, me.id, fields);
+  ctx.core.db
+    .transaction(() => {
+      applyProfile(ctx.core, me.id, fields);
+      recordAudit(ctx.core, {
+        principal_id: ctx.principal.id,
+        token_id: ctx.tokenId,
+        via: ctx.via,
+        route: ctx.route,
+        op: ctx.op,
+        outcome: 'ok',
+        request_id: ctx.requestId,
+        ip: ctx.ip,
+        detail: { fields: Object.keys(fields).sort() },
+      });
+    })
+    .immediate();
   return fullProfile(ctx.core, selfRow(ctx));
 }
 

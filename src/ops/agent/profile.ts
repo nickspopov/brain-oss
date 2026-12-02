@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { CONTACT_MAX, DISPLAY_NAME_MAX, profileGet, profileUpdate, WHAT_I_DO_MAX, type FullProfile, type MinimalProfile } from '../../core/profiles.js';
 import { defineOp } from '../define.js';
+import { writeCtx } from './common.js';
 import { RequestIdSchema, toIso } from '../types.js';
 
 const ProfileSchema = z.object({
@@ -96,7 +97,7 @@ export const profileUpdateOp = defineOp({
   expose: ['mcp', 'mcpl', 'rest'],
   featureSet: 'brain.write',
   idempotent: true,
-  handler: (ctx, i) => ({ profile: out(profileUpdate(ctx, i)), self: true }),
+  handler: (ctx, i) => ({ profile: out(profileUpdate(writeCtx(ctx, 'profile_update', i.request_id), i)), self: true }),
   render,
   isolation: { kind: 'not_applicable', reason: 'edits only the caller’s own profile; takes no locator of anything else' },
 });
