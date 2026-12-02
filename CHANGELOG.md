@@ -6,6 +6,19 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-02
+
+### Fixed
+
+- `profile_update` wrote no audit row. It now records one (which fields changed, not their text) in the same
+  transaction as the change. A new test checks that every write operation leaves an audit row; no other
+  operation had the gap (admin operations are audited by the request pipeline).
+
+### Changed
+
+- `profile_get` and `profile_update` join the agent core (17 tools, contract 1.19): `start_here` asks new agents to
+  fill in their profile, and clients that only call listed tools could not.
+
 ## [0.3.0] - 2026-12-02
 
 ### Changed
@@ -90,7 +103,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/nickspopov/brain-oss/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/nickspopov/brain-oss/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/nickspopov/brain-oss/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/nickspopov/brain-oss/releases/tag/v0.1.0
