@@ -188,9 +188,12 @@ export function isVisibleTo(op: AnyOp, caller: Caller): boolean {
   }
 }
 
-/** Operations advertised to the caller (tools/list, OpenAPI): visible and not removed. Removed ones stay callable by name. */
+/**
+ * Operations advertised to the caller (tools/list, OpenAPI): visible, not removed and not deprecated. Removed ones
+ * stay callable by name (and answer `gone`); deprecated ones stay callable and work.
+ */
 export function visibleOps(caller: Caller): AnyOp[] {
-  return listOps().filter((op) => !op.removed && isVisibleTo(op, caller));
+  return listOps().filter((op) => !op.removed && !op.deprecated && isVisibleTo(op, caller));
 }
 
 const inputSchemas = new Map<string, Record<string, unknown>>();

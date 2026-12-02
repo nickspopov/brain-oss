@@ -1,5 +1,5 @@
 // Contract 1.14 (step c, part 2): list summary, read section and partial, the shrink warning on write,
-// path-less write into the home space's unsorted/, whoami.home_space, audit route/contract/profile.
+// path-less write into the home space's unsorted/, whoami.home_space, audit route/contract.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { CONTRACT_VERSION } from '../../src/version.js';
 import { requestHeaders } from '../../src/adapters/stdio/proxy.js';
@@ -143,8 +143,7 @@ for (const adapter of ['rest', 'mcp'] as const) {
       expect((e2 as ApiError).code).toBe('invalid_input');
     });
 
-    it('every audit row records route, contract and profile in detail, keeping its own keys', async () => {
-      h.core.db.prepare("UPDATE tokens SET tool_profile = 'lean' WHERE id = ?").run(w.tokenIds['alice-helper']);
+    it('every audit row records route and contract in detail, keeping its own keys', async () => {
       await helper.call('write', { space: 'shared', path: 'q.md', content: '# Q\nplanning\n', message: 'c' });
       await helper.call('search', { query: 'planning' });
       await helper.raw('read', { space: 'shared', path: 'nothing.md' });
@@ -153,7 +152,7 @@ for (const adapter of ['rest', 'mcp'] as const) {
         .all(w.principals['alice-helper'].id) as { op: string; outcome: string; detail: string | null }[];
       expect(rows.length).toBeGreaterThanOrEqual(3);
       const route = adapter === 'mcp' ? 'mcp-http' : 'rest';
-      for (const r of rows) expect(JSON.parse(r.detail!)).toMatchObject({ route, contract: CONTRACT_VERSION, profile: 'lean' });
+      for (const r of rows) expect(JSON.parse(r.detail!)).toMatchObject({ route, contract: CONTRACT_VERSION });
       const search = rows.find((r) => r.op === 'search')!;
       expect(JSON.parse(search.detail!)).toHaveProperty('query', 'planning');
     });
@@ -181,7 +180,7 @@ describe('audit route of the stdio proxy and the UI', () => {
     expect(res.status).toBe(200);
     await res.text();
     const row = h.core.db.prepare("SELECT detail FROM audit WHERE op = 'whoami' ORDER BY id DESC LIMIT 1").get() as { detail: string };
-    expect(JSON.parse(row.detail)).toEqual({ route: 'mcp-stdio', contract: CONTRACT_VERSION, profile: 'full' });
+    expect(JSON.parse(row.detail)).toEqual({ route: 'mcp-stdio', contract: CONTRACT_VERSION });
   });
 
   it('rows written outside the op pipeline (login) carry the route from via and the contract', async () => {

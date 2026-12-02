@@ -86,7 +86,6 @@ export function registerMcp(app: FastifyInstance, deps: McpDeps): void {
       via: 'mcp',
       // The stdio proxy (brain-mcp) marks its requests; anything else is a direct HTTP client.
       route: req.headers[ROUTE_HEADER] === 'mcp-stdio' ? 'mcp-stdio' : 'mcp-http',
-      profile: auth.profile,
       ip: req.ip ?? null,
     };
     // tools/call consumes the limit in execute; initialize, tools/list and the rest are counted here, as read.

@@ -9,8 +9,10 @@ export const moveOp = defineOp({
   name: 'move',
   summary: 'Move or rename a document within its space.',
   description:
-    'Moves a document (by id or space+path) to to_path in the same space; the id and the history stay. You need write ' +
-    'on both the old and the new path. If to_path is taken you get conflict (reason "path_taken"). Paths are ' +
+    'Moves a document (by id or space+path) to to_path in the same space; the id and the history stay. Needs write ' +
+    'on both the old and the new path. Where your writes need review (protected path, role propose, the space ' +
+    'review_mode) a move is refused (forbidden, reason "review_required"), not proposed. Recorded in history as a ' +
+    'move revision; undo by moving it back. If to_path is taken you get conflict (reason "path_taken"). Paths are ' +
     'case-insensitive: changing only the letter case is a valid rename. Moving to another space and moving whole folders are not supported in v1 (to_space must be omitted or equal the current space).',
   input: z
     .object({

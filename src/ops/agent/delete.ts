@@ -9,8 +9,10 @@ export const deleteOp = defineOp({
   name: 'delete',
   summary: 'Delete a document (soft: it goes to the trash with its history).',
   description:
-    'Deletes a document by id or space+path. This is a new revision of kind "delete": the history stays, the path ' +
-    'becomes free, the document disappears from list and search. restore(id) brings it back. expected_rev is optional.',
+    'Deletes a document by id or space+path. Needs write on its path; where your writes need review (protected ' +
+    'path, role propose, the space review_mode) a delete is refused (forbidden, reason "review_required"). This is ' +
+    'a new revision of kind "delete": the history stays, the path becomes free, the document disappears from list ' +
+    'and search. Reversible: restore(id) or revert(id, to_rev) brings it back. expected_rev is optional.',
   input: z.object({ ...docRef, expected_rev: ExpectedRev.optional(), message: MessageSchema.optional(), ...writeMeta }).strict(),
   output: DocResultSchema,
   effect: 'write',

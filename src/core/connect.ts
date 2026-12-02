@@ -3,7 +3,7 @@
 // authenticated contact. "Connected" is not an isolation test: the read model below also lists the spaces
 // the agent does NOT see, each with a canary document the ops layer tries to read *as the agent*.
 // The token is returned once by the operation and never stored here (only its hash, as for every token).
-import type { PrincipalRow, Role, SpaceRow, ToolProfile, Trust } from '../store/types.js';
+import type { PrincipalRow, Role, SpaceRow, Trust } from '../store/types.js';
 import { getTokenById } from '../store/tokens.js';
 import {
   adminConnectTarget,
@@ -45,8 +45,6 @@ export interface AgentConnectInput {
   home_space?: boolean | undefined;
   /** request_id of the calling operation, for the template's audit row. */
   request_id?: string | undefined;
-  /** Tool profile of the token; default by defaultToolProfile (`lean` for a new agent). */
-  profile?: ToolProfile | undefined;
 }
 
 export interface AgentConnectResult {
@@ -101,7 +99,7 @@ export function agentConnect(ctx: AccessContext, i: AgentConnectInput): AgentCon
         adminGrantSet(ctx, { space: space.slug, scope: 'space', subject: { type: 'principal', name: principal.name } }, s.role);
       }
       if (home) createHomeSpace(ctx, findPrincipal(ctx.core, principal.name)!, i.request_id ?? null);
-      const t = adminTokenIssue(ctx, principal.name, { label: `Connect agent (${i.harness})`, days: i.days, profile: i.profile });
+      const t = adminTokenIssue(ctx, principal.name, { label: `Connect agent (${i.harness})`, days: i.days });
       const target = adminConnectTarget(ctx, principal.name);
       return { principal: { ...principal, home_space: target.principal.home_space }, token: t.token, token_view: t.view, target };
     })

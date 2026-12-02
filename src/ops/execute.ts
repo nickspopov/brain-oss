@@ -2,7 +2,7 @@
 // visibility → limit → validation → ctx → handler → output check → audit → errors.
 import { recordAudit, recordDenial } from '../core/audit.js';
 import type { Core } from '../core/context.js';
-import { contextFor, type AccessContext } from '../core/guard.js';
+import { contextFor, hasAdminCapability, type AccessContext } from '../core/guard.js';
 import { newId } from '../core/ids.js';
 import { withIdempotency } from '../core/idempotency.js';
 import { pollInbox } from '../core/inbox.js';
@@ -13,7 +13,7 @@ import type { RateClass } from '../core/ratelimit.js';
 import type { AnyOp, Caller, OpContext } from './define.js';
 import { errorBody, ERROR_HTTP, invalidFields, OpError, type ErrorBody } from './errors.js';
 import { handoffNotes, handoffSummary, inboxNotes, type HandoffSummary } from './handoff.js';
-import { connectInstructions, LEAN_TOOLS, messageOnly, orientAttachments, orientNotes, usableBy, type Attachments } from './orient.js';
+import { connectInstructions, CORE_TOOLS, messageOnly, orientAttachments, orientNotes, usableBy, type Attachments } from './orient.js';
 import { getOp, isVisibleTo, visibleOps } from './registry.js';
 import { getRouteOp } from './routes.js';
 import { validationIssues } from './validation.js';
@@ -37,8 +37,8 @@ export interface Executor {
   executeRoute(name: string, rawInput: unknown, caller: Caller): Promise<ExecResult>;
   /**
     * Operations to advertise to the caller (MCP tools/list): visible ones minus write
-   * operations for callers with no propose/write role anywhere, narrowed to LEAN_TOOLS for a `lean`
-   * token. Not authorization: execute checks every call.
+   * operations for callers with no propose/write role anywhere, narrowed to CORE_TOOLS for an agent
+   * without the admin capability. Not authorization: execute checks every call.
    */
   advertisedOps(caller: Caller): AnyOp[];
   /** MCP `initialize.instructions` for this caller (1.14): the orientation block. */
@@ -238,7 +238,6 @@ export function createExecutor(core: Core): Executor {
         token_id: caller.tokenId ?? null,
         via: caller.via,
         route: caller.route,
-        profile: caller.profile,
         op,
         outcome,
         request_id: caller.requestId ?? null,
@@ -260,8 +259,10 @@ export function createExecutor(core: Core): Executor {
   function advertisedOps(caller: Caller): AnyOp[] {
     const ctx: OpContext = { ...contextFor(core, caller.principal), caller };
     const usable = usableBy(ctx, visibleOps(caller));
-    // Message-only callers keep their own narrower surface (EXTERNAL_SURFACE): the profile does not shrink it further.
-    return caller.profile === 'lean' && !messageOnly(ctx) ? usable.filter((op) => LEAN_TOOLS.has(op.name)) : usable;
+    // The list follows the role: agents without the admin capability get the agent core, admins and people
+    // everything usable. Message-only callers keep their own narrower surface (EXTERNAL_SURFACE).
+    const coreOnly = caller.principal.kind === 'agent' && !hasAdminCapability(caller.principal) && !messageOnly(ctx);
+    return coreOnly ? usable.filter((op) => CORE_TOOLS.has(op.name)) : usable;
   }
 
   async function inboxPoll(caller: Caller, waitMs = 0, opts: InboxPollOptions = {}): Promise<ExecResult> {

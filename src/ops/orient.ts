@@ -69,10 +69,10 @@ export function orientNotes(ctx: OpContext, op: AnyOp, input: unknown, result: u
 }
 
 /**
- * The `lean` tool profile: what MCP tools/list advertises for such a token (intersected with usableBy).
- * Listing only: every operation the role allows stays callable by name.
+ * The agent core (1.18): what MCP tools/list advertises to an agent without the admin capability (intersected
+ * with usableBy). Listing only: every operation the role allows stays callable by name.
  */
-export const LEAN_TOOLS: ReadonlySet<string> = new Set([
+export const CORE_TOOLS: ReadonlySet<string> = new Set([
   'start_here',
   'list',
   'read',
@@ -84,6 +84,10 @@ export const LEAN_TOOLS: ReadonlySet<string> = new Set([
   'handoff_ack',
   'handoff_wait',
   'activity',
+  'move',
+  'delete',
+  'history',
+  'revert',
 ]);
 
 export interface Attachments {

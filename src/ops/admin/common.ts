@@ -131,8 +131,14 @@ export function principalOut(p: PrincipalView): z.input<typeof PrincipalViewSche
   };
 }
 
-/** Token tool profile: `full` = today's tool list, `lean` = the agent core. Listing only, never permissions. */
-export const ToolProfileSchema = z.enum(['full', 'lean']);
+/**
+ * The per-token tool profile of 1.15-1.17. Since 1.18 the tool list follows the role; the input stays accepted
+ * (and ignored) so older callers keep working.
+ */
+export const DeprecatedProfile = z
+  .enum(['full', 'lean'])
+  .optional()
+  .describe('Deprecated since 1.18 and ignored: the tools MCP lists follow the role.');
 
 export const TokenViewSchema = z.object({
   id: z.string(),
@@ -145,8 +151,8 @@ export const TokenViewSchema = z.object({
   revoked_at: z.string().nullable(),
   last_used_at: z.string().nullable(),
   last_used_ip: z.string().nullable(),
-  /** Which tools MCP tools/list advertises for the token (contract 1.15); optional so replays stored before 1.15 still validate. */
-  profile: ToolProfileSchema.optional(),
+  /** The 1.15-1.17 tool profile; kept in the schema for compatibility, never set since 1.18. */
+  profile: z.enum(['full', 'lean']).optional().describe('Deprecated since 1.18: never set; the tool list follows the role.'),
 });
 
 export function tokenOut(t: TokenView): z.input<typeof TokenViewSchema> {
@@ -161,7 +167,6 @@ export function tokenOut(t: TokenView): z.input<typeof TokenViewSchema> {
     revoked_at: isoOrNull(t.revoked_at),
     last_used_at: isoOrNull(t.last_used_at),
     last_used_ip: t.last_used_ip,
-    profile: t.profile,
   };
 }
 

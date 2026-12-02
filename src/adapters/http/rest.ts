@@ -34,7 +34,7 @@ export function registerRest(app: FastifyInstance, deps: AuthDeps & { executor: 
     const abort = new AbortController();
     reply.raw.on('close', () => abort.abort());
     const res = await deps.executor.inboxPoll(
-      { principal: auth.principal, tokenId: auth.tokenId, sessionId: auth.sessionId, via: auth.via, profile: auth.profile, ip: req.ip ?? null, signal: abort.signal },
+      { principal: auth.principal, tokenId: auth.tokenId, sessionId: auth.sessionId, via: auth.via, ip: req.ip ?? null, signal: abort.signal },
       waitMs,
       { since, events: events as EventsFilter | undefined },
     );
@@ -59,7 +59,6 @@ export function registerRest(app: FastifyInstance, deps: AuthDeps & { executor: 
     const res = await deps.executor.execute(name, body ?? {}, {
       principal: auth.principal,
       tokenId: auth.tokenId,
-      profile: auth.profile,
       sessionId: auth.sessionId,
       via: auth.via,
       ip: req.ip ?? null,

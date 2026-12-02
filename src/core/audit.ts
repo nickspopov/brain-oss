@@ -14,8 +14,6 @@ export interface AuditEntry extends Omit<AuditInsert, 'ts' | 'detail'> {
   detail?: Record<string, unknown> | null;
   /** Route of the call (`mcp-http`, `mcp-stdio`, …); derived from `via` when absent. */
   route?: string | undefined;
-  /** Tool profile of the token, when known. */
-  profile?: string | undefined;
 }
 
 /** Route of a call when the adapter did not name one: MCP is HTTP unless the stdio proxy said so. */
@@ -24,12 +22,12 @@ export function routeOf(via: string): string {
 }
 
 /**
- * Every row records in `detail` the route, the contract version and the token profile (if known),
+ * Every row records in `detail` the route and the contract version,
  * after the operation's own keys (which never change).
  */
 export function recordAudit(core: Core, entry: AuditEntry): void {
-  const { route, profile, detail: own, ...row } = entry;
-  const meta: Record<string, unknown> = { route: route ?? routeOf(row.via), contract: CONTRACT_VERSION, ...(profile !== undefined ? { profile } : {}) };
+  const { route, detail: own, ...row } = entry;
+  const meta: Record<string, unknown> = { route: route ?? routeOf(row.via), contract: CONTRACT_VERSION };
   let detail = JSON.stringify({ ...(own ?? {}), ...meta });
   if (detail.length > MAX_DETAIL) {
     // Sacrifice the result first: the input says what exactly was requested.

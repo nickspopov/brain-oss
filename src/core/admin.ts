@@ -5,8 +5,8 @@
 import { getLiveDocViewByPathKey } from '../store/documents.js';
 import { isInboxSpace } from './handoff.js';
 import { getSpaceById } from '../store/spaces.js';
-import { getTokenById, listTokens, setTokenProfile } from '../store/tokens.js';
-import type { GrantRow, GroupRow, PrincipalRow, Role, SpaceRow, TokenRow, ToolProfile, Trust } from '../store/types.js';
+import { getTokenById, listTokens } from '../store/tokens.js';
+import type { GrantRow, GroupRow, PrincipalRow, Role, SpaceRow, TokenRow, Trust } from '../store/types.js';
 import type { Resolution } from './access/resolve.js';
 import { allGrants, removeGrant, setGrant, type GrantTarget } from './grants.js';
 import { allGroups, createGroup, deleteGroup, findGroup, membersByGroup, renameGroup, setGroupMembers } from './groups.js';
@@ -26,7 +26,7 @@ import { allPrincipals, checkPassword, createPrincipal, findPrincipal, patchPrin
 import { hashPassword } from './password.js';
 import { pathKey, normalizePath, folderPrefixKey } from './paths.js';
 import { allSpaces, createSpace, findSpace, parseProtectedPaths, setArchived, updateSpaceSettings, type SpaceSettings } from './spaces.js';
-import { defaultToolProfile, issueToken, revokeToken, type IssuedToken } from './tokens.js';
+import { issueToken, revokeToken, type IssuedToken } from './tokens.js';
 import { ALL_AGENTS_GROUP, CURATORS_GROUP } from './bootstrap.js';
 import { lastSeen } from './inbox.js';
 import { memberAccess, type MemberAccess } from './members.js';
@@ -67,7 +67,6 @@ export interface TokenView {
   revoked_at: number | null;
   last_used_at: number | null;
   last_used_ip: string | null;
-  profile: ToolProfile;
 }
 
 export interface GroupView {
@@ -152,7 +151,6 @@ function tokenView(t: TokenRow, names: Map<string, string>): TokenView {
     revoked_at: t.revoked_at,
     last_used_at: t.last_used_at,
     last_used_ip: t.last_used_ip,
-    profile: t.tool_profile === 'lean' ? 'lean' : 'full',
   };
 }
 
@@ -367,7 +365,7 @@ export function adminPrincipalList(ctx: AccessContext, includeDisabled: boolean)
 export function adminTokenIssue(
   ctx: AccessContext,
   principal: string,
-  opts: { label?: string | undefined; days?: number | null | undefined; profile?: ToolProfile | undefined },
+  opts: { label?: string | undefined; days?: number | null | undefined },
 ): IssuedToken & { view: TokenView } {
   const p = principalByName(ctx, principal);
   guardTarget(ctx, p);
@@ -380,8 +378,7 @@ export function adminTokenIssue(
     const max = limitsOf(p).token_days;
     if (max !== null) days = days === undefined || days === null ? max : Math.min(days, max);
   }
-  const profile = opts.profile ?? defaultToolProfile(p);
-  const t = issueToken(ctx.core, p.id, { label: opts.label ?? '', days, createdBy: ctx.principal.id, profile });
+  const t = issueToken(ctx.core, p.id, { label: opts.label ?? '', days, createdBy: ctx.principal.id });
   const row = getTokenById(ctx.core.db, t.id)!;
   return { ...t, view: tokenView(row, nameIndex(ctx)) };
 }
@@ -401,11 +398,13 @@ export function adminTokenRevoke(ctx: AccessContext, id: string): TokenView {
   return tokenView(getTokenById(ctx.core.db, id)!, nameIndex(ctx));
 }
 
-/** Switches which tools MCP tools/list advertises for a token; what it may call is unchanged. */
-export function adminTokenProfileSet(ctx: AccessContext, id: string, profile: ToolProfile): TokenView {
+/**
+ * Deprecated since contract 1.18 (`admin_token_profile_set`): the tool list follows the role, so there is
+ * nothing to switch. Checks the token like any admin token call and returns it unchanged.
+ */
+export function adminTokenView(ctx: AccessContext, id: string): TokenView {
   const { owner } = tokenInTenant(ctx, id);
   guardTarget(ctx, owner);
-  setTokenProfile(ctx.core.db, id, profile);
   return tokenView(getTokenById(ctx.core.db, id)!, nameIndex(ctx));
 }
 

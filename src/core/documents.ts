@@ -50,9 +50,8 @@ export const MAX_BASE64_FILE = 1024 * 1024;
 /** Write context: access plus what goes into the revision and the audit. */
 export interface WriteContext extends AccessContext {
   via: RevisionVia;
-  /** Audit route and token profile (see core/audit). */
+  /** Audit route (see core/audit). */
   route?: string | undefined;
-  profile?: string | undefined;
   tokenId: string | null;
   ip: string | null;
   /** Operation name for the audit. */
@@ -340,7 +339,6 @@ function audit(ctx: WriteContext, where: { space_id: string; doc_id: string | nu
     token_id: ctx.tokenId,
     via: ctx.via,
     route: ctx.route,
-    profile: ctx.profile,
     op: ctx.op,
     outcome: 'ok',
     request_id: ctx.requestId,

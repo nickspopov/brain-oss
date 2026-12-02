@@ -33,8 +33,6 @@ export interface AuthDeps {
 export interface RequestAuth {
   principal: Authenticated['principal'];
   tokenId?: string;
-  /** Tool profile of the bearer token (absent for UI sessions). */
-  profile?: Authenticated['profile'];
   sessionId?: string;
   via: 'rest' | 'ui';
 }
@@ -83,7 +81,7 @@ export function authenticateRequest(req: FastifyRequest, deps: AuthDeps): Reques
   if (token === null) return null;
   if (typeof token === 'string') {
     const a = deps.authenticate(token, req.ip ?? null);
-    return a ? { principal: a.principal, tokenId: a.tokenId, profile: a.profile, via: 'rest' } : null;
+    return a ? { principal: a.principal, tokenId: a.tokenId, via: 'rest' } : null;
   }
   const cookie = readCookie(req, deps.sessions.cookieName);
   if (cookie === undefined) return null;

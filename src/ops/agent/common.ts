@@ -43,7 +43,6 @@ export function writeCtx(ctx: OpContext, op: string, requestId: string | undefin
     ...ctx,
     via: ctx.caller.via,
     route: ctx.caller.route,
-    profile: ctx.caller.profile,
     tokenId: ctx.caller.tokenId ?? null,
     ip: ctx.caller.ip,
     op,

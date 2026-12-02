@@ -10,7 +10,7 @@ export const historyOp = defineOp({
   name: 'history',
   summary: 'List the revisions of a document, newest first.',
   description:
-    'Returns the revisions of a document (by id or space+path; deleted documents by id): rev, kind (create, update, ' +
+    'Returns the revisions of a document (by id or space+path; deleted documents by id); needs read on it. Fields: rev, kind (create, update, ' +
     'move, delete, restore, revert…), author with trust, message, time, size and content hash. Revisions never change; ' +
     'read a past one with read(rev) and roll back with revert(to_rev). Paginate with cursor/next_cursor (limit 50, max 200).',
   input: z

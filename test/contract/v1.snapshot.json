@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.17",
+  "contract_version": "1.18",
   "operations": {
     "activity": {
       "effect": "read",
@@ -1022,6 +1022,7 @@
             "type": "boolean"
           },
           "profile": {
+            "description": "Deprecated since 1.18 and ignored: the tools MCP lists follow the role.",
             "type": "string",
             "enum": [
               "full",
@@ -1290,6 +1291,7 @@
                 ]
               },
               "profile": {
+                "description": "Deprecated since 1.18: never set; the tool list follows the role.",
                 "type": "string",
                 "enum": [
                   "full",
@@ -6595,6 +6597,7 @@
             ]
           },
           "profile": {
+            "description": "Deprecated since 1.18 and ignored: the tools MCP lists follow the role.",
             "type": "string",
             "enum": [
               "full",
@@ -6665,6 +6668,7 @@
                 ]
               },
               "profile": {
+                "description": "Deprecated since 1.18: never set; the tool list follows the role.",
                 "type": "string",
                 "enum": [
                   "full",
@@ -6770,6 +6774,7 @@
                   ]
                 },
                 "profile": {
+                  "description": "Deprecated since 1.18: never set; the tool list follows the role.",
                   "type": "string",
                   "enum": [
                     "full",
@@ -6818,6 +6823,7 @@
             "maxLength": 64
           },
           "profile": {
+            "description": "Deprecated since 1.18 and ignored: the tools MCP lists follow the role.",
             "type": "string",
             "enum": [
               "full",
@@ -6831,8 +6837,7 @@
           }
         },
         "required": [
-          "token_id",
-          "profile"
+          "token_id"
         ],
         "additionalProperties": false
       },
@@ -6886,6 +6891,7 @@
                 ]
               },
               "profile": {
+                "description": "Deprecated since 1.18: never set; the tool list follows the role.",
                 "type": "string",
                 "enum": [
                   "full",
@@ -6993,6 +6999,7 @@
                 ]
               },
               "profile": {
+                "description": "Deprecated since 1.18: never set; the tool list follows the role.",
                 "type": "string",
                 "enum": [
                   "full",
