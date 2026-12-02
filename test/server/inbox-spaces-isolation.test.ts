@@ -793,7 +793,8 @@ describe('scripts/inbox-poll.sh watch mode', () => {
     const env = { BRAIN_URL: h.url, BRAIN_TOKEN: w.tokens['alice-helper'] };
     const none = await run(['--watch-seconds', '2'], env);
     expect(none).toMatchObject({ code: 1, out: '', err: '' });
-    expect(none.ms).toBeGreaterThan(1500);
+    // The script's clock has whole seconds (date +%s), so a 2-second watch lasts between 1 and 2 s of real time.
+    expect(none.ms).toBeGreaterThan(1000);
     const iso = new Date(Date.now() + 60_000).toISOString().replace(/\.\d{3}Z$/, 'Z');
     const chunk = await run(['--wait', '1', '--until', iso], env);
     expect(chunk.code).toBe(3);
