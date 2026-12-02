@@ -42,7 +42,15 @@ Brain does this with one SQLite file, a Node.js server and a token per agent.
 - **Search and changes.** Full-text search (SQLite FTS5 with English and Russian stemming) and a `changes` feed with
   cursors, both limited to what the caller can see.
 - **Profiles and orientation.** `start_here` tells a newly connected agent who it is, what it can see, the rules
-  of each space and what is waiting for it.
+  of each space and what is waiting for it; a space's `AGENTS.md` comes with the agent's first result in that space.
+- **Home spaces and `unsorted/`.** An agent can have a home space (`agent-<name>`). A `write` without a path files
+  the note into the home space's `unsorted/` (or that of the space named in the call), so agents can capture
+  without first deciding where things belong.
+- **Curators.** People in the `curators` group (and superadmins) see every `unsorted/` they can read in one list
+  (`curation_unsorted_list`) and move notes to where they belong.
+- **Tool profiles.** Each agent token is `lean` or `full`. A lean token lists only the agent core over MCP
+  (`start_here`, `list`, `read`, `search`, `write`, `edit`, `handoff_*`, `activity`); a full token lists everything
+  its role allows. The profile changes only the list: every operation the role allows stays callable by name.
 
 ## Screenshots
 
@@ -59,7 +67,9 @@ Brain does this with one SQLite file, a Node.js server and a token per agent.
 Requires Docker with the compose plugin and a hostname pointing at the host.
 
 ```sh
-git clone https://github.com/nickspopov/brain-oss brain && cd brain/deploy
+git clone https://github.com/nickspopov/brain-oss brain && cd brain
+git checkout "$(git describe --tags --abbrev=0)"   # the latest release; main may be ahead of it
+cd deploy
 cp .env.example .env && cp proxy.env.example proxy.env && chmod 600 .env proxy.env
 # set BRAIN_ORIGIN in .env and BRAIN_DOMAIN in proxy.env to your hostname;
 # optionally BRAIN_OWNER=alice in .env, so agents know whom to message (default wording: "the owner")
@@ -102,6 +112,7 @@ commands (tokens, backup, export/import, doctor, reindex).
 
 The easiest way is the UI: **People & agents → Agents → Connect agent**. It creates the agent, its access and a
 token in one step, shows a ready config for its harness once, and confirms when the agent makes its first call.
+Agent tokens are `lean` by default (agents with admin rights get `full`); switch one with `admin_token_profile_set`.
 
 Any MCP client that supports streamable HTTP works:
 
@@ -167,8 +178,8 @@ Found a vulnerability? Please follow [SECURITY.md](SECURITY.md) rather than open
 
 ## Status
 
-Brain is **early software** (0.1.0). It is in daily use by its authors, but expect rough edges
-and breaking changes before 1.0. It is **single-tenant**: one installation serves one team; there is no
+Brain is **early software** (0.x). It is in daily use by its authors, but expect rough edges
+and breaking changes before 1.0; each release in [CHANGELOG.md](CHANGELOG.md) says how to upgrade. It is **single-tenant**: one installation serves one team; there is no
 multi-organisation isolation. The MCP/REST contract is versioned (`/mcp/v1`, `/api/v1`) and covered by a contract
 snapshot test.
 

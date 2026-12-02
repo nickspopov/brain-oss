@@ -37,7 +37,9 @@ All commands below run from the `deploy/` directory of a checkout on the host. T
 2. On the host:
 
    ```sh
-   git clone https://github.com/nickspopov/brain-oss brain && cd brain/deploy
+   git clone https://github.com/nickspopov/brain-oss brain && cd brain
+   git checkout "$(git describe --tags --abbrev=0)"   # the latest release; main may be ahead of it
+   cd deploy
    cp .env.example .env && cp proxy.env.example proxy.env && chmod 600 .env proxy.env
    # proxy.env: BRAIN_DOMAIN=brain.example.com
    # .env:      BRAIN_ORIGIN=https://brain.example.com, BRAIN_TRUSTED_PROXY=1 (the defaults in the example)
@@ -160,8 +162,11 @@ docker compose run --rm --no-deps -v "$PWD/notes.tar.gz:/in.tar.gz:ro" brain \
 
 ## Upgrade
 
+Run releases, not branches: each release is a tag `vX.Y.Z` on `main`. Read its entry in
+[CHANGELOG.md](../CHANGELOG.md) first; "Upgrading from …" lists migrations and anything you have to change.
+
 ```sh
-cd /opt/brain && git pull
+cd /opt/brain && git fetch --tags && git checkout vX.Y.Z
 cd deploy
 ./backup.sh                                # take a backup first (see above)
 docker compose build brain
@@ -170,15 +175,17 @@ docker compose ps && ./smoke.sh https://brain.example.com "$TOKEN"
 docker image prune -f                      # drops dangling old images
 ```
 
+The running version is `server_version` in `https://brain.example.com/.well-known/brain.json`.
+
 Pin the proxy with `CADDY_TAG=<version>` in the shell or an `--env-file`, and update it the same way
 (`docker compose pull caddy && docker compose up -d`).
 
 ## Rollback
 
-Code rollback without a schema change: check out the previous commit and rebuild.
+Code rollback without a schema change: check out the previous release and rebuild.
 
 ```sh
-cd /opt/brain && git checkout <previous-commit>
+cd /opt/brain && git checkout <previous tag>
 cd deploy && docker compose build brain && docker compose up -d
 ```
 
