@@ -55,10 +55,11 @@ describe('brain CLI', () => {
     const token = issued.stdout.trim();
     expect(token).toMatch(/^brn_[A-Za-z0-9_-]{43}$/);
     expect(issued.stderr).not.toContain(token);
-    // A new agent token without the admin capability lists the lean tools by default.
-    expect(issued.stderr).toContain('tool profile: lean\n');
     expect(issued.stderr).toMatch(/\(prefix brn_\w+, (no expiry|expires \S+)\); shown once:\n/);
-    expect(brain(['token', 'issue', '--principal', 'alice-helper', '--profile', 'bogus']).code).toBe(2);
+    // --profile (1.15-1.17) is accepted and ignored.
+    const old = brain(['token', 'issue', '--principal', 'alice-helper', '--profile', 'lean']);
+    expect(old.code, old.stderr).toBe(0);
+    expect(old.stderr).toContain('--profile is deprecated and ignored');
     expect(brain(['token', 'issue', '--principal', 'system']).code).toBe(2);
 
     const app = createApp(loadConfig({ BRAIN_DEV: '1', BRAIN_DATA_DIR: dataDir, BRAIN_LOG_LEVEL: 'silent' }));

@@ -5,6 +5,7 @@ import { Client as SdkClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CORE_TOOLS } from '../../src/ops/orient.js';
 import { withOwner } from '../../src/ops/owner.js';
 import { listOps } from '../../src/ops/registry.js';
 import type { ReadResult, WriteResult } from '../helpers/api.js';
@@ -91,11 +92,11 @@ describe('MCP over streamable HTTP with the SDK client', () => {
     expect(instructions).toContain('start_here');
   });
 
-  it('tools/list is built from the registry: agent operations with descriptions, schemas and hints; no admin tools for a plain agent', async () => {
-    const c = await sdk('alphabot');
-    const { tools } = await c.listTools();
-    const names = tools.map((t) => t.name).sort();
-    expect(names).toEqual([...AGENT_OPS].sort());
+  it('tools/list is built from the registry: agent operations with descriptions, schemas and hints; the core for a plain agent', async () => {
+    const names = (await (await sdk('alphabot')).listTools()).tools.map((t) => t.name).sort();
+    expect(names).toEqual([...CORE_TOOLS].sort());
+    // Descriptions, schemas and hints of every listed operation (a superadmin sees them all).
+    const { tools } = await (await sdk('alice')).listTools();
     for (const t of tools) {
       const op = listOps().find((o) => o.name === t.name)!;
       expect(t.description).toBe(withOwner(op.description, null));
@@ -109,7 +110,7 @@ describe('MCP over streamable HTTP with the SDK client', () => {
   it('admin tools are listed for a principal with the admin capability', async () => {
     const { tools } = await (await sdk('alice')).listTools();
     const names = tools.map((t) => t.name);
-    const adminOps = listOps().filter((o) => o.name.startsWith('admin_') && o.expose.includes('mcp') && !o.removed).map((o) => o.name);
+    const adminOps = listOps().filter((o) => o.name.startsWith('admin_') && o.expose.includes('mcp') && !o.removed && !o.deprecated).map((o) => o.name);
     expect(adminOps.length).toBeGreaterThan(20);
     for (const n of adminOps) expect(names).toContain(n);
     expect(tools.find((t) => t.name === 'admin_purge')?.annotations?.destructiveHint).toBe(true);

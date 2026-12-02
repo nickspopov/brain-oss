@@ -85,7 +85,7 @@ describe('audit', () => {
     expect(write!.ip).toBeTruthy();
     expect(new Date(write!.ts).toISOString()).toBe(write!.ts);
     expect(read).toMatchObject({ op: 'read', doc_id: created.doc!.id, rev: 1 });
-    expect(search!.detail).toEqual({ query: 'planning', results: 1, route: 'rest', contract: CONTRACT_VERSION, profile: 'full' });
+    expect(search!.detail).toEqual({ query: 'planning', results: 1, route: 'rest', contract: CONTRACT_VERSION });
     expect(JSON.stringify(entries)).not.toContain('# Doc');
   });
 

@@ -31,7 +31,7 @@ describe.each(['http', 'stdio'] as const)('a10: handoff by two agents over MCP (
       expect(c.getServerVersion()?.name).toBe('brain');
       expect(c.getInstructions() ?? '').toMatch(/start_here/);
       const names = (await c.listTools()).tools.map((t) => t.name);
-      for (const op of ['start_here', 'whoami', 'spaces', 'changes', 'search', 'read', 'write', 'edit', 'history']) expect(names).toContain(op);
+      for (const op of ['start_here', 'search', 'read', 'write', 'edit', 'history', 'move', 'delete', 'revert']) expect(names).toContain(op);
       expect(names.some((n) => n.startsWith('admin_'))).toBe(false);
       const me = await ok<{ principal: { name: string }; spaces: { slug: string; role: string }[] }>(c, 'whoami');
       expect(me.out.principal.name).toBe(PEOPLE[who]);

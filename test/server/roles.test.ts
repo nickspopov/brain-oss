@@ -281,7 +281,7 @@ describe('Members read model', () => {
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) {
       expect(r.outcome).toBe('ok');
-      expect(Object.keys(JSON.parse(r.detail!) as object).sort()).toEqual(['contract', 'profile', 'route']);
+      expect(Object.keys(JSON.parse(r.detail!) as object).sort()).toEqual(['contract', 'route']);
     }
   });
 

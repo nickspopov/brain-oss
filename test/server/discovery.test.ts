@@ -137,7 +137,7 @@ describe('/api/v1/openapi.json', () => {
     expect(opIds(d)).toContain('admin_connect_guide');
     expect(opIds(d)).toEqual(
       listOps()
-        .filter((o) => o.expose.includes('rest') && !o.removed)
+        .filter((o) => o.expose.includes('rest') && !o.removed && !o.deprecated)
         .map((o) => o.name)
         .sort(),
     );
