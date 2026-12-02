@@ -38,6 +38,10 @@ export interface OrientState {
   agentsRead: Set<string>;
   /** Space ids for which the "read AGENTS.md" note was already shown. */
   agentsHinted: Set<string>;
+  /** The orientation block was attached to a result (contract 1.14). */
+  orientationShown: boolean;
+  /** Space id → AGENTS.md rev attached to a result in this session. */
+  rulesDelivered: Map<string, number>;
   expiresAt: number;
 }
 
@@ -68,7 +72,7 @@ export function createOrientTracker(now: () => number, ttlMs = ORIENT_TTL_MS): O
       if (s) {
         map.delete(key);
       } else {
-        s = { oriented: false, gateShown: false, agentsRead: new Set(), agentsHinted: new Set(), expiresAt: 0 };
+        s = { oriented: false, gateShown: false, agentsRead: new Set(), agentsHinted: new Set(), orientationShown: false, rulesDelivered: new Map(), expiresAt: 0 };
         // Oldest first in insertion order: drop it when the map is full.
         if (map.size >= MAX_KEYS) {
           const first = map.keys().next();

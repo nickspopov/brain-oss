@@ -4,8 +4,9 @@
 // its tokens, or grant capability `admin`.
 import { getLiveDocViewByPathKey } from '../store/documents.js';
 import { isInboxSpace } from './handoff.js';
-import { getTokenById, listTokens } from '../store/tokens.js';
-import type { GrantRow, GroupRow, PrincipalRow, Role, SpaceRow, TokenRow, Trust } from '../store/types.js';
+import { getSpaceById } from '../store/spaces.js';
+import { getTokenById, listTokens, setTokenProfile } from '../store/tokens.js';
+import type { GrantRow, GroupRow, PrincipalRow, Role, SpaceRow, TokenRow, ToolProfile, Trust } from '../store/types.js';
 import type { Resolution } from './access/resolve.js';
 import { allGrants, removeGrant, setGrant, type GrantTarget } from './grants.js';
 import { allGroups, createGroup, deleteGroup, findGroup, membersByGroup, renameGroup, setGroupMembers } from './groups.js';
@@ -19,17 +20,18 @@ import {
 } from './guard.js';
 import { conflict, forbidden, invalidInput, notFound, OpError } from './errors.js';
 import type { Db } from '../db/open.js';
-import { noAmbientGrants } from './access/snapshot.js';
+import { bumpAcl, isHomeSlug, noAmbientGrants } from './access/snapshot.js';
 import { limitsOf, mergeLimits, utcDayStart, type ExternalLimits } from './external.js';
 import { allPrincipals, checkPassword, createPrincipal, findPrincipal, patchPrincipal, setDisabled } from './principals.js';
 import { hashPassword } from './password.js';
 import { pathKey, normalizePath, folderPrefixKey } from './paths.js';
 import { allSpaces, createSpace, findSpace, parseProtectedPaths, setArchived, updateSpaceSettings, type SpaceSettings } from './spaces.js';
-import { issueToken, revokeToken, type IssuedToken } from './tokens.js';
-import { ALL_AGENTS_GROUP } from './bootstrap.js';
+import { defaultToolProfile, issueToken, revokeToken, type IssuedToken } from './tokens.js';
+import { ALL_AGENTS_GROUP, CURATORS_GROUP } from './bootstrap.js';
 import { lastSeen } from './inbox.js';
 import { memberAccess, type MemberAccess } from './members.js';
 import { profileFields } from './profiles.js';
+import { homeSpaceIdFor } from './hometemplate.js';
 
 // ---------------------------------------------------------------- views
 
@@ -51,6 +53,8 @@ export interface PrincipalView {
   what_i_do: string | null;
   contact: string | null;
   last_seen: number | null;
+  /** Home space slug (path-less writes land in its unsorted/); null = none. */
+  home_space: string | null;
 }
 
 export interface TokenView {
@@ -63,6 +67,7 @@ export interface TokenView {
   revoked_at: number | null;
   last_used_at: number | null;
   last_used_ip: string | null;
+  profile: ToolProfile;
 }
 
 export interface GroupView {
@@ -100,7 +105,11 @@ function sentToday(db: Db, principalId: string, now: number): number {
   return (db.prepare('SELECT count(*) AS n FROM handoff_messages WHERE sender_id = ? AND created_at >= ?').get(principalId, utcDayStart(now)) as { n: number }).n;
 }
 
-function principalView(p: PrincipalRow, names: Map<string, string>, db?: Db, now?: number): PrincipalView {
+function homeSpaceSlug(db: Db, p: PrincipalRow): string | null {
+  return p.home_space_id ? (getSpaceById(db, p.home_space_id)?.slug ?? null) : null;
+}
+
+function principalView(p: PrincipalRow, names: Map<string, string>, db?: Db, now?: number, home?: string | null): PrincipalView {
   return {
     id: p.id,
     name: p.name,
@@ -120,6 +129,7 @@ function principalView(p: PrincipalRow, names: Map<string, string>, db?: Db, now
     what_i_do: p.what_i_do ?? null,
     contact: p.contact_notes ?? null,
     last_seen: db !== undefined ? lastSeen(db, p.id) : null,
+    home_space: home !== undefined ? home : db !== undefined ? homeSpaceSlug(db, p) : null,
   };
 }
 
@@ -142,6 +152,7 @@ function tokenView(t: TokenRow, names: Map<string, string>): TokenView {
     revoked_at: t.revoked_at,
     last_used_at: t.last_used_at,
     last_used_ip: t.last_used_ip,
+    profile: t.tool_profile === 'lean' ? 'lean' : 'full',
   };
 }
 
@@ -272,6 +283,8 @@ export interface PrincipalUpdate {
   /** Profile fields (also editable by the principal itself with profile_update). */
   what_i_do?: string | null | undefined;
   contact?: string | null | undefined;
+  /** Home space slug; null clears. */
+  home_space?: string | null | undefined;
 }
 
 export function adminPrincipalUpdate(ctx: AccessContext, name: string, patch: PrincipalUpdate): PrincipalView {
@@ -286,6 +299,12 @@ export function adminPrincipalUpdate(ctx: AccessContext, name: string, patch: Pr
     throw invalidInput('admin', 'An external agent cannot have the admin capability.');
   }
   if (!external && patch.limits !== undefined) throw invalidInput('limits', 'Limits are for external agents.');
+  if (patch.external === true && p.external === 0) {
+    const curators = findGroup(ctx.core, CURATORS_GROUP);
+    if (curators && (membersByGroup(ctx.core).get(curators.id) ?? []).includes(p.id)) {
+      throw invalidInput('external', `A member of ${CURATORS_GROUP} cannot become external; remove it from the group first.`);
+    }
+  }
   if (patch.password !== undefined) {
     requireSuperadminFor(ctx);
     if (p.kind !== 'human') throw invalidInput('password', 'Only a human has a password.');
@@ -299,6 +318,11 @@ export function adminPrincipalUpdate(ctx: AccessContext, name: string, patch: Pr
     ownerId = owner.id;
   }
   const profile = profileFields({ what_i_do: patch.what_i_do, contact: patch.contact });
+  // Validated against the proposed state before anything is saved.
+  const homeId = patch.home_space !== undefined ? homeSpaceIdFor(ctx, { ...p, external: external ? 1 : 0 }, patch.home_space) : undefined;
+  try {
+    ctx.core.db
+      .transaction(() => {
   patchPrincipal(ctx.core, p.id, {
     ...profile,
     ...(Object.keys(profile).length > 0 ? { profile_updated_at: ctx.core.now() } : {}),
@@ -311,7 +335,14 @@ export function adminPrincipalUpdate(ctx: AccessContext, name: string, patch: Pr
     ...(patch.external !== undefined ? { external: patch.external ? 1 : 0 } : {}),
     ...(patch.owner_label !== undefined ? { owner_label: patch.owner_label } : {}),
     ...(patch.limits !== undefined ? { limits: mergeLimits(p, patch.limits) } : {}),
+    ...(homeId !== undefined ? { home_space_id: homeId } : {}),
   });
+      })
+      .immediate();
+  } catch (err) {
+    bumpAcl(ctx.core);
+    throw err;
+  }
   // Becoming external leaves all-agents (and its ambient grants) and can end parked waits elsewhere.
   if (patch.external !== undefined) ctx.core.waiters.revokePrincipal(p.id);
   return principalView(principalByName(ctx, name), nameIndex(ctx), ctx.core.db, ctx.core.now());
@@ -336,7 +367,7 @@ export function adminPrincipalList(ctx: AccessContext, includeDisabled: boolean)
 export function adminTokenIssue(
   ctx: AccessContext,
   principal: string,
-  opts: { label?: string | undefined; days?: number | null | undefined },
+  opts: { label?: string | undefined; days?: number | null | undefined; profile?: ToolProfile | undefined },
 ): IssuedToken & { view: TokenView } {
   const p = principalByName(ctx, principal);
   guardTarget(ctx, p);
@@ -349,7 +380,8 @@ export function adminTokenIssue(
     const max = limitsOf(p).token_days;
     if (max !== null) days = days === undefined || days === null ? max : Math.min(days, max);
   }
-  const t = issueToken(ctx.core, p.id, { label: opts.label ?? '', days, createdBy: ctx.principal.id });
+  const profile = opts.profile ?? defaultToolProfile(p);
+  const t = issueToken(ctx.core, p.id, { label: opts.label ?? '', days, createdBy: ctx.principal.id, profile });
   const row = getTokenById(ctx.core.db, t.id)!;
   return { ...t, view: tokenView(row, nameIndex(ctx)) };
 }
@@ -366,6 +398,14 @@ export function adminTokenRevoke(ctx: AccessContext, id: string): TokenView {
   const { owner } = tokenInTenant(ctx, id);
   guardTarget(ctx, owner);
   revokeToken(ctx.core, id, ctx.principal.id);
+  return tokenView(getTokenById(ctx.core.db, id)!, nameIndex(ctx));
+}
+
+/** Switches which tools MCP tools/list advertises for a token; what it may call is unchanged. */
+export function adminTokenProfileSet(ctx: AccessContext, id: string, profile: ToolProfile): TokenView {
+  const { owner } = tokenInTenant(ctx, id);
+  guardTarget(ctx, owner);
+  setTokenProfile(ctx.core.db, id, profile);
   return tokenView(getTokenById(ctx.core.db, id)!, nameIndex(ctx));
 }
 
@@ -421,6 +461,11 @@ export function adminGroupMembersSet(ctx: AccessContext, name: string, members: 
   const ids = rows.map((r) => r.id);
   const current = new Set(membersByGroup(ctx.core).get(g.id) ?? []);
   if (rows.some((r) => r.external === 1 && !current.has(r.id))) requireHumanFor(ctx, 'add to a group');
+  if (g.name === CURATORS_GROUP) {
+    // The curator role reads every home space: only enabled internal principals, like all-agents.
+    const bad = rows.find((r) => r.external === 1 || r.disabled_at !== null || r.kind === 'system');
+    if (bad) throw invalidInput('members', `${CURATORS_GROUP} admits only enabled internal principals (no external, disabled or system principals).`);
+  }
   setGroupMembers(ctx.core, g, ids, ctx.principal.id);
   return groupView(ctx, g.id);
 }
@@ -480,7 +525,10 @@ export function grantViews(ctx: AccessContext, rows: readonly GrantRow[]): Grant
 export function adminGrantSet(ctx: AccessContext, k: GrantKeyInput, role: Role): GrantView {
   if (k.subject.type === 'group' && k.subject.name === ALL_AGENTS_GROUP && role !== 'none') {
     const space = spaceBySlug(ctx, k.space);
-    // No ambient access to inbox or proj-* spaces; it would be ignored.
+    // No ambient access to inbox, proj-* or agent-* (home) spaces; it would be ignored.
+    if (isHomeSlug(space.slug) && space.inbox !== 1) {
+      throw invalidInput('subject', `${ALL_AGENTS_GROUP} gives no access to agent-* home spaces; grant principals explicitly.`);
+    }
     if (noAmbientGrants(space)) throw invalidInput('subject', `${ALL_AGENTS_GROUP} gives no access to inbox or proj-* spaces; grant principals explicitly.`);
   }
   if (role === 'guest') {
@@ -594,7 +642,7 @@ export function adminConnectTarget(ctx: AccessContext, name: string): ConnectTar
   const row = principalByName(ctx, name);
   const view = contextForRow(ctx.core, row);
   return {
-    principal: principalView(row, nameIndex(ctx)),
+    principal: principalView(row, nameIndex(ctx), undefined, undefined, homeSpaceSlug(ctx.core.db, row)),
     spaces: visibleSpaces(view).map((v) => ({ slug: v.space.slug, role: v.role })),
   };
 }

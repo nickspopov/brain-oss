@@ -9,7 +9,11 @@ import { quoted } from './llmtext.js';
 
 const Entry = z.union([
   z.object({ type: z.literal('folder'), path: z.string(), children: z.number().int() }),
-  DocInfoSchema.extend({ type: z.literal('doc') }),
+  DocInfoSchema.extend({
+    type: z.literal('doc'),
+    /** Frontmatter `summary:`, else the first non-heading body line; at most 120 characters. */
+    summary: z.string().optional(),
+  }),
 ]);
 
 /** Compact overview of the caller's spaces: `list` without `space`. */
@@ -28,7 +32,8 @@ export const listOp = defineOp({
     'call list again with one of those slugs. With space: lists the tree of that space: folders first, then documents, sorted by path. path is a folder (omit for the root); ' +
     'depth 1–5 (default 1) controls how deep to go. children counts the direct children of a folder that you can see. ' +
     'include_deleted adds deleted documents (the trash) with deleted: true. include_messages: false leaves out ' +
-    'messages (use handoff_inbox for them). Paginate with cursor/next_cursor.',
+    'messages (use handoff_inbox for them). A text document carries summary: its frontmatter summary, else its first ' +
+    'non-heading line (at most 120 characters). Paginate with cursor/next_cursor.',
   input: z
     .object({
       space: SlugSchema.optional(),
@@ -71,7 +76,7 @@ export const listOp = defineOp({
       : o.entries.length === 0
       ? 'Empty.'
       : o.entries
-          .map((e) => (e.type === 'folder' ? `${e.path}/ (${e.children})` : `${e.path} rev ${e.rev}${e.deleted ? ' [deleted]' : ''} title ${quoted(e.title)}`))
+          .map((e) => (e.type === 'folder' ? `${e.path}/ (${e.children})` : `${e.path} rev ${e.rev}${e.deleted ? ' [deleted]' : ''} title ${quoted(e.title)}${e.summary !== undefined ? ` summary ${quoted(e.summary)}` : ''}`))
           .join('\n') + (o.next_cursor ? `\nnext_cursor: ${o.next_cursor}` : ''),
   isolation: {
     kind: 'inputs',

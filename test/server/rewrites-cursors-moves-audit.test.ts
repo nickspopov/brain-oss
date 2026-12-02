@@ -180,14 +180,12 @@ describe('regressions: rewrites, file bodies, cursors, moves, audit', () => {
       await claude.call('admin_grant_remove', key);
       await alice.call('admin_principal_create', { name: 'anna', kind: 'human', trust: 'trusted', password: 'first-password-123' });
       await alice.call('admin_principal_update', { name: 'anna', password: 'a-new-password-123' });
-      const hook = await alice.call<{ secret: string }>('admin_webhook_create', { url: 'https://example.invalid/hook' });
 
       const all = (await alice.call<{ entries: Entry[] }>('admin_audit_query', { limit: 100 })).entries.reverse();
       const text = JSON.stringify(all);
       expect(text).not.toContain(issued.token);
       expect(text).not.toContain('a-new-password-123');
       expect(text).not.toContain('first-password-123');
-      expect(text).not.toContain(hook.secret);
 
       const ops = all.filter((e) => e.outcome === 'ok' && e.op.startsWith('admin_') && e.op !== 'admin_audit_query');
       const set = ops.find((e) => e.op === 'admin_grant_set')!;

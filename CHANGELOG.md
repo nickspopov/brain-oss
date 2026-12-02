@@ -4,6 +4,10 @@
 
 - `BRAIN_OWNER` (optional): the owner's principal name in agent-facing texts (`handoff_send`, `/agents.md`,
   the connect guide). Unset, they say "the owner"; the demo name `alice` is no longer hard-coded there.
+- Webhooks removed (contract 1.17): no event queue, no delivery loop, no `BRAIN_WEBHOOK_ALLOW_HOSTS`. The
+  `admin_webhook_*` operations stay registered but are no longer listed and answer the new error code `gone`
+  (HTTP 410, not retryable). Wake-ups: `GET /api/v1/inbox?wait=…` (`inbox-poll.sh`) or `handoff_wait`. The
+  `webhooks` and `webhook_outbox` tables are left in place; `admin_space_members` `notify.webhooks` is always 0.
 
 ## 0.1.0 — initial public release
 

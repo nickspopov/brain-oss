@@ -9,10 +9,12 @@ import {
   listMemberships,
   updateGroup,
 } from '../store/groups.js';
+import { listGrantsForSubjects } from '../store/grants.js';
 import type { GroupRow } from '../store/types.js';
+import { CURATORS_GROUP } from './bootstrap.js';
 import { bumpAcl } from './access/snapshot.js';
 import type { Core } from './context.js';
-import { conflict, invalidInput } from './errors.js';
+import { conflict, invalidInput, OpError } from './errors.js';
 import { newId } from './ids.js';
 import { isValidName } from './names.js';
 
@@ -57,6 +59,19 @@ function requireEditable(g: GroupRow): void {
   if (g.system === 1) throw conflict('system_group');
 }
 
+/** `curators` cannot be deleted or renamed while any grant references it (home spaces would lose their curator). */
+function requireUnreferencedCurators(core: Core, g: GroupRow): void {
+  if (g.name !== CURATORS_GROUP) return;
+  const grants = listGrantsForSubjects(core.db, [{ type: 'group', id: g.id }]).length;
+  if (grants > 0) {
+    throw new OpError(
+      'conflict',
+      { reason: 'group_in_use', grants },
+      `${CURATORS_GROUP} is referenced by ${grants} grant${grants === 1 ? '' : 's'}; remove them before deleting or renaming it.`,
+    );
+  }
+}
+
 export function addGroupMember(core: Core, groupId: string, principalId: string, addedBy: string | null): void {
   const all = listGroups(core.db, core.tenantId).find((g) => g.id === groupId);
   if (all && all.system === 1) throw conflict('system_group');
@@ -81,9 +96,12 @@ export function renameGroup(core: Core, group: GroupRow, patch: { name?: string;
   if (patch.name !== undefined && patch.name !== group.name) {
     requireEditable(group);
     checkName(patch.name, 'new_name');
+    // The curator role is the group established at startup: another group cannot take its name.
+    if (patch.name === CURATORS_GROUP) throw invalidInput('new_name', `${CURATORS_GROUP} is reserved for the curator role.`);
   }
   return core.db
     .transaction(() => {
+      if (patch.name !== undefined && patch.name !== group.name) requireUnreferencedCurators(core, group);
       if (patch.name !== undefined && patch.name !== group.name && getGroupByName(core.db, core.tenantId, patch.name)) {
         throw conflict('name_taken');
       }
@@ -94,11 +112,12 @@ export function renameGroup(core: Core, group: GroupRow, patch: { name?: string;
     .immediate();
 }
 
-/** Deletes a group together with its grants and memberships. */
+/** Deletes a group together with its grants and memberships (`curators`: only while no grant references it). */
 export function deleteGroup(core: Core, group: GroupRow): void {
   requireEditable(group);
   core.db
     .transaction(() => {
+      requireUnreferencedCurators(core, group);
       storeDeleteGroup(core.db, group.id);
       bumpAcl(core);
     })

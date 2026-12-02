@@ -116,6 +116,20 @@ describe('admin_agent_connect: one step, atomic', () => {
     expect({ p: dbText('principals'), g: dbText('grants'), t: ids('tokens') }).toEqual(before);
   });
 
+  it('home_space: true adds its home space agent-<name> (admin) in the same step; omitted adds none', async () => {
+    await world();
+    const alice = w.client('alice');
+    const out = await connect(alice, { home_space: true });
+    expect(out.principal).toMatchObject({ name: 'alpha-helper', home_space: 'agent-alpha-helper' });
+    expect(out.spaces.map((s) => `${s.slug}:${s.role}`)).toContain('agent-alpha-helper:admin');
+    const grants = await alice.call<{ grants: { space: string; scope: string; role: string }[] }>('admin_grant_list', {
+      subject: { type: 'principal', name: 'alpha-helper' },
+    });
+    expect(grants.grants.map((g) => `${g.space}:${g.scope}:${g.role}`).sort()).toEqual(['agent-alpha-helper:space:admin', 'handoff:space:guest', 'proj-alpha:space:write']);
+    const agent = makeClient('mcp', h, out.token);
+    expect((await agent.call<{ spaces: { slug: string }[] }>('spaces')).spaces.map((s) => s.slug).sort()).toEqual(['agent-alpha-helper', 'proj-alpha', 'recipes']);
+  });
+
   it('External: a manager outside Brain, chosen by a human only (an admin agent is refused, nothing created)', async () => {
     await world();
     const out = await connect(w.client('alice'), { outside: 'Ann Smith', owner: undefined, spaces: [{ space: 'handoff', role: 'guest' }] });

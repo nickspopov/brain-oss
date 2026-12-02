@@ -15,7 +15,7 @@ import { defineOp, type OpContext } from '../define.js';
 import { listOp } from '../agent/list.js';
 import { readOp } from '../agent/read.js';
 import { RoleSchema, TrustSchema, toIso } from '../types.js';
-import { ADMIN, ADMIN_ISOLATION, LadderSchema, NameSchema, PrincipalViewSchema, RequestId, TokenViewSchema, principalOut, tokenOut } from './common.js';
+import { ADMIN, ADMIN_ISOLATION, LadderSchema, NameSchema, PrincipalViewSchema, RequestId, TokenViewSchema, ToolProfileSchema, principalOut, tokenOut } from './common.js';
 import { checkTransport, connectBundle, defaultTransport, HARNESSES, urlsOf } from './connect.js';
 
 type PrincipalRow = ConnectionFacts['principal'];
@@ -44,7 +44,10 @@ export const adminAgentConnectOp = defineOp({
     'if any step is refused nothing is created. The result carries the token and a ready config for the harness ' +
     'with the real URL and the token filled in, plus the sentence to paste to the agent. It is shown once and never ' +
     'stored: repeating the same request_id answers conflict (token_already_issued); issue a new token instead. ' +
-    'Then poll admin_agent_connection with the token id.',
+    'Then poll admin_agent_connection with the token id. home_space: true also creates its home space agent-<name> ' +
+    '(messages off, starter AGENTS.md, admin for the agent and the group curators, set as its home_space) in the ' +
+    'same transaction; omitted or false creates none. External agents never get one. profile picks the tools MCP lists for the token (default ' +
+    'lean: the agent core; full: everything the role may use); it never changes what the agent may call.',
   input: z
     .object({
       name: NameSchema,
@@ -56,6 +59,9 @@ export const adminAgentConnectOp = defineOp({
       trust: TrustSchema.optional(),
       spaces: z.array(z.object({ space: z.string().min(1).max(63), role: SpaceRole }).strict()).max(100),
       days: z.number().int().min(1).max(3650).nullable().optional(),
+      /** true: also create its home space agent-<name> (refused for externals). Omitted: no home space. */
+      home_space: z.boolean().optional(),
+      profile: ToolProfileSchema.optional(),
       ...RequestId,
     })
     .strict(),
@@ -81,6 +87,9 @@ export const adminAgentConnectOp = defineOp({
       trust: i.trust,
       spaces: i.spaces,
       days: i.days,
+      home_space: i.home_space,
+      request_id: i.request_id,
+      profile: i.profile,
     });
     return {
       principal: principalOut(r.principal),
@@ -97,6 +106,8 @@ export const adminAgentConnectOp = defineOp({
     external: i.outside !== undefined,
     spaces: i.spaces.map((s) => `${s.space}:${s.role}`).slice(0, 20),
     token_id: o.info.id,
+    home_space: o.principal.home_space,
+    profile: o.info.profile,
   }),
   render: (o) => `Connected ${o.principal.name}: token ${o.info.prefix}… (shown once in the structured result). Then call admin_agent_connection.`,
   isolation: ADMIN_ISOLATION,

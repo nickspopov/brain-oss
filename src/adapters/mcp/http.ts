@@ -13,6 +13,8 @@ import { sendCode } from '../http/envelope.js';
 import { MCP_INSTRUCTIONS, toolResult, toolsFor } from './tools.js';
 
 export const MCP_PATH = '/mcp/v1';
+/** Header the stdio proxy sends (value `mcp-stdio`); only labels the audit route, grants nothing. */
+export const ROUTE_HEADER = 'x-brain-route';
 
 /** The SDK is loaded on the first MCP request: the CLI and processes without MCP clients never load it. */
 let sdkPromise: Promise<{
@@ -78,7 +80,15 @@ export function registerMcp(app: FastifyInstance, deps: McpDeps): void {
       const wait = deps.authFailed(req.ip ?? null, auditName(req.body), token !== undefined, 'mcp');
       return wait > 0 ? sendCode(reply, 'rate_limited', { retry_after_ms: wait }) : sendCode(reply, 'unauthenticated');
     }
-    const base: Omit<Caller, 'requestId'> = { principal: auth.principal, tokenId: auth.tokenId, via: 'mcp', ip: req.ip ?? null };
+    const base: Omit<Caller, 'requestId'> = {
+      principal: auth.principal,
+      tokenId: auth.tokenId,
+      via: 'mcp',
+      // The stdio proxy (brain-mcp) marks its requests; anything else is a direct HTTP client.
+      route: req.headers[ROUTE_HEADER] === 'mcp-stdio' ? 'mcp-stdio' : 'mcp-http',
+      profile: auth.profile,
+      ip: req.ip ?? null,
+    };
     // tools/call consumes the limit in execute; initialize, tools/list and the rest are counted here, as read.
     if ((req.body as { method?: unknown } | null)?.method !== 'tools/call') {
       const wait = deps.limitRequest(auth.principal.id);
@@ -96,9 +106,19 @@ export function registerMcp(app: FastifyInstance, deps: McpDeps): void {
   app.delete(MCP_PATH, notAllowed);
 }
 
+function instructionsFor(executor: Executor, base: Omit<Caller, 'requestId'>): string {
+  try {
+    return executor.instructionsFor(base);
+  } catch {
+    return MCP_INSTRUCTIONS;
+  }
+}
+
 async function handle(req: FastifyRequest, reply: FastifyReply, base: Omit<Caller, 'requestId'>, executor: Executor, owner: string | null): Promise<void> {
   const { Server, StreamableHTTPServerTransport, CallToolRequestSchema, ListToolsRequestSchema } = await loadSdk();
-  const server = new Server({ name: 'brain', version: SERVER_VERSION }, { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS });
+  // Per-caller instructions (1.14) are built only for initialize; every other request is stateless and never shows them.
+  const instructions = (req.body as { method?: unknown } | null)?.method === 'initialize' ? instructionsFor(executor, base) : MCP_INSTRUCTIONS;
+  const server = new Server({ name: 'brain', version: SERVER_VERSION }, { capabilities: { tools: {} }, instructions });
   server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: toolsFor(executor.advertisedOps(base), owner) }));
   // The client going away (or cancelling) releases a parked handoff_wait at once.
   const gone = new AbortController();

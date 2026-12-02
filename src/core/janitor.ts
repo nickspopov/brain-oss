@@ -1,7 +1,7 @@
 // Janitor: every 10 minutes as `system`: document TTL (expire revision), final purge of
 // the trash after trash_retention_days, cleanup of idempotency (7 days), sessions, export
-// files, reads in the audit (180 days), orphans in data/blobs and old webhook queue rows.
-// Webhook delivery runs in its own, more frequent loop (core/webhooks.deliverDue).
+// files, reads in the audit (180 days), orphans in data/blobs and old mail events,
+// and the legacy webhook queue. Webhooks (and their delivery loop) were removed in 1.17; their configs stay.
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -15,10 +15,10 @@ import {
   expiredDocIds,
   expiredExports,
   trashDueDocIds,
+  clearOutbox,
 } from '../store/janitor.js';
 import { getPrincipalByName } from '../store/principals.js';
 import { pruneMailEvents } from '../store/mailevents.js';
-import { pruneOutbox } from '../store/webhooks.js';
 import { sweepOrphanBlobs } from './blobs.js';
 import { SYSTEM_PRINCIPAL } from './bootstrap.js';
 import type { Core } from './context.js';
@@ -26,14 +26,11 @@ import { cachedAuditBytes } from './quota.js';
 import { expireDocument, type WriteContext } from './documents.js';
 import { contextFor } from './guard.js';
 import { purgeDocument } from './purge.js';
-import { deliverDue } from './webhooks.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 export const JANITOR_INTERVAL_MS = 10 * 60 * 1000;
-export const DELIVERY_INTERVAL_MS = 15 * 1000;
 export const IDEMPOTENCY_TTL_MS = 7 * DAY;
 export const AUDIT_READS_TTL_MS = 180 * DAY;
-export const OUTBOX_TTL_MS = 7 * DAY;
 /** Mail events kept this long; an older cursor resynchronises. */
 export const MAIL_EVENTS_TTL_MS = 30 * DAY;
 const BATCH = 500;
@@ -57,6 +54,7 @@ export interface JanitorReport {
   auditEvicted: number;
   exports: number;
   orphanBlobs: number;
+  /** Legacy webhook queue rows removed (1.17: the queue is emptied, nothing delivers it). */
   outbox: number;
   /** Mail events older than MAIL_EVENTS_TTL_MS. */
   mailEvents: number;
@@ -129,7 +127,7 @@ export function runJanitor(core: Core, opts: JanitorOptions): JanitorReport {
     report.orphanBlobs = sweepOrphanBlobs(core, (hash) => blobExists(core.db, hash));
   });
   step('outbox', () => {
-    report.outbox = pruneOutbox(core.db, core.now() - OUTBOX_TTL_MS);
+    report.outbox = clearOutbox(core.db);
   });
   step('mail_events', () => {
     report.mailEvents = pruneMailEvents(core.db, core.now() - MAIL_EVENTS_TTL_MS);
@@ -138,27 +136,17 @@ export function runJanitor(core: Core, opts: JanitorOptions): JanitorReport {
 }
 
 /**
- * Background loops of the process: janitor every 10 minutes, webhook delivery every 15 seconds and
- * right after a write with an event is committed. Timers do not keep the process alive. Returns a stop function.
+ * Background loop of the process: the janitor every 10 minutes. The timer does not keep the process alive.
+ * Returns a stop function.
  */
 export function startBackground(core: Core, opts: JanitorOptions): () => Promise<void> {
   let stopped = false;
-  let inflight: Promise<unknown> = Promise.resolve();
-  const deliver = (): void => {
-    if (!stopped) inflight = deliverDue(core);
-  };
   const janitor = setInterval(() => {
     if (!stopped) runJanitor(core, opts);
   }, JANITOR_INTERVAL_MS);
-  const delivery = setInterval(deliver, DELIVERY_INTERVAL_MS);
   janitor.unref();
-  delivery.unref();
-  const off = core.events.afterCommit(() => setImmediate(deliver));
   return async () => {
     stopped = true;
     clearInterval(janitor);
-    clearInterval(delivery);
-    off();
-    await inflight;
   };
 }

@@ -1,6 +1,7 @@
 // whoami: who am I, what can I see, limits, memo. The first thing an agent calls.
 import { z } from 'zod';
 import { hasAdminCapability, visibleSpaces } from '../../core/guard.js';
+import { homeSpaceSlug } from '../../core/homespace.js';
 import { currentTenant } from '../../core/tenants.js';
 import { defineOp } from '../define.js';
 import { CONTRACT_VERSION, PrincipalKindSchema, RoleSchema, TrustSchema } from '../types.js';
@@ -28,6 +29,8 @@ const Output = z.object({
     rate_per_minute: z.object({ write: z.number().int(), read: z.number().int(), search: z.number().int() }),
   }),
   guide: z.string(),
+  /** Slug of your home space (path-less writes go to its unsorted/), or null. */
+  home_space: z.string().nullable().optional(),
 });
 
 export const whoami = defineOp({
@@ -60,6 +63,7 @@ export const whoami = defineOp({
         rate_per_minute: { ...config.limits.ratePerMinute },
       },
       guide: WHOAMI_GUIDE,
+      home_space: homeSpaceSlug(ctx),
     };
   },
   render: (o) =>
@@ -71,6 +75,7 @@ export const whoami = defineOp({
       ...(o.capabilities.includes('admin') ? ['You have the admin capability: admin_* operations are available.'] : []),
       `Contract ${o.contract_version}, server ${o.server_version}.`,
       o.guide,
+      ...(o.home_space ? [`Home space: ${o.home_space} (a write without path goes to its unsorted/).`] : []),
     ].join('\n'),
   isolation: { kind: 'inputs', build: () => ({ addressed: [], broad: [{}] }) },
 });

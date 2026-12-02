@@ -140,3 +140,18 @@ export function deleteBlob(db: Db, hash: string): 'inline' | 'file' | undefined 
 export function deleteIdempotencyForDoc(db: Db, docId: string): number {
   return db.prepare('DELETE FROM idempotency WHERE instr(response, ?) > 0').run(`"${docId}"`).changes;
 }
+
+/**
+ * Webhook queue rows about this document, in any delivery state (document purge). Webhooks were removed in
+ * 1.17 and nothing writes the queue any more; rows left from before still carry the document's path.
+ */
+export function deleteOutboxForDoc(db: Db, docId: string): void {
+  db.prepare(
+    "DELETE FROM webhook_outbox WHERE json_extract(payload, '$.doc.id') = ? OR json_extract(payload, '$.proposal.doc_id') = ?",
+  ).run(docId, docId);
+}
+
+/** Legacy webhook queue rows (1.17: nothing delivers them any more); the janitor empties the queue. */
+export function clearOutbox(db: Db): number {
+  return db.prepare('DELETE FROM webhook_outbox').run().changes;
+}

@@ -95,6 +95,8 @@ export const PrincipalViewSchema = z.object({
   what_i_do: z.string().nullable(),
   contact: z.string().nullable(),
   last_seen: z.string().nullable(),
+  /** Home space slug (path-less writes land in its unsorted/); null = none. */
+  home_space: z.string().nullable().optional(),
 });
 
 /** Per-principal limits of an external agent: an integer, or null for no limit; omitted = unchanged/default. */
@@ -125,8 +127,12 @@ export function principalOut(p: PrincipalView): z.input<typeof PrincipalViewSche
     what_i_do: p.what_i_do,
     contact: p.contact,
     last_seen: isoOrNull(p.last_seen),
+    home_space: p.home_space,
   };
 }
+
+/** Token tool profile: `full` = today's tool list, `lean` = the agent core. Listing only, never permissions. */
+export const ToolProfileSchema = z.enum(['full', 'lean']);
 
 export const TokenViewSchema = z.object({
   id: z.string(),
@@ -139,6 +145,8 @@ export const TokenViewSchema = z.object({
   revoked_at: z.string().nullable(),
   last_used_at: z.string().nullable(),
   last_used_ip: z.string().nullable(),
+  /** Which tools MCP tools/list advertises for the token (contract 1.15); optional so replays stored before 1.15 still validate. */
+  profile: ToolProfileSchema.optional(),
 });
 
 export function tokenOut(t: TokenView): z.input<typeof TokenViewSchema> {
@@ -153,6 +161,7 @@ export function tokenOut(t: TokenView): z.input<typeof TokenViewSchema> {
     revoked_at: isoOrNull(t.revoked_at),
     last_used_at: isoOrNull(t.last_used_at),
     last_used_ip: t.last_used_ip,
+    profile: t.profile,
   };
 }
 

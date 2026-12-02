@@ -84,7 +84,8 @@ export function buildWorld(h: Harness, adapter: AdapterName = 'rest'): World {
     recipes: createSpace(core, { slug: 'recipes', name: 'Recipes', executable: true }, alice.id),
   } satisfies Record<SpaceSlug, SpaceRow>;
 
-  const curators = createGroup(core, 'curators', 'Curator agents', alice.id);
+  // `curators` exists from bootstrap (CURATORS_GROUP); older databases may not have it yet.
+  const curators = findGroup(core, 'curators') ?? createGroup(core, 'curators', 'Curator agents', alice.id);
   addGroupMember(core, curators.id, principals['alice-assistant'].id, alice.id);
   const allAgents = findGroup(core, 'all-agents');
   if (!allAgents) throw new Error('all-agents group missing');

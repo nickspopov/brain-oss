@@ -50,7 +50,8 @@ export const adminPrincipalUpdateOp = defineOp({
   description:
     'Updates a principal found by name. owner and harness accept null to clear. Changing a superadmin or ' +
     'the admin capability requires a superadmin. external, owner_label and limits (and any change of an external ' +
-    'agent) require a human. what_i_do and contact edit its profile (null clears).',
+    'agent) require a human. what_i_do and contact edit its profile (null clears). home_space sets its home space ' +
+    '(slug; null clears): the space must exist, be writable by the principal, and be neither shared nor a space with messages.',
   input: z
     .object({
       name: NameSchema,
@@ -66,6 +67,8 @@ export const adminPrincipalUpdateOp = defineOp({
       /** Profile fields (one line; how to reach it and response times). */
       what_i_do: z.string().max(WHAT_I_DO_MAX).nullable().optional(),
       contact: z.string().max(CONTACT_MAX).nullable().optional(),
+      /** Home space slug (null clears): must exist, be writable by the principal, not shared, not a space with messages. */
+      home_space: z.string().min(1).max(63).nullable().optional(),
       ...RequestId,
     })
     .strict(),

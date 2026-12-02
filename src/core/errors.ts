@@ -1,4 +1,5 @@
-// Error model of contract v1. Codes are not changed or removed within v1.
+// Error model of contract v1. Codes are not changed or removed within v1; new codes are only added
+// (1.17: `gone`, 410, for a removed operation that stays registered so old callers get a clear answer).
 // Lives in core/ so the core (guard, services) throws the same errors; ops/errors.ts re-exports them.
 export const ERROR_HTTP = {
   unauthenticated: 401,
@@ -15,6 +16,7 @@ export const ERROR_HTTP = {
   purged: 410,
   unsupported: 400,
   internal: 500,
+  gone: 410,
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_HTTP;
@@ -36,6 +38,8 @@ export const ERROR_MESSAGES: Record<ErrorCode, string> = {
   purged: 'This revision body was permanently erased.',
   unsupported: 'Operation is not applicable here.',
   internal: 'Internal error.',
+  /** Only removed operations answer `gone` today, and only the webhook ones were removed. */
+  gone: 'Webhooks were removed (contract 1.17). Wake-ups: GET /api/v1/inbox?wait=… (inbox-poll.sh) or handoff_wait.',
 };
 
 export interface ErrorBody {

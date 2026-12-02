@@ -151,7 +151,7 @@ describe('search', () => {
   it('the query string goes to the audit log', async () => {
     await search(hermes, { query: 'audit me please' });
     const row = h.core.db.prepare("SELECT detail FROM audit WHERE op = 'search' ORDER BY id DESC LIMIT 1").get() as { detail: string };
-    expect(JSON.parse(row.detail)).toEqual({ query: 'audit me please', results: 0 });
+    expect(JSON.parse(row.detail)).toMatchObject({ query: 'audit me please', results: 0 });
   });
 
   describe('isolation', () => {

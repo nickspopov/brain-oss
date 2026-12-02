@@ -82,6 +82,8 @@ export function extraHeaders(env: Record<string, string | undefined>): Record<st
 export function requestHeaders(token: string, extra: Record<string, string> = {}): Record<string, string> {
   const h: Record<string, string> = {};
   for (const [k, v] of Object.entries(extra)) if (k.toLowerCase() !== 'authorization') h[k] = v;
+  // Audit label only: the server records route mcp-stdio instead of mcp-http.
+  h['x-brain-route'] = 'mcp-stdio';
   h.authorization = `Bearer ${token}`;
   return h;
 }

@@ -3,7 +3,7 @@
 // authenticated contact. "Connected" is not an isolation test: the read model below also lists the spaces
 // the agent does NOT see, each with a canary document the ops layer tries to read *as the agent*.
 // The token is returned once by the operation and never stored here (only its hash, as for every token).
-import type { PrincipalRow, Role, SpaceRow, Trust } from '../store/types.js';
+import type { PrincipalRow, Role, SpaceRow, ToolProfile, Trust } from '../store/types.js';
 import { getTokenById } from '../store/tokens.js';
 import {
   adminConnectTarget,
@@ -20,6 +20,9 @@ import type { AccessContext } from './guard.js';
 import { principalAccess, type MemberAccess } from './members.js';
 import { findPrincipal } from './principals.js';
 import { findSpace } from './spaces.js';
+import { createHomeSpace, homeSlugOf } from './hometemplate.js';
+import { isValidName } from './names.js';
+import { bumpAcl } from './access/snapshot.js';
 
 export interface ConnectSpace {
   space: string;
@@ -38,6 +41,12 @@ export interface AgentConnectInput {
   trust?: Trust | undefined;
   spaces: readonly ConnectSpace[];
   days?: number | null | undefined;
+  /** Create the home space `agent-<name>` from the template (only when true; omitted = no home, as in v1). */
+  home_space?: boolean | undefined;
+  /** request_id of the calling operation, for the template's audit row. */
+  request_id?: string | undefined;
+  /** Tool profile of the token; default by defaultToolProfile (`lean` for a new agent). */
+  profile?: ToolProfile | undefined;
 }
 
 export interface AgentConnectResult {
@@ -65,6 +74,15 @@ export function agentConnect(ctx: AccessContext, i: AgentConnectInput): AgentCon
     const owner = findPrincipal(ctx.core, i.owner);
     if (!owner || owner.kind !== 'human' || owner.disabled_at !== null) throw invalidInput('owner', 'The manager is an active person in Brain.');
   }
+  const home = i.home_space === true;
+  if (home) {
+    if (external) throw invalidInput('home_space', 'External agents do not get a home space.');
+    // Preflight before anything is created.
+    const slug = homeSlugOf(i.name);
+    if (!isValidName(slug)) throw invalidInput('home_space', `The home space slug ${slug} would be longer than 63 characters; pick a shorter name or home_space: false.`);
+    if (findSpace(ctx.core, slug)) throw invalidInput('home_space', `Space ${slug} already exists; home spaces are never adopted.`);
+  }
+  try {
   return ctx.core.db
     .transaction((): AgentConnectResult => {
       const principal = adminPrincipalCreate(ctx, {
@@ -82,10 +100,17 @@ export function agentConnect(ctx: AccessContext, i: AgentConnectInput): AgentCon
         if (space.archived_at !== null) throw invalidInput('spaces', `${s.space} is archived.`);
         adminGrantSet(ctx, { space: space.slug, scope: 'space', subject: { type: 'principal', name: principal.name } }, s.role);
       }
-      const t = adminTokenIssue(ctx, principal.name, { label: `Connect agent (${i.harness})`, days: i.days });
-      return { principal, token: t.token, token_view: t.view, target: adminConnectTarget(ctx, principal.name) };
+      if (home) createHomeSpace(ctx, findPrincipal(ctx.core, principal.name)!, i.request_id ?? null);
+      const t = adminTokenIssue(ctx, principal.name, { label: `Connect agent (${i.harness})`, days: i.days, profile: i.profile });
+      const target = adminConnectTarget(ctx, principal.name);
+      return { principal: { ...principal, home_space: target.principal.home_space }, token: t.token, token_view: t.view, target };
     })
     .immediate();
+  } catch (err) {
+    // A rolled-back step may have rebuilt the permission snapshot from rows that are gone now.
+    bumpAcl(ctx.core);
+    throw err;
+  }
 }
 
 export interface SeenSpace {

@@ -21,7 +21,7 @@ export const adminSpaceMembersOp = defineOp({
     '(personal, groups, superadmin), folder/document overrides and custom: true when they contradict that role. ' +
     'can_see: active members who see the space or use its messages. candidates: active people, agents and groups ' +
     'that can be added (all-agents is never offered where it gives nothing). notify: the people who are Admins of ' +
-    'the space (they see flagged edits) and webhooks on flagged edits.',
+    'the space (they see flagged edits); notify.webhooks is always 0 (webhooks were removed in 1.17).',
   input: z.object({ space: SlugSchema }).strict(),
   output: z.object({
     space: SpaceViewSchema,

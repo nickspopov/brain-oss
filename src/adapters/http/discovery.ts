@@ -183,6 +183,7 @@ const ErrorSchema = {
             'purged',
             'unsupported',
             'internal',
+            'gone',
           ],
         },
         message: { type: 'string' },

@@ -22,6 +22,8 @@ import { startHereOp } from './agent/start_here.js';
 import { handoffAckOp, handoffInboxOp, handoffRecipientsOp, handoffSendOp } from './agent/handoff.js';
 import { handoffWaitOp } from './agent/handoff_wait.js';
 import { profileGetOp, profileUpdateOp } from './agent/profile.js';
+import { curationUnsortedListOp } from './agent/curation.js';
+import { adminHomeSpaceCreateOp } from './admin/homespace.js';
 import { adminProfileGetOp, adminSpaceMembersOp } from './admin/members.js';
 import { adminSettingsGetOp, adminSettingsUpdateOp } from './admin/settings.js';
 import { adminAuditQueryOp } from './admin/audit.js';
@@ -50,7 +52,7 @@ import {
   adminSpaceUnarchiveOp,
   adminSpaceUpdateOp,
 } from './admin/spaces.js';
-import { adminTokenIssueOp, adminTokenListOp, adminTokenRevokeOp } from './admin/tokens.js';
+import { adminTokenIssueOp, adminTokenListOp, adminTokenProfileSetOp, adminTokenRevokeOp } from './admin/tokens.js';
 import {
   adminWebhookCreateOp,
   adminWebhookDeleteOp,
@@ -92,6 +94,7 @@ const ALL = [
   handoffWaitOp,
   profileGetOp,
   profileUpdateOp,
+  curationUnsortedListOp,
   adminSpaceCreateOp,
   adminSpaceUpdateOp,
   adminSpaceArchiveOp,
@@ -105,6 +108,7 @@ const ALL = [
   adminTokenIssueOp,
   adminTokenRevokeOp,
   adminTokenListOp,
+  adminTokenProfileSetOp,
   adminGroupCreateOp,
   adminGroupUpdateOp,
   adminGroupDeleteOp,
@@ -127,6 +131,7 @@ const ALL = [
   adminConnectGuideOp,
   adminAgentConnectOp,
   adminAgentConnectionOp,
+  adminHomeSpaceCreateOp,
   adminSettingsGetOp,
   adminSettingsUpdateOp,
 ] as unknown as AnyOp[];
@@ -178,11 +183,14 @@ export function isVisibleTo(op: AnyOp, caller: Caller): boolean {
       return (p.kind === 'human' && p.role === 'superadmin') || p.admin === true;
     case 'superadmin':
       return p.kind === 'human' && p.role === 'superadmin';
+    case 'curator':
+      return (p.kind === 'human' && p.role === 'superadmin') || p.curator === true;
   }
 }
 
+/** Operations advertised to the caller (tools/list, OpenAPI): visible and not removed. Removed ones stay callable by name. */
 export function visibleOps(caller: Caller): AnyOp[] {
-  return listOps().filter((op) => isVisibleTo(op, caller));
+  return listOps().filter((op) => !op.removed && isVisibleTo(op, caller));
 }
 
 const inputSchemas = new Map<string, Record<string, unknown>>();

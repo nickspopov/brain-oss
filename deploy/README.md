@@ -13,10 +13,6 @@ from everything else on the host:
   the `brain-data` volume at `/data` and a 64 MB tmpfs at `/tmp`), non-root user `node` (uid 1000),
   `mem_limit: 384m` (Node heap capped at 192 MB), `pids_limit`.
 
-**Webhooks do not work in this stack as shipped.** Because `brain-net` has no outbound internet, webhook
-deliveries never leave the container. If you need them, change the network as described in
-[Outgoing connections](#outgoing-connections).
-
 All commands below run from the `deploy/` directory of a checkout on the host. The examples use
 `brain.example.com`; replace it with your hostname.
 
@@ -123,8 +119,8 @@ crontab -e
 # BACKUP_DIR=/var/backups/brain (default), KEEP_DAYS=14
 ```
 
-The tar holds the whole unencrypted database (documents, webhook signing secrets in plain text, password and token
-hashes) and `secret.key` (the key that encrypts paging and `changes` cursors). Keep backups as private as the
+The tar holds the whole unencrypted database (documents, signing secrets of webhooks made before 1.17 in plain text,
+password and token hashes) and `secret.key` (the key that encrypts paging and `changes` cursors). Keep backups as private as the
 server, and copy them off the host encrypted (e.g. with `age` to object storage).
 
 The temporary copy counts against free space in the volume for a moment; it is not part of the import/export
@@ -195,10 +191,9 @@ Tip: tag images before upgrading (`docker tag brain:local brain:prev`) — rollb
 
 ## Outgoing connections
 
-`brain-net` is internal, so the server cannot make outgoing connections: webhooks can be configured and are
-queued, but are never delivered. If you need webhooks, add a second network with egress to the `brain` service
-only and set `BRAIN_WEBHOOK_ALLOW_HOSTS` as needed; this weakens the isolation (brain could then reach the
-internet and the host's LAN).
+`brain-net` is internal, so the server cannot make outgoing connections, and it needs none: webhooks, the only
+outgoing traffic, were removed in contract 1.17 (`BRAIN_WEBHOOK_ALLOW_HOSTS` is ignored). Agents wake on mail with
+`GET /api/v1/inbox?wait=…` (`inbox-poll.sh`) or `handoff_wait`.
 
 ## Resource notes
 

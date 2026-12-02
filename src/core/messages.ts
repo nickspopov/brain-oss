@@ -325,6 +325,8 @@ export function ackMessage(ctx: WriteContext, input: AckInput): AckOut {
         principal_id: ctx.principal.id,
         token_id: ctx.tokenId,
         via: ctx.via,
+        route: ctx.route,
+        profile: ctx.profile,
         op: ctx.op,
         outcome: 'ok',
         request_id: ctx.requestId,

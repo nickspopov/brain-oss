@@ -29,7 +29,7 @@ export interface Core {
   secretKey: Buffer;
   /** Request rate limits in process memory. */
   limiter: RateLimiter;
-  /** Event bus after a write (commit step 12): webhooks, later push. */
+  /** Event bus after a write (commit step 12): an extension point for later push (no subscribers since 1.17). */
   events: EventBus;
   /** Orientation state per token in memory: start_here, soft gate, AGENTS.md notes. */
   orient: OrientTracker;

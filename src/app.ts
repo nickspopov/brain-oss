@@ -10,7 +10,6 @@ import { bootstrap } from './core/bootstrap.js';
 import type { Clock, Core } from './core/context.js';
 import { createEventBus } from './core/events.js';
 import { startBackground } from './core/janitor.js';
-import { enqueueForEvent } from './core/webhooks.js';
 import { hasSuperadmin } from './core/principals.js';
 import { createRateLimiter } from './core/ratelimit.js';
 import { WaiterMap } from './core/waiters.js';
@@ -71,10 +70,6 @@ export function openCore(config: Config, opts: AppOptions = {}): Core {
     orient: createOrientTracker(() => now()),
     waiters: new WaiterMap(config.limits.inboxWaiters),
   };
-  // Bus subscriber: webhook queue inside the write transaction.
-  core.events.subscribe((e) => {
-    enqueueForEvent(core, e);
-  });
   // Search index for the current tokenizer version.
   if (ensureSearchIndex(core)) core.log.info('search index rebuilt');
   if (config.origin.startsWith('https://') && config.trustedProxy === 0) {

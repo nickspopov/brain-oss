@@ -61,9 +61,10 @@ describe('operation registry', () => {
     expect(ERROR_CODES).toEqual([
       'unauthenticated', 'forbidden', 'not_found', 'invalid_input', 'conflict', 'idempotency_mismatch',
       'edit_failed', 'secret_detected', 'too_large', 'quota_exceeded', 'rate_limited', 'purged',
-      'unsupported', 'internal',
+      'unsupported', 'internal', 'gone',
     ]);
     expect(ERROR_HTTP.edit_failed).toBe(422);
     expect(ERROR_HTTP.purged).toBe(410);
+    expect(ERROR_HTTP.gone).toBe(410);
   });
 });

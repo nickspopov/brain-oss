@@ -18,7 +18,7 @@ import { contextForRow } from './core/guard.js';
 import { allPrincipals, createPrincipal, createSuperadmin, findPrincipal } from './core/principals.js';
 import { reindexAll } from './core/search/index.js';
 import { applySpacesMigration, parsePair, previewSpacesMigration, renderSpacesMigration } from './core/spacesmigrate.js';
-import { issueToken } from './core/tokens.js';
+import { defaultToolProfile, issueToken } from './core/tokens.js';
 import { loadMigrations } from './db/migrate.js';
 import type { Trust } from './store/types.js';
 
@@ -29,8 +29,9 @@ const USAGE = `usage: brain <command> [options]
   principal create --name <name> --kind agent|human [--trust admin|trusted|limited] [--owner <name>]
                    [--harness <name>] [--display-name <text>]
       create an agent or a member human (no password)
-  token issue --principal <name> [--label <text>] [--days <n> | --no-expiry]
-      issue a token; the full token is printed once
+  token issue --principal <name> [--label <text>] [--days <n> | --no-expiry] [--profile lean|full]
+      issue a token; the full token is printed once. --profile: tools listed over MCP (default lean for an
+      agent without the admin capability, full otherwise)
   doctor
       check database integrity
   reindex
@@ -165,6 +166,7 @@ function tokenIssue(core: Core, args: string[]): void {
       label: { type: 'string' },
       days: { type: 'string' },
       'no-expiry': { type: 'boolean' },
+      profile: { type: 'string' },
     },
   });
   const name = requireString(values.principal, 'principal');
@@ -177,9 +179,11 @@ function tokenIssue(core: Core, args: string[]): void {
     days = Number(values.days);
     if (!Number.isInteger(days) || days < 1) throw new UsageError('--days must be a positive integer');
   }
-  const t = issueToken(core, p.id, { label: values.label ?? '', days });
+  if (values.profile !== undefined && values.profile !== 'lean' && values.profile !== 'full') throw new UsageError('--profile must be lean or full');
+  const profile = values.profile ?? defaultToolProfile(p);
+  const t = issueToken(core, p.id, { label: values.label ?? '', days, profile });
   process.stderr.write(
-    `token for ${p.name} (prefix ${t.prefix}, ${t.expiresAt === null ? 'no expiry' : `expires ${new Date(t.expiresAt).toISOString()}`}); shown once:\n`,
+    `tool profile: ${profile}\ntoken for ${p.name} (prefix ${t.prefix}, ${t.expiresAt === null ? 'no expiry' : `expires ${new Date(t.expiresAt).toISOString()}`}); shown once:\n`,
   );
   process.stdout.write(`${t.token}\n`);
 }

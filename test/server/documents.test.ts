@@ -357,7 +357,8 @@ describe('documents', () => {
         .all() as { outcome: string; doc_id: string | null; rev: number | null; detail: string | null }[];
       expect(rows).toHaveLength(2);
       expect(rows[0]).toMatchObject({ outcome: 'ok', doc_id: r.doc!.id, rev: 1 });
-      expect(rows[1]).toMatchObject({ outcome: 'ok', detail: '{"replay":true}' });
+      expect(rows[1]).toMatchObject({ outcome: 'ok' });
+      expect(JSON.parse(rows[1]!.detail!)).toMatchObject({ replay: true });
     });
   });
 

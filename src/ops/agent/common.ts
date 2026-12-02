@@ -42,12 +42,19 @@ export function writeCtx(ctx: OpContext, op: string, requestId: string | undefin
   return {
     ...ctx,
     via: ctx.caller.via,
+    route: ctx.caller.route,
+    profile: ctx.caller.profile,
     tokenId: ctx.caller.tokenId ?? null,
     ip: ctx.caller.ip,
     op,
     requestId: requestId ?? null,
     ...(allowSecret ? { allowSecret: true } : {}),
   };
+}
+
+/** Who is reading or writing, for per-caller state: the token, else the UI session, else the principal. */
+export function readerKey(caller: OpContext['caller']): string {
+  return caller.tokenId !== undefined ? `t:${caller.tokenId}` : caller.sessionId !== undefined ? `s:${caller.sessionId}` : `p:${caller.principal.id}`;
 }
 
 /** Flag to bypass the secret scanner: superadmin from the UI only; for agents — invalid_input. */
@@ -69,7 +76,10 @@ export function recheckDocReplay(ctx: OpContext, output: unknown): void {
 
 /** Text of a write response for the LLM (MCP `content`). */
 export function renderWrite(verb: string, o: { status: string; doc?: { space: string; path: string; rev: number; id: string } | undefined; unchanged?: boolean | undefined; warnings?: string[] | undefined; proposal?: { id: string; space: string; path: string } | undefined }): string {
-  const warn = o.warnings?.length ? `\nWarnings: ${o.warnings.join(', ')}` : '';
+  // Codes go on the Warnings line; a sentence (shrink warning) gets its own Warning line.
+  const codes = o.warnings?.filter((w) => !w.includes(' ')) ?? [];
+  const sentences = o.warnings?.filter((w) => w.includes(' ')) ?? [];
+  const warn = (codes.length ? `\nWarnings: ${codes.join(', ')}` : '') + sentences.map((w) => `\nWarning: ${w}`).join('');
   if (o.status === 'proposed' && o.proposal) {
     return `Proposed (review required): proposal ${o.proposal.id} for ${o.proposal.space}/${o.proposal.path}. It is applied when a space admin accepts it.${warn}`;
   }

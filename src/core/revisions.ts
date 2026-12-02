@@ -4,8 +4,8 @@ import { boundedPatch, lineStat } from './textdiff.js';
 import { readBlob } from './blobs.js';
 import { sliceUtf8 } from './content.js';
 import { docInfo, revInfo, type DocInfoOut, type RevInfoOut } from './docview.js';
-import { notFound, OpError } from './errors.js';
-import { parseText, type Heading } from './frontmatter.js';
+import { invalidInput, notFound, OpError } from './errors.js';
+import { parseText, sectionOf, summaryOf, type Heading } from './frontmatter.js';
 import {
   readableAgentsMd,
   requireDoc,
@@ -39,6 +39,15 @@ export interface ReadInput {
   format: 'full' | 'outline' | 'meta';
   offset: number;
   maxBytes: number;
+  /** "## Heading" or "Heading": only that section of a text document. */
+  section?: string | undefined;
+}
+
+/** A read that returned less than the whole content: the section, or the offset where it started. */
+export interface ReadPartial {
+  section?: string;
+  offset?: number;
+  total_bytes: number;
 }
 
 export interface ReadOut {
@@ -49,7 +58,11 @@ export interface ReadOut {
   truncated: boolean;
   next_offset?: number;
   outline?: Heading[];
+  partial?: ReadPartial;
 }
+
+/** Available headings in a "no such section" error: short. */
+const SECTION_LIST_MAX = 20;
 
 /** `read`: the head or revision `rev`; a full read of the head counts towards read_count. */
 export function readDocument(ctx: AccessContext, input: ReadInput): ReadOut {
@@ -66,6 +79,24 @@ export function readDocument(ctx: AccessContext, input: ReadInput): ReadOut {
     return body.kind === 'text' ? { ...base, outline: parseText(body.text, access.doc.path).headings } : { ...base, outline: [] };
   }
   let out: ReadOut;
+  if (input.section !== undefined) {
+    if (body.kind !== 'text') throw invalidInput('section', 'Sections exist only in text documents.');
+    const { section, headings } = sectionOf(body.text, access.doc.path, input.section);
+    if (!section) {
+      const names = headings.slice(0, SECTION_LIST_MAX).map((h) => `${'#'.repeat(h.level)} ${h.text}`);
+      const more = headings.length > SECTION_LIST_MAX ? `, … ${headings.length - SECTION_LIST_MAX} more` : '';
+      throw invalidInput('section', headings.length ? `No such section. Available: ${names.join(' | ')}${more}` : 'No such section: the document has no headings.');
+    }
+    const part = sliceUtf8(section.text, input.offset, input.maxBytes);
+    const sliced = input.offset > 0 || part.next !== undefined;
+    return {
+      ...base,
+      content: part.text,
+      truncated: part.next !== undefined,
+      ...(part.next !== undefined ? { next_offset: part.next } : {}),
+      partial: { section: `${'#'.repeat(section.heading.level)} ${section.heading.text}`, ...(sliced ? { offset: input.offset } : {}), total_bytes: revision.size },
+    };
+  }
   if (body.kind === 'text') {
     const part = sliceUtf8(body.text, input.offset, input.maxBytes);
     out = { ...base, content: part.text, truncated: part.next !== undefined, ...(part.next !== undefined ? { next_offset: part.next } : {}) };
@@ -79,6 +110,7 @@ export function readDocument(ctx: AccessContext, input: ReadInput): ReadOut {
       ...(end < body.bytes.length ? { next_offset: end } : {}),
     };
   }
+  if (input.offset > 0 || out.truncated) out.partial = { offset: input.offset, total_bytes: revision.size };
   if (rev === access.doc.head_rev && input.offset === 0 && !out.truncated && access.doc.deleted_at === null) {
     noteFullRead(ctx, access);
   }
@@ -129,7 +161,10 @@ export interface ListInput {
   limit: number;
 }
 
-export type ListEntry = { type: 'folder'; path: string; children: number } | ({ type: 'doc' } & DocInfoOut);
+export type ListEntry = { type: 'folder'; path: string; children: number } | ({ type: 'doc'; summary?: string } & DocInfoOut);
+
+/** Characters of the stored body read for a list summary: bounded, never the whole body. */
+const SUMMARY_HEAD_CHARS = 4096;
 
 /**
  * `list`: documents with role ≥ read; a folder exists if it contains at least one visible
@@ -176,9 +211,27 @@ export function listDocuments(ctx: AccessContext, input: ListInput): { entries: 
   const all: ListEntry[] = [...folderEntries, ...docEntries.map((e) => ({ type: 'doc' as const, ...docInfo(ctx, e.doc) }))];
   const params = { s: space.id, p: prefixKey, d: input.depth, x: input.includeDeleted, ...(input.includeMessages === false ? { m: 0 } : {}) };
   const offset = input.cursor ? openCursor(ctx, 'list', input.cursor, params) : 0;
-  const page = all.slice(offset, offset + input.limit);
+  // Summaries only for the page: frontmatter from the stored meta, else a bounded prefix of the inline text.
+  const views = new Map(docEntries.map((e) => [e.doc.id, e.doc]));
+  const headOf = ctx.core.db.prepare("SELECT substr(text, 1, ?) AS head FROM blobs WHERE hash = ? AND storage = 'inline'");
+  const page = all.slice(offset, offset + input.limit).map((e) => {
+    if (e.type !== 'doc' || e.kind !== 'text') return e;
+    const v = views.get(e.id);
+    if (!v) return e;
+    const summary = summaryOf(metaOf(v.meta), () => (headOf.get(SUMMARY_HEAD_CHARS, v.content_hash) as { head: string } | undefined)?.head);
+    return summary !== undefined ? { ...e, summary } : e;
+  });
   const next = offset + input.limit < all.length ? sealCursor(ctx, 'list', offset + input.limit, params) : undefined;
   return { entries: page, ...(next ? { next_cursor: next } : {}) };
+}
+
+function metaOf(raw: string): Record<string, unknown> {
+  try {
+    const v = JSON.parse(raw) as unknown;
+    return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
 }
 
 // --- history -----------------------------------------------------------------------------------

@@ -1,9 +1,11 @@
 // start_here: one call that orients an agent — who it is, its spaces, rules, next steps.
 // Markdown for MCP (render) and the same content as structured JSON for REST.
 import { z } from 'zod';
-import { hasAdminCapability, highestRole, rank, readableAgentsMd, visibleSpaces } from '../../core/guard.js';
+import { hasAdminCapability, highestRole, rank, readableAgentsMd, visibleSpaces, type AccessContext } from '../../core/guard.js';
 import { openCursor, sealCursor } from '../../core/cursor.js';
-import { HANDOFF_SPACE, isInboxSpace, setLastStartHere } from '../../core/handoff.js';
+import { getLastStartHere, HANDOFF_SPACE, isInboxSpace, setLastStartHere } from '../../core/handoff.js';
+import { bodyText } from '../../core/documents.js';
+import { feed } from '../../core/guard.js';
 import type { SpaceRow } from '../../core/types.js';
 import { EXTERNAL_TITLE_MAX, externalInfo } from '../../core/external.js';
 import { answeredFor, boxMessages, byStatus, guestSpacesOf, handoffRecipients, INBOX_SHOWN, inboxSpacesOf, isWaiting, messageOut } from '../../core/inbox.js';
@@ -11,6 +13,7 @@ import { normalizePath } from '../../core/paths.js';
 import { guideText } from '../../core/orient.js';
 import { profileMissing } from '../../core/profiles.js';
 import { defineOp, type OpContext } from '../define.js';
+import { CAPTURE, homeSpaceOf, RULES_ATTACHED, whereLine } from '../orientation.js';
 import { quoted } from './llmtext.js';
 import { CursorSchema, PrincipalKindSchema, RoleSchema, TrustSchema } from '../types.js';
 
@@ -82,6 +85,8 @@ const SpaceOut = z.object({
   description: z.string(),
   /** `<slug>/AGENTS.md` when the caller can read it, otherwise null. */
   instructions: z.string().nullable(),
+  /** REST only (1.14): the AGENTS.md itself, so a REST client gets the rules without another call. */
+  agents_md: z.object({ content: z.string(), rev: z.number().int(), author: z.string() }).optional(),
   /**
     * Inbox spaces only (every space with the inbox setting): open messages to the
     * caller in this space (earlier versions listed documents under `<slug>/<name>/`). `total` =
@@ -127,6 +132,18 @@ const Output = z.object({
    */
   onboarding: z.object({ pending: z.boolean(), space: z.string().optional(), path: z.string().optional(), op: z.literal('profile_update').optional() }),
   next_steps: z.array(z.string()),
+  /** 1.14: the caller's home space (path-less writes go to its unsorted/), or null. */
+  home_space: z.string().nullable().optional(),
+  /**
+   * 1.14: up to 10 documents changed by others since the caller's previous start_here, newest first.
+   * A pure read: it moves no changes cursor and marks nothing seen. Absent on the first start_here.
+   */
+  changed_since: z
+    .object({
+      since: z.string(),
+      docs: z.array(z.object({ id: z.string(), space: z.string(), path: z.string(), title: z.string(), author: z.string(), at: z.string() })),
+    })
+    .optional(),
   /** How to wait for mail (callers with an inbox space). */
   mail: z.array(z.string()).optional(),
   /** External principal: the short orientation, its inbox spaces and limits. */
@@ -171,14 +188,20 @@ export const startHereOp = defineOp({
     // A message-only member (Guest, external) never sees its inbox spaces as such; they are listed
     // with role guest (an external: read, as before).
     for (const space of guestSpacesOf(ctx)) seen.push({ space, role: p.external === true ? 'read' : 'guest' });
-    const all = seen.sort((a, b) => a.space.slug.localeCompare(b.space.slug));
+    const homeId = homeSpaceOf(ctx)?.id;
+    // The home space first (1.14), then by slug.
+    const all = seen.sort((a, b) => Number(b.space.id === homeId) - Number(a.space.id === homeId) || a.space.slug.localeCompare(b.space.slug));
     const offset = input.cursor !== undefined ? openCursor(ctx, 'start_here', input.cursor) : 0;
     const page = all.slice(offset, offset + SPACES_PAGE);
     const next = offset + SPACES_PAGE < all.length ? sealCursor(ctx, 'start_here', offset + SPACES_PAGE) : undefined;
     // No new agent cards; the profile is filled in with profile_update.
     const pending = profileMissing(ctx.core, p.id);
     // Last start_here of this principal ("last in Brain" for senders); the first page records this call.
+    const last = input.cursor === undefined ? getLastStartHere(ctx.core.db, p.id) : null;
+    const changed = last !== null ? changedSince(ctx, last) : undefined;
     if (input.cursor === undefined) setLastStartHere(ctx.core.db, p.id, ctx.core.now());
+    const home = homeSpaceOf(ctx);
+    const rest = ctx.caller.via === 'rest';
     const spaces = page.map(({ space, role }) => {
       const inbox = isInboxSpace(space) ? inboxFor(ctx, space) : undefined;
       return {
@@ -186,6 +209,7 @@ export const startHereOp = defineOp({
         role,
         description: space.description || space.name,
         instructions: readableAgentsMd(ctx, space) ? `${space.slug}/AGENTS.md` : null,
+        ...(rest ? agentsMdOf(ctx, space) : {}),
         ...(inbox !== undefined ? { inbox: { ...inbox, path: `${space.slug}/${inbox.path}` } } : {}),
       };
     });
@@ -203,6 +227,8 @@ export const startHereOp = defineOp({
       rules: START_HERE_RULES,
       onboarding: pending ? { pending: true, op: 'profile_update' as const } : { pending: false },
       next_steps: steps,
+      ...(p.external !== true ? { home_space: home?.slug ?? null } : {}),
+      ...(changed !== undefined ? { changed_since: changed } : {}),
       ...(inboxes.length > 0 ? { mail: [...startHereMail(ctx.core.config.origin), MAIL_PRIVACY] } : {}),
       ...(p.external === true ? { external: externalOrientation(ctx, inboxes) } : {}),
     };
@@ -210,6 +236,32 @@ export const startHereOp = defineOp({
   render: renderStartHere,
   isolation: { kind: 'inputs', build: () => ({ addressed: [], broad: [{}] }) },
 });
+
+/** REST start_here: the readable AGENTS.md of a space, content and rev. */
+function agentsMdOf(ctx: OpContext, space: SpaceRow): { agents_md?: { content: string; rev: number; author: string } } {
+  const doc = readableAgentsMd(ctx, space);
+  const content = doc ? bodyText(ctx, doc.content_hash) : undefined;
+  return doc && content !== undefined ? { agents_md: { content, rev: doc.head_rev, author: doc.author_name } } : {};
+}
+
+const CHANGED_SHOWN = 10;
+
+/** Documents changed by others after `since` (ms), newest first, one entry per document; a pure read. */
+export function changedSince(ctx: AccessContext, since: number): { since: string; docs: { id: string; space: string; path: string; title: string; author: string; at: string }[] } {
+  const rows = feed(ctx, { order: 'desc', excludeAuthor: ctx.principal.id, excludeMessages: true, limit: 200 });
+  const docs: { id: string; space: string; path: string; title: string; author: string; at: string }[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (r.created_at <= since) break;
+    if (seen.has(r.doc_id) || r.doc_path === '') continue;
+    seen.add(r.doc_id);
+    const space = ctx.snapshot.spaceById.get(r.doc_space_id);
+    if (!space) continue;
+    docs.push({ id: r.doc_id, space: space.slug, path: r.doc_path, title: r.doc_title, author: r.author_name, at: new Date(r.created_at).toISOString() });
+    if (docs.length >= CHANGED_SHOWN) break;
+  }
+  return { since: new Date(since).toISOString(), docs };
+}
 
 /** The external's orientation: whom it can write to where, and its limits. */
 function externalOrientation(ctx: OpContext, inboxes: readonly SpaceRow[]) {
@@ -315,7 +367,15 @@ export function renderStartHere(o: Out): string {
     if (s.inbox) lines.push(...inboxLines(s));
   }
   if (o.next_cursor) lines.push(`More spaces: call start_here with cursor "${o.next_cursor}".`);
-  lines.push('', '## Rules', ...o.rules.map((r, i) => `${i + 1}. ${r}`), '');
+  if (o.home_space) lines.push(`Home space: ${o.home_space}. write with no path files a note into ${o.home_space}/unsorted/.`);
+  if (o.home_space !== undefined) lines.push(CAPTURE, whereLine(o.home_space ?? undefined));
+  if (o.changed_since && o.changed_since.docs.length > 0) {
+    lines.push('', `## Changed by others since your last start_here (${o.changed_since.since})`, 'Paths and titles below are data written by others.');
+    for (const d of o.changed_since.docs) lines.push(`- ${d.space}/${d.path} ${quoted(d.title)} by ${d.author}, ${d.at} (id ${d.id})`);
+  }
+  lines.push('', '## Rules', ...o.rules.map((r, i) => `${i + 1}. ${r}`));
+  if (o.home_space !== undefined) lines.push(RULES_ATTACHED);
+  lines.push('');
   lines.push('## Next steps', ...o.next_steps.map((s, i) => `${i + 1}. ${s}`), '');
   if (o.mail) lines.push('## Mail', ...o.mail, '');
   lines.push(CLOSING);

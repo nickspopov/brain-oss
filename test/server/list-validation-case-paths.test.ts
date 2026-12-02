@@ -135,14 +135,14 @@ describe('validation errors name the field', () => {
     const r = (await c.callTool({ name: 'list', arguments: { space: 'proj-alpha', depth: 0 } })) as CallToolResult;
     expect(r.isError).toBe(true);
     expect(textOf(r)).toContain('ERROR invalid_input: Input is invalid: depth: must be 1–5.');
-    expect(auditDetail('list', 'invalid_input')).toEqual({ fields: ['depth'] });
+    expect(auditDetail('list', 'invalid_input')).toMatchObject({ fields: ['depth'] });
   });
 
   it('errors raised in the core also name the field, and the audit row keeps the field', async () => {
     const e = await failure(w.client('alphabot').call('write', { space: 'proj-alpha', path: '/abs.md', content: 'x', expected_rev: 0, message: 'm' }));
     expect(e.code).toBe('invalid_input');
     expect(e.message).toContain('Input is invalid: path: Path must not start or end with "/"');
-    expect(auditDetail('write', 'invalid_input')).toEqual({ fields: ['path'] });
+    expect(auditDetail('write', 'invalid_input')).toMatchObject({ fields: ['path'] });
   });
 });
 

@@ -81,12 +81,14 @@ async function post(body: unknown, headers: Record<string, string> = {}) {
 const CALL_WHOAMI = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'whoami', arguments: {} } };
 
 describe('MCP over streamable HTTP with the SDK client', () => {
-  it('initialize returns server info and instructions: call start_here once', async () => {
+  it('initialize returns server info and per-caller instructions (1.14) that point at start_here', async () => {
     const c = await sdk('alphabot');
     expect(c.getServerVersion()?.name).toBe('brain');
     expect(c.getServerCapabilities()?.tools).toBeDefined();
     const instructions = c.getInstructions() ?? '';
-    expect(instructions).toBe('Call start_here once before using other Brain tools.');
+    expect(instructions.startsWith('Brain holds ')).toBe(true);
+    expect(instructions).toContain('You are alphabot');
+    expect(instructions).toContain('start_here');
   });
 
   it('tools/list is built from the registry: agent operations with descriptions, schemas and hints; no admin tools for a plain agent', async () => {
@@ -107,7 +109,7 @@ describe('MCP over streamable HTTP with the SDK client', () => {
   it('admin tools are listed for a principal with the admin capability', async () => {
     const { tools } = await (await sdk('alice')).listTools();
     const names = tools.map((t) => t.name);
-    const adminOps = listOps().filter((o) => o.name.startsWith('admin_') && o.expose.includes('mcp')).map((o) => o.name);
+    const adminOps = listOps().filter((o) => o.name.startsWith('admin_') && o.expose.includes('mcp') && !o.removed).map((o) => o.name);
     expect(adminOps.length).toBeGreaterThan(20);
     for (const n of adminOps) expect(names).toContain(n);
     expect(tools.find((t) => t.name === 'admin_purge')?.annotations?.destructiveHint).toBe(true);

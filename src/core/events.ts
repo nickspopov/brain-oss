@@ -1,8 +1,7 @@
-// Event bus (commit step 12): an extension point for webhooks, and later MCPL push.
-// An event is published inside the write transaction; subscribers are synchronous and write only to
-// the DB (the webhook queue). So the event and the write are atomic: rolling back the write also undoes
-// the queue row, and a committed write does not lose its event if the process crashes. Network delivery
-// is done by a separate loop (core/webhooks.ts) after commit.
+// Event bus (commit step 12): an extension point for later MCPL push. Webhooks, its only subscriber,
+// were removed in 1.17; writes still publish, nobody listens.
+// An event is published inside the write transaction; subscribers are synchronous and may write only to
+// the DB, so the event and the write are atomic. Network work belongs after commit (afterCommit).
 import type { Kind, Trust } from '../store/types.js';
 
 export interface EventAuthor {

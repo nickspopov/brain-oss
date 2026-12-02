@@ -101,3 +101,66 @@ export function parseText(text: string, path: string): ParsedText {
 export function fileTitle(path: string): string {
   return path.split('/').pop() ?? path;
 }
+
+// --- Summary and sections (list summary, read section) ---------------------------------------
+
+export const SUMMARY_MAX = 120;
+
+/** One line, at most `max` characters; longer text ends with an ellipsis. */
+function oneLine(text: string, max: number): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return t.length > max ? `${t.slice(0, max - 1).trimEnd()}…` : t;
+}
+
+const HEADING_LINE = /^\s{0,3}#{1,6}(?:[ \t]|$)/;
+const FENCE_LINE = /^\s{0,3}(`{3,}|~{3,})/;
+
+/**
+ * Summary of a text document for `list`: the frontmatter `summary:`, else the first body line that is
+ * neither a heading nor empty (fence lines skipped), at most SUMMARY_MAX characters. `meta` is the
+ * stored frontmatter; `headOf` gives the text, possibly only the start of the text (a bounded prefix): an unterminated
+ * frontmatter block in it gives no fallback line.
+ */
+export function summaryOf(meta: Record<string, unknown>, headOf: () => string | undefined): string | undefined {
+  if (typeof meta.summary === 'string' && meta.summary.trim()) return oneLine(meta.summary, SUMMARY_MAX);
+  const head = headOf();
+  if (head === undefined) return undefined;
+  let body = head;
+  if (head.startsWith('---\n')) {
+    const m = FM_RE.exec(head);
+    if (!m) return undefined;
+    body = head.slice(m[0].length);
+  }
+  for (const line of body.split('\n')) {
+    if (!line.trim() || HEADING_LINE.test(line) || FENCE_LINE.test(line)) continue;
+    // Setext underline or a thematic break is not a summary.
+    if (/^\s{0,3}(=+|-+|\*+|_+)\s*$/.test(line)) continue;
+    return oneLine(line, SUMMARY_MAX);
+  }
+  return undefined;
+}
+
+export interface Section {
+  heading: Heading;
+  /** The section text: its heading line up to the next heading of the same or a higher level. */
+  text: string;
+}
+
+/**
+ * A section of a Markdown text by heading: "## Heading" matches that level and text, "Heading" any
+ * level; exact text first, then case-insensitive. `undefined` with the available headings if none matches.
+ */
+export function sectionOf(text: string, path: string, wanted: string): { section?: Section; headings: Heading[] } {
+  const { headings } = parseText(text, path);
+  const m = /^\s*(#{1,6})\s+(.*?)\s*$/.exec(wanted);
+  const level = m ? m[1]!.length : undefined;
+  const name = (m ? m[2]! : wanted).trim();
+  const candidates = headings.filter((h) => level === undefined || h.level === level);
+  const h = candidates.find((x) => x.text === name) ?? candidates.find((x) => x.text.toLowerCase() === name.toLowerCase());
+  if (!h) return { headings };
+  const next = headings.find((x) => x.line > h.line && x.level <= h.level);
+  const lines = text.split('\n');
+  const body = lines.slice(h.line - 1, next ? next.line - 1 : lines.length);
+  while (body.length > 1 && body[body.length - 1]!.trim() === '') body.pop();
+  return { section: { heading: h, text: body.join('\n') }, headings };
+}

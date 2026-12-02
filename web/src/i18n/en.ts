@@ -820,7 +820,6 @@ export const en = {
     approvalAll: 'Everyone except Admins',
     notifyWho: (people: string) => `Flagged edits are shown under Needs attention to the space’s Admins: ${people}.`,
     notifyNobody: 'No person is an Admin of this space: nobody would look at flagged edits. Make someone Admin in Members.',
-    notifyWebhooks: (n: number) => `${n === 1 ? 'One webhook also gets' : `${n} webhooks also get`} them.`,
     protectedOff: (paths: string) => `Protected paths still need approval from everyone but Admins, even with Review off: ${paths}.`,
     notes: 'Notes for agents',
     advanced: 'Advanced',

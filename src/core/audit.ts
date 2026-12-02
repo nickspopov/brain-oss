@@ -3,6 +3,7 @@ import { insertAudit, queryAudit } from '../store/audit.js';
 import { getPrincipalByName } from '../store/principals.js';
 import { getSpaceBySlug } from '../store/spaces.js';
 import type { AuditInsert } from '../store/types.js';
+import { CONTRACT_VERSION } from '../version.js';
 import type { Core } from './context.js';
 import { openCursor, sealCursor, type CursorOwner } from './cursor.js';
 
@@ -11,19 +12,31 @@ const MAX_DETAIL = 8192;
 
 export interface AuditEntry extends Omit<AuditInsert, 'ts' | 'detail'> {
   detail?: Record<string, unknown> | null;
+  /** Route of the call (`mcp-http`, `mcp-stdio`, …); derived from `via` when absent. */
+  route?: string | undefined;
+  /** Tool profile of the token, when known. */
+  profile?: string | undefined;
 }
 
+/** Route of a call when the adapter did not name one: MCP is HTTP unless the stdio proxy said so. */
+export function routeOf(via: string): string {
+  return via === 'mcp' ? 'mcp-http' : via;
+}
+
+/**
+ * Every row records in `detail` the route, the contract version and the token profile (if known),
+ * after the operation's own keys (which never change).
+ */
 export function recordAudit(core: Core, entry: AuditEntry): void {
-  let detail: string | null = null;
-  if (entry.detail) {
-    detail = JSON.stringify(entry.detail);
-    if (detail.length > MAX_DETAIL) {
-      // Sacrifice the result first: the input says what exactly was requested.
-      const input = 'input' in entry.detail ? JSON.stringify({ input: entry.detail.input, truncated: true }) : undefined;
-      detail = input !== undefined && input.length <= MAX_DETAIL ? input : JSON.stringify({ truncated: true });
-    }
+  const { route, profile, detail: own, ...row } = entry;
+  const meta: Record<string, unknown> = { route: route ?? routeOf(row.via), contract: CONTRACT_VERSION, ...(profile !== undefined ? { profile } : {}) };
+  let detail = JSON.stringify({ ...(own ?? {}), ...meta });
+  if (detail.length > MAX_DETAIL) {
+    // Sacrifice the result first: the input says what exactly was requested.
+    const input = own && 'input' in own ? JSON.stringify({ input: own.input, truncated: true, ...meta }) : undefined;
+    detail = input !== undefined && input.length <= MAX_DETAIL ? input : JSON.stringify({ truncated: true, ...meta });
   }
-  insertAudit(core.db, { ...entry, ts: core.now(), detail });
+  insertAudit(core.db, { ...row, ts: core.now(), detail });
 }
 
 /** Rows of one kind of denial per key (IP or principal) per minute. */

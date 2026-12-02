@@ -52,6 +52,7 @@ export function registerFiles(app: FastifyInstance, deps: FilesDeps): void {
       tokenId: auth.tokenId,
       sessionId: auth.sessionId,
       via: auth.via,
+      profile: auth.profile,
       ip: req.ip ?? null,
       requestId,
     });

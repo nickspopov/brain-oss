@@ -1,11 +1,14 @@
 // Tokens: `brn_` + 43 base64url characters; only sha256 and the prefix are stored in the DB.
 // Checked on every request, no cache: revocation takes effect from the next request.
 import { createHash, randomBytes } from 'node:crypto';
-import type { Kind, PrincipalRow, Trust } from '../store/types.js';
+import type { Kind, PrincipalRow, ToolProfile, Trust } from '../store/types.js';
 import { findTokenByHash, insertToken, revokeToken as storeRevoke, touchToken } from '../store/tokens.js';
+import { aclSnapshot, isCuratorMember } from './access/snapshot.js';
 import { recordDenial } from './audit.js';
 import type { Core } from './context.js';
 import { newId } from './ids.js';
+
+export type { ToolProfile };
 
 export const TOKEN_PREFIX = 'brn_';
 const TOKEN_RE = /^brn_[A-Za-z0-9_-]{43}$/;
@@ -28,6 +31,16 @@ export interface IssueOptions {
   /** Lifetime in days; defaults to BRAIN_TOKEN_DAYS. `null` means no expiry (only by explicit choice). */
   days?: number | null;
   createdBy?: string | null;
+  /** Tool listing profile; defaults to `full` (the column default). Callers pick with defaultToolProfile. */
+  profile?: ToolProfile;
+}
+
+/**
+ * Profile of a new token when none is given: `lean` for an agent without the admin capability,
+ * `full` for humans and admin-capable principals.
+ */
+export function defaultToolProfile(p: Pick<PrincipalRow, 'kind' | 'can_admin'>): ToolProfile {
+  return p.kind === 'agent' && p.can_admin !== 1 ? 'lean' : 'full';
 }
 
 export function issueToken(core: Core, principalId: string, opts: IssueOptions = {}): IssuedToken {
@@ -50,6 +63,7 @@ export function issueToken(core: Core, principalId: string, opts: IssueOptions =
     revoked_by: null,
     last_used_at: null,
     last_used_ip: null,
+    tool_profile: opts.profile ?? 'full',
   });
   return { id, token, prefix, expiresAt };
 }
@@ -71,11 +85,15 @@ export interface AuthenticatedPrincipal {
   admin?: boolean;
   /** External principal. */
   external?: boolean;
+  /** Curator role (member of the group `curators`), from the ACL snapshot at authentication. */
+  curator?: boolean;
 }
 
 export interface Authenticated {
   principal: AuthenticatedPrincipal;
   tokenId: string;
+  /** The token's tool profile: what MCP tools/list advertises. */
+  profile: ToolProfile;
 }
 
 /**
@@ -96,13 +114,23 @@ export function authenticateToken(core: Core, token: string, ip: string | null):
     touchToken(core.db, row.id, now, ip);
   }
   return {
-    principal: toAuthenticated(principal),
+    principal: withCuratorFlag(core, toAuthenticated(principal)),
     tokenId: row.id,
+    profile: row.tool_profile === 'lean' ? 'lean' : 'full',
   };
 }
 
 export function toAuthenticated(p: PrincipalRow): AuthenticatedPrincipal {
   return { id: p.id, name: p.name, kind: p.kind, role: p.role, trust: p.trust, admin: p.can_admin === 1, external: p.external === 1 };
+}
+
+/**
+ * Adds the computed `curator` flag (an internal principal that is a member of `curators`). The snapshot follows
+ * aclVersion, which every membership change bumps, so the flag is current on every request.
+ */
+export function withCuratorFlag(core: Core, p: AuthenticatedPrincipal): AuthenticatedPrincipal {
+  const curator = p.kind !== 'system' && p.external !== true && isCuratorMember(aclSnapshot(core), p.id);
+  return curator ? { ...p, curator: true } : p;
 }
 
 /**

@@ -8,7 +8,7 @@ import type { Core } from './context.js';
 import { invalidInput, OpError } from './errors.js';
 import { checkPassword } from './principals.js';
 import { hashPassword, verifyPassword } from './password.js';
-import { toAuthenticated, type AuthenticatedPrincipal } from './tokens.js';
+import { toAuthenticated, withCuratorFlag, type AuthenticatedPrincipal } from './tokens.js';
 
 export const SESSION_COOKIE = 'brain_session';
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -74,7 +74,7 @@ export function login(core: Core, name: string, password: string, meta: { ip: st
     expires_at: expiresAt,
     user_agent: meta.userAgent?.slice(0, 256) ?? null,
   });
-  return { principal: toAuthenticated(p), sessionId: idHash.slice(0, 16), cookie: value, expiresAt };
+  return { principal: withCuratorFlag(core, toAuthenticated(p)), sessionId: idHash.slice(0, 16), cookie: value, expiresAt };
 }
 
 /** Cookie check on every request, no cache: idle timeout, absolute lifetime, principal disabled. */
@@ -93,7 +93,7 @@ export function authenticateSession(core: Core, value: string): SessionAuth | nu
   if (now - session.last_seen_at >= TOUCH_INTERVAL_MS) {
     touchSession(core.db, idHash, now, Math.min(now + SESSION_IDLE_MS, session.created_at + SESSION_MAX_MS));
   }
-  return { principal: toAuthenticated(principal), sessionId: idHash.slice(0, 16) };
+  return { principal: withCuratorFlag(core, toAuthenticated(principal)), sessionId: idHash.slice(0, 16) };
 }
 
 export function logout(core: Core, value: string): void {

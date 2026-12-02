@@ -37,6 +37,8 @@ export interface PrincipalRow {
   what_i_do?: string | null;
   contact_notes?: string | null;
   profile_updated_at?: number | null;
+  /** Home space (migration 0013): where path-less writes land; null = none. */
+  home_space_id?: string | null;
   created_at: number;
   created_by: string | null;
 }
@@ -54,7 +56,12 @@ export interface TokenRow {
   revoked_by: string | null;
   last_used_at: number | null;
   last_used_ip: string | null;
+  /** Which tools MCP `tools/list` advertises for this token (migration 0013); never what a call may do. */
+  tool_profile: ToolProfile;
 }
+
+/** `full`: today's tool list; `lean`: the agent core (ops/orient LEAN_TOOLS). */
+export type ToolProfile = 'full' | 'lean';
 
 export interface SpaceRow {
   id: string;

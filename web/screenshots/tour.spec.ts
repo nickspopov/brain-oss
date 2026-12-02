@@ -128,7 +128,7 @@ function writeIndex({ entries, failures }: Tour): void {
     '(disabled); spaces shared (executable), handoff (shown as General, messages on), admin, proj-alpha (Alpha, messages on; proj-alpha-inbox is an',
     'alias of it, made by `migrate-spaces`; its preview is in migrate-spaces-preview.txt), old-wiki (archived).',
     '',
-    'Not in the UI (no screen to capture): webhooks (API only: admin_webhook_*); the admin “tokens” view is the Connection',
+    'Not in the UI (no screen to capture): the admin “tokens” view is the Connection',
     'tab of each agent’s page; access rules are a space’s Members tab (Advanced access) and an agent’s Access tab.',
     '',
     '| # | File | Signed in as | Route | What it shows |',

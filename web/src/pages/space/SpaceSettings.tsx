@@ -143,7 +143,6 @@ function SettingsForm({ s, notify }: { s: AdminSpace; notify: SpaceMembersOut['n
         {(preset === 'notify' || preset === 'custom') && (
           <p className="text-sm text-zinc-600 dark:text-zinc-400" role="note">
             {notify.people.length > 0 ? t.notifyWho(notify.people.join(', ')) : t.notifyNobody}
-            {notify.webhooks > 0 && ` ${t.notifyWebhooks(notify.webhooks)}`}
           </p>
         )}
         {preset !== 'approval' && protectedPaths.length > 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">{t.protectedOff(protectedPaths.join(', '))}</p>}

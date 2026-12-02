@@ -1,4 +1,4 @@
-// Rows required after migrations: tenant, system author, all-agents group.
+// Rows required after migrations: tenant, system author, all-agents and curators groups.
 // Done in code, not in an SQL migration: the tenant slug comes from configuration (BRAIN_TENANT).
 import type { Db } from '../db/open.js';
 import { getGroupByName, insertGroup } from '../store/groups.js';
@@ -8,6 +8,12 @@ import { newId } from './ids.js';
 
 export const SYSTEM_PRINCIPAL = 'system';
 export const ALL_AGENTS_GROUP = 'all-agents';
+/**
+ * Curator role: members (enabled internal principals) see `curation_unsorted_list`; home spaces grant this
+ * group `admin`. An ordinary group (explicit members), created empty at startup; it cannot be deleted or
+ * renamed while any grant references it.
+ */
+export const CURATORS_GROUP = 'curators';
 
 /**
  * `adminAgent` (BRAIN_BOOTSTRAP_ADMIN_AGENT): if such a principal already exists,
@@ -50,6 +56,17 @@ export function bootstrap(db: Db, tenantSlug: string, now: number, adminAgent: s
           name: ALL_AGENTS_GROUP,
           description: 'All enabled agents (computed membership)',
           system: 1,
+          created_at: now,
+          created_by: null,
+        });
+      }
+      if (!getGroupByName(db, tenant.id, CURATORS_GROUP)) {
+        insertGroup(db, {
+          id: newId(now),
+          tenant_id: tenant.id,
+          name: CURATORS_GROUP,
+          description: 'Curators: sort every home space unsorted/ (members: enabled internal principals)',
+          system: 0,
           created_at: now,
           created_by: null,
         });

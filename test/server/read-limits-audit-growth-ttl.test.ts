@@ -198,7 +198,7 @@ describe('regressions: read ceilings, binary content and more', () => {
       h.clock.advance(60_000);
       expect((await whoami({ authorization: `Bearer brn_${'A'.repeat(43)}` })).status).toBe(401);
       const last = h.core.db.prepare("SELECT detail FROM audit WHERE outcome = 'unauthenticated' ORDER BY id DESC LIMIT 1").get() as { detail: string };
-      expect(JSON.parse(last.detail)).toEqual({ suppressed: 60 - DENIAL_ROWS_PER_MINUTE });
+      expect(JSON.parse(last.detail)).toMatchObject({ suppressed: 60 - DENIAL_ROWS_PER_MINUTE });
     });
 
     it('authenticated flood over the limit: rate_limited rows are thinned; unknown operations spend the read limit', async () => {

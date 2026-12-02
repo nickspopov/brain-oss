@@ -27,7 +27,7 @@ export function insertPrincipal(db: Db, row: PrincipalRow): void {
 export type PrincipalPatch = Partial<
   Pick<
     PrincipalRow,
-    'display_name' | 'trust' | 'owner_id' | 'harness' | 'password_hash' | 'disabled_at' | 'can_admin' | 'owner_label' | 'limits' | 'external' | 'what_i_do' | 'contact_notes' | 'profile_updated_at'
+    'display_name' | 'trust' | 'owner_id' | 'harness' | 'password_hash' | 'disabled_at' | 'can_admin' | 'owner_label' | 'limits' | 'external' | 'what_i_do' | 'contact_notes' | 'profile_updated_at' | 'home_space_id'
   >
 >;
 
@@ -45,6 +45,7 @@ const PATCHABLE = [
   'what_i_do',
   'contact_notes',
   'profile_updated_at',
+  'home_space_id',
 ] as const;
 
 export function updatePrincipal(db: Db, id: string, patch: PrincipalPatch): void {

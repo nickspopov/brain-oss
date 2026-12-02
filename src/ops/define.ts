@@ -1,11 +1,14 @@
 // Registry operation definition.
 import type { z } from 'zod';
 import type { AccessContext } from '../core/guard.js';
-import type { AuthenticatedPrincipal } from '../core/tokens.js';
+import type { AuthenticatedPrincipal, ToolProfile } from '../core/tokens.js';
 
 export type Effect = 'read' | 'write' | 'admin';
-/** `admin` — the admin capability: a superadmin or a principal explicitly granted the capability. */
-export type Requires = 'any' | 'human' | 'admin' | 'superadmin';
+/**
+ * `admin` — the admin capability: a superadmin or a principal explicitly granted the capability.
+ * `curator` — the curator role: a human superadmin or a member of the group `curators` (flag computed at authentication).
+ */
+export type Requires = 'any' | 'human' | 'admin' | 'superadmin' | 'curator';
 export type Adapter = 'mcp' | 'mcpl' | 'rest';
 export type FeatureSet = 'brain.read' | 'brain.write' | 'brain.review' | 'brain.admin';
 export type Via = 'mcp' | 'mcpl' | 'rest' | 'ui' | 'cli' | 'import' | 'system';
@@ -16,8 +19,12 @@ export interface Caller {
   tokenId?: string | undefined;
   sessionId?: string | undefined;
   via: Via;
+  /** Finer than `via` for the audit: MCP over HTTP or through the stdio proxy (`mcp-http` | `mcp-stdio`). */
+  route?: string | undefined;
   ip: string | null;
   requestId?: string | undefined;
+  /** Tool profile of the token (MCP tools/list only; absent = `full`). */
+  profile?: ToolProfile | undefined;
   /** Aborts when the client goes away (a parked wait for mail is released at once). */
   signal?: AbortSignal | undefined;
 }
@@ -78,6 +85,11 @@ export interface OpDef<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.
   auditDetail?: (input: z.output<I>, output: z.output<O>) => Record<string, unknown>;
   /** Document and revision of a successful read for the audit row (who read the document). */
   auditTarget?: (output: z.output<O>) => { doc_id: string; rev?: number };
+  /**
+   * The operation was removed from the contract but stays registered with its schemas: it is not
+   * advertised (MCP tools/list, OpenAPI) and every call answers `gone` before input validation.
+   */
+  removed?: true;
 }
 
 const NAME_RE = /^[a-z][a-z0-9_]*$/;

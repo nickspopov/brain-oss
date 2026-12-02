@@ -103,7 +103,7 @@ export interface SpaceMembers {
   can_see: number;
   /** "Add member" picker: active people and agents who are not members, and groups (never all-agents where it gives nothing). */
   candidates: Candidate[];
-  /** "Notify me": who sees flagged edits — the space's Admins who are people — and webhooks on flagged edits. */
+  /** "Notify me": who sees flagged edits — the space's Admins who are people. `webhooks` is always 0 (removed in 1.17). */
   notify: { people: string[]; webhooks: number };
 }
 
@@ -132,11 +132,6 @@ export function spaceMembers(ctx: AccessContext, slug: string): SpaceMembers {
     ...outside.map((p) => ({ type: 'principal' as const, name: p.name, display_name: p.display_name, kind: p.kind === 'human' ? ('human' as const) : ('agent' as const), external: p.external === 1 })),
     ...groups.map((g) => ({ type: 'group' as const, name: g.name, display_name: g.name, kind: 'group' as const, external: false })),
   ];
-  const webhooks = (
-    ctx.core.db
-      .prepare("SELECT count(*) AS n FROM webhooks WHERE enabled = 1 AND (space_id IS NULL OR space_id = ?) AND attention_only = 1")
-      .get(space.id) as { n: number }
-  ).n;
   return {
     space,
     members,
@@ -146,7 +141,7 @@ export function spaceMembers(ctx: AccessContext, slug: string): SpaceMembers {
       people: members
         .filter((m) => m.principal.kind === 'human' && m.principal.disabled_at === null && m.access.engine_role === 'admin')
         .map((m) => m.principal.display_name || m.principal.name),
-      webhooks,
+      webhooks: 0,
     },
   };
 }

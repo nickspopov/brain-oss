@@ -1,6 +1,7 @@
 // Audit and admin_audit_query: a row for every call, including reads and denials; filters,
 // cursor; access only with the admin capability; neither content nor secrets.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { CONTRACT_VERSION } from '../../src/version.js';
 import type { WriteResult } from '../helpers/api.js';
 import type { Client } from '../helpers/clients/index.js';
 import { buildWorld, ALICE_PASSWORD, RANDOM_ID, type World } from '../helpers/fixtures.js';
@@ -84,7 +85,7 @@ describe('audit', () => {
     expect(write!.ip).toBeTruthy();
     expect(new Date(write!.ts).toISOString()).toBe(write!.ts);
     expect(read).toMatchObject({ op: 'read', doc_id: created.doc!.id, rev: 1 });
-    expect(search!.detail).toEqual({ query: 'planning', results: 1 });
+    expect(search!.detail).toEqual({ query: 'planning', results: 1, route: 'rest', contract: CONTRACT_VERSION, profile: 'full' });
     expect(JSON.stringify(entries)).not.toContain('# Doc');
   });
 

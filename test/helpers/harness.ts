@@ -61,7 +61,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
     BRAIN_RATE_POLL: '100000',
     BRAIN_RATE_AUTH_FAIL: '100000',
     BRAIN_RATE_READ_MB: '100000',
-    // Tests call the janitor and webhook delivery directly; background loops are enabled by the tests that need them.
+    // Tests call the janitor directly; background loops are enabled by the tests that need them.
     BRAIN_BACKGROUND: '0',
     // The UI is not served: test results do not depend on whether web/dist is built (the UI test sets the directory itself).
     BRAIN_WEB_DIR: '',

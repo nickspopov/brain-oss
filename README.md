@@ -152,15 +152,16 @@ is the REST schema.
   write, and the override is recorded in the audit log.
 - **What is and is not encrypted.** The database is not encrypted at rest; protect the data directory and its
   backups like any other secret store. The per-installation key `data/secret.key` is used only to encrypt the
-  opaque paging and `changes` cursors handed to clients. Webhook signing secrets are stored in plain text in
-  the database, and a write that a superadmin let through the secret scanner is stored as ordinary content.
+  opaque paging and `changes` cursors handed to clients. Webhooks were removed in contract 1.17; signing secrets
+  of webhooks created before that stay in plain text in the (now unused) `webhooks` table, and a write that a
+  superadmin let through the secret scanner is stored as ordinary content.
   Passwords (scrypt), session ids and API tokens (SHA-256) are stored only as hashes.
 - **Limits.** Per-principal rate limits for reads, writes, search and polling, and a limit on failed sign-ins;
   size limits for documents, files, requests and the whole data directory; an audit log of operations (successful inbox polls are not logged),
   including refused ones.
 - **Isolation in deployment.** The example compose stack runs Brain without host ports, on an internal network
-  with no egress, as a non-root user with a read-only root filesystem and all capabilities dropped. Without egress
-  webhooks are not delivered; see [deploy/README.md](deploy/README.md#outgoing-connections).
+  with no egress, as a non-root user with a read-only root filesystem and all capabilities dropped; the server makes
+  no outgoing connections (webhooks were removed in 1.17); see [deploy/README.md](deploy/README.md#outgoing-connections).
 
 Found a vulnerability? Please follow [SECURITY.md](SECURITY.md) rather than opening a public issue.
 

@@ -37,6 +37,8 @@ export function toolResult(res: ExecResult): CallToolResult {
     // Orientation notes go in a separate text block after the result.
     const content: CallToolResult['content'] = [{ type: 'text', text }];
     if (res.notes?.length) content.push({ type: 'text', text: res.notes.join('\n') });
+    // 1.14: orientation, AGENTS.md and Next, each its own block after the existing ones.
+    for (const b of res.blocks ?? []) content.push({ type: 'text', text: b });
     return { content, structuredContent: res.result as Record<string, unknown> };
   }
   const e = res.error;

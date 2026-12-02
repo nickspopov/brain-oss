@@ -1,10 +1,10 @@
 // Documents: the single write path `commit` and the operations on a document.
 // Each operation is one SQLite transaction (BEGIN IMMEDIATE): guard → routing →
 // revision check → body (blobs, Yjs) → revision → document head → bytes_used → audit.
-// The search index is step 10 (core/search/index); the webhook event is step 12 (core/events).
+// The search index is step 10 (core/search/index); the event is step 12 (core/events).
 // A write that routing turns into a proposal is saved here too (proposeInTx), and accepting
 // a proposal is an ordinary revision through applyRevision (acceptProposalInTx).
-import { insertDocument, noteDocRead, updateDocument, type DocumentPatch, type DocumentView } from '../store/documents.js';
+import { getLiveDocViewByPathKey, insertDocument, noteDocRead, updateDocument, type DocumentPatch, type DocumentView } from '../store/documents.js';
 import { countOpenProposals, getProposalView, insertProposal } from '../store/proposals.js';
 import { insertRevision, type RevisionInsert, type RevisionKind, type RevisionVia } from '../store/revisions.js';
 import { addBytesUsed } from '../store/spaces.js';
@@ -50,6 +50,9 @@ export const MAX_BASE64_FILE = 1024 * 1024;
 /** Write context: access plus what goes into the revision and the audit. */
 export interface WriteContext extends AccessContext {
   via: RevisionVia;
+  /** Audit route and token profile (see core/audit). */
+  route?: string | undefined;
+  profile?: string | undefined;
   tokenId: string | null;
   ip: string | null;
   /** Operation name for the audit. */
@@ -316,7 +319,7 @@ function applyRevision(ctx: WriteContext, it: Intent): DocumentView {
   // 11. Audit in the same transaction.
   if (!it.skipAudit) audit(ctx, { space_id: it.space.id, doc_id: id, rev }, it.auditDetail);
 
-  // 12. Event: subscribers write the webhook queue in the same transaction.
+  // 12. Event: subscribers (none since webhooks were removed in 1.17) run in the same transaction.
   core.events.publish({
     type: 'revision.created',
     seq: after.head_seq,
@@ -336,6 +339,8 @@ function audit(ctx: WriteContext, where: { space_id: string; doc_id: string | nu
     principal_id: ctx.principal.id,
     token_id: ctx.tokenId,
     via: ctx.via,
+    route: ctx.route,
+    profile: ctx.profile,
     op: ctx.op,
     outcome: 'ok',
     request_id: ctx.requestId,
@@ -973,6 +978,20 @@ export function acceptProposalInTx(ctx: WriteContext, a: ProposalAccess, expecte
     approvedBy: ctx.principal.id,
     proposalId: p.id,
     auditDetail: detail,
+  });
+}
+
+/**
+ * Template initializer (home-space template only): creates a new text document in a space created in the same
+ * transaction, as the system author, without a permission check — the caller is the admin operation that created
+ * the space. The audit row carries `auditDetail` (the initiating caller).
+ */
+export function createTemplateDocument(ctx: WriteContext, space: SpaceRow, rawPath: string, content: string, message: string, auditDetail: Record<string, unknown>): DocumentView {
+  if (ctx.principal.kind !== 'system') throw new Error('template documents are written by the system principal');
+  const path = normalizePath(rawPath);
+  return tx(ctx, () => {
+    if (getLiveDocViewByPathKey(ctx.core.db, space.id, pathKey(path))) throw conflict('already_exists');
+    return applyRevision(ctx, { space, existing: undefined, kind: 'create', path, body: textBody(normalizeText(content)), message, expiresAt: null, auditDetail });
   });
 }
 

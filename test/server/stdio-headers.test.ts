@@ -56,6 +56,7 @@ describe('extraHeaders / requestHeaders', () => {
     expect(extraHeaders({ BRAIN_HEADERS: '{"X-A":"1","X-Gateway-Id":"id"}' })).toEqual({ 'X-A': '1', 'X-Gateway-Id': 'id' });
     expect(requestHeaders('brn_t', { Authorization: 'Bearer evil', AUTHORIZATION: 'x', 'X-A': '1' })).toEqual({
       'X-A': '1',
+      'x-brain-route': 'mcp-stdio',
       authorization: 'Bearer brn_t',
     });
   });

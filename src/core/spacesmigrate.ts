@@ -212,9 +212,6 @@ function plan(core: Core, pair: SpacePair, opts: { acceptOversight: boolean }): 
   const collisions = live.filter((d) => projectKeys.has(d.path_key)).map((d) => d.path_key);
   if (collisions.length > 0) blocked.push(`Path collision with ${project.slug}: ${collisions.slice(0, 5).join(', ')}${collisions.length > 5 ? ` and ${collisions.length - 5} more` : ''}.`);
 
-  const webhooks = (db.prepare('SELECT count(*) AS n FROM webhooks WHERE space_id = ?').get(inbox.id) as { n: number }).n;
-  if (webhooks > 0) blocked.push(`${webhooks} webhook(s) on ${inbox.slug}: on the project they would see every document. Remove them first.`);
-
   if (!noAmbientGrants(project) && projectGrants.some((g) => g.subject_type === 'group' && g.subject_id === snap.allAgentsGroupId)) {
     blocked.push(`${project.slug} has grants for ${ALL_AGENTS_GROUP}; with messages on they would stop working. Grant agents explicitly first.`);
   }

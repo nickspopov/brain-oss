@@ -260,7 +260,7 @@ describe('Members read model', () => {
     expect(alpha.members.find((m) => m.name === 'alphabot')).toMatchObject({ disabled: true });
   });
 
-  it('"Notify me": the people who are Admins of the space, and webhooks on flagged edits', async () => {
+  it('"Notify me": the people who are Admins of the space; notify.webhooks stays 0 (webhooks removed in 1.17)', async () => {
     h = await startHarness();
     w = buildWorld(h);
     const alice = w.client('alice');
@@ -270,13 +270,19 @@ describe('Members read model', () => {
     // curators (alice-assistant, an agent) are Admins too, but agents are not notified people.
     expect(m.notify.people.sort()).toEqual(['Alice', 'Bob']);
     expect(m.notify.webhooks).toBe(0);
-    await alice.call('admin_webhook_create', { url: 'https://hooks.example/x', space: 'recipes', attention_only: true });
+    // A webhook row left from before 1.17 is not counted: nothing delivers it.
+    h.core.db
+      .prepare("INSERT INTO webhooks (id, url, secret, space_id, attention_only, created_at) VALUES ('w_old', 'https://hooks.example/x', 's', ?, 1, 0)")
+      .run(w.spaces.recipes.id);
     m = await alice.call<Members>('admin_space_members', { space: 'recipes' });
-    expect(m.notify.webhooks).toBe(1);
-    // A read: audited without detail (a large result must not overflow the audit row).
+    expect(m.notify.webhooks).toBe(0);
+    // A read: audited without the result (a large result must not overflow the audit row); only route/contract/profile.
     const rows = h.core.db.prepare("SELECT outcome, detail FROM audit WHERE op = 'admin_space_members'").all() as { outcome: string; detail: string | null }[];
     expect(rows.length).toBeGreaterThan(0);
-    for (const r of rows) expect(r).toEqual({ outcome: 'ok', detail: null });
+    for (const r of rows) {
+      expect(r.outcome).toBe('ok');
+      expect(Object.keys(JSON.parse(r.detail!) as object).sort()).toEqual(['contract', 'profile', 'route']);
+    }
   });
 
   it('admin only: without the admin capability the read models are indistinguishable from a missing operation', async () => {

@@ -3,10 +3,9 @@
 // by anything are removed from blobs and from disk) — the janitor for the trash and `admin_purge`;
 // or the bodies of individual revisions (`admin_purge` with `revs`).
 import fs from 'node:fs';
-import { deleteBlob, deleteDocumentRows, deleteIdempotencyForDoc, unreferencedHashes } from '../store/janitor.js';
+import { deleteBlob, deleteDocumentRows, deleteIdempotencyForDoc, deleteOutboxForDoc, unreferencedHashes } from '../store/janitor.js';
 import { bodyStillReferenced, markRevisionPurged } from '../store/revisions.js';
 import { optimizeFts } from '../store/search.js';
-import { deleteOutboxForDoc } from '../store/webhooks.js';
 import { putYState } from '../store/ystate.js';
 import { blobFilePath, blobGcPaused, readTextBlob } from './blobs.js';
 import type { Core } from './context.js';

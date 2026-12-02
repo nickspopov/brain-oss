@@ -69,7 +69,7 @@ const SPACE_KEYS = [
   'trash_retention_days',
   'ttl_days',
 ];
-const TOKEN_KEYS = ['created_at', 'expires_at', 'id', 'label', 'last_used_at', 'last_used_ip', 'prefix', 'principal', 'revoked', 'revoked_at'];
+const TOKEN_KEYS = ['created_at', 'expires_at', 'id', 'label', 'last_used_at', 'last_used_ip', 'prefix', 'principal', 'profile', 'revoked', 'revoked_at'];
 
 type Space = { slug: string; review_mode: string; protected_paths: string[]; quota_bytes: number; ttl_days: number | null; archived: boolean };
 type Token = { id: string; prefix: string; revoked: boolean; last_used_at: string | null; expires_at: string | null };

@@ -204,6 +204,7 @@ export interface SpaceMembersOut {
   members: SpaceMember[];
   can_see: number;
   candidates: { type: 'principal' | 'group'; name: string; display_name: string; kind: 'human' | 'agent' | 'group'; external: boolean }[];
+  /** `webhooks` is always 0: webhooks were removed in contract 1.17. */
   notify: { people: string[]; webhooks: number };
 }
 

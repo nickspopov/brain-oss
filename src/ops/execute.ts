@@ -13,7 +13,7 @@ import type { RateClass } from '../core/ratelimit.js';
 import type { AnyOp, Caller, OpContext } from './define.js';
 import { errorBody, ERROR_HTTP, invalidFields, OpError, type ErrorBody } from './errors.js';
 import { handoffNotes, handoffSummary, inboxNotes, type HandoffSummary } from './handoff.js';
-import { orientNotes, usableBy } from './orient.js';
+import { connectInstructions, LEAN_TOOLS, messageOnly, orientAttachments, orientNotes, usableBy, type Attachments } from './orient.js';
 import { getOp, isVisibleTo, visibleOps } from './registry.js';
 import { getRouteOp } from './routes.js';
 import { validationIssues } from './validation.js';
@@ -23,7 +23,7 @@ export { EVENTS_FILTERS, type EventsFilter } from '../core/mailevents.js';
 export type { Core } from '../core/context.js';
 
 export type ExecResult =
-  | { ok: true; status: 200; result: unknown; op: string; notes?: string[]; handoff?: HandoffSummary }
+  | { ok: true; status: 200; result: unknown; op: string; notes?: string[]; blocks?: string[]; handoff?: HandoffSummary }
   | { ok: false; status: number; error: ErrorBody; op: string | null };
 
 export interface InboxPollOptions {
@@ -37,10 +37,12 @@ export interface Executor {
   executeRoute(name: string, rawInput: unknown, caller: Caller): Promise<ExecResult>;
   /**
     * Operations to advertise to the caller (MCP tools/list): visible ones minus write
-   * operations for callers with no propose/write role anywhere. Not authorization: execute checks
-   * every call.
+   * operations for callers with no propose/write role anywhere, narrowed to LEAN_TOOLS for a `lean`
+   * token. Not authorization: execute checks every call.
    */
   advertisedOps(caller: Caller): AnyOp[];
+  /** MCP `initialize.instructions` for this caller (1.14): the orientation block. */
+  instructionsFor(caller: Caller): string;
   /**
     * GET /api/v1/inbox: waiting and answered counts for a cron job or a watcher.
    * `waitMs` > 0 parks until mail or timeout (shared waiter map). An answer at once uses the poll rate
@@ -89,6 +91,11 @@ export function createExecutor(core: Core): Executor {
       audit(caller, op.name, err.code, undefined, undefined, undefined, true);
       return fail(op.name, err);
     }
+    // 2a. A removed operation (still registered for old callers) answers `gone`, whatever the input.
+    if (op.removed) {
+      audit(caller, op.name, 'gone');
+      return fail(op.name, new OpError('gone'));
+    }
     // 3. Input validation.
     const parsed = op.input.safeParse(rawInput ?? {});
     if (!parsed.success) {
@@ -132,14 +139,26 @@ export function createExecutor(core: Core): Executor {
         }
         result = out.data;
       }
+      // Orientation, rules and Next (1.14): computed before the audit row, which records the rules delivered.
+      let attach: Attachments = { blocks: [], rules: [] };
+      try {
+        attach = orientAttachments(ctx, op, parsed.data, result);
+      } catch (err) {
+        core.log.warn({ err, op: op.name }, 'orientation attachments failed');
+      }
+      const rulesDetail = attach.rules.length ? { rules_rev_delivered: attach.rules.length === 1 ? attach.rules[0] : attach.rules } : undefined;
       // 7. Audit. For writes the row was already inserted inside commit;
       // a request_id replay does not call commit, so it is written here.
       if (op.effect !== 'write' || replayed) {
         const admin = !replayed && isAdminChange(op) ? adminAudit(parsed.data, result) : undefined;
         const detail = replayed ? { replay: true } : (op.auditDetail?.(parsed.data, result) ?? admin?.detail);
-        audit(caller, op.name, 'ok', detail, replayed ? undefined : op.auditTarget?.(result), admin?.spaceId);
+        const merged = rulesDetail ? { ...(detail ?? {}), ...rulesDetail } : detail;
+        audit(caller, op.name, 'ok', merged, replayed ? undefined : op.auditTarget?.(result), admin?.spaceId);
+      } else if (rulesDetail) {
+        // The write's own row is already committed: the delivery gets a row of its own.
+        audit(caller, 'rules_delivered', 'ok', { op: op.name, ...rulesDetail });
       }
-      // The write is committed: wake event delivery (webhooks).
+      // The write is committed: wake after-commit listeners of the event bus (none since webhooks were removed in 1.17).
       if (op.effect === 'write' && !replayed) core.events.notifyCommitted();
       // Orientation nudges: never fail the call because of them.
       let notes: string[] = [];
@@ -160,7 +179,15 @@ export function createExecutor(core: Core): Executor {
       } catch (err) {
         core.log.warn({ err, op: op.name }, 'inbox hint failed');
       }
-      return { ok: true, status: 200, result, op: op.name, ...(notes.length ? { notes } : {}), ...(handoff ? { handoff } : {}) };
+      return {
+        ok: true,
+        status: 200,
+        result,
+        op: op.name,
+        ...(notes.length ? { notes } : {}),
+        ...(attach.blocks.length ? { blocks: attach.blocks } : {}),
+        ...(handoff ? { handoff } : {}),
+      };
     } catch (err) {
       // 8. OpError as is; anything else becomes internal without details.
       if (err instanceof OpError) {
@@ -210,6 +237,8 @@ export function createExecutor(core: Core): Executor {
         principal_id: caller.principal.id,
         token_id: caller.tokenId ?? null,
         via: caller.via,
+        route: caller.route,
+        profile: caller.profile,
         op,
         outcome,
         request_id: caller.requestId ?? null,
@@ -223,9 +252,16 @@ export function createExecutor(core: Core): Executor {
     }
   }
 
+  function instructionsFor(caller: Caller): string {
+    const ctx: OpContext = { ...contextFor(core, caller.principal), caller };
+    return connectInstructions(ctx);
+  }
+
   function advertisedOps(caller: Caller): AnyOp[] {
     const ctx: OpContext = { ...contextFor(core, caller.principal), caller };
-    return usableBy(ctx, visibleOps(caller));
+    const usable = usableBy(ctx, visibleOps(caller));
+    // Message-only callers keep their own narrower surface (EXTERNAL_SURFACE): the profile does not shrink it further.
+    return caller.profile === 'lean' && !messageOnly(ctx) ? usable.filter((op) => LEAN_TOOLS.has(op.name)) : usable;
   }
 
   async function inboxPoll(caller: Caller, waitMs = 0, opts: InboxPollOptions = {}): Promise<ExecResult> {
@@ -260,7 +296,7 @@ export function createExecutor(core: Core): Executor {
     }
   }
 
-  return { execute, executeRoute, advertisedOps, inboxPoll };
+  return { execute, executeRoute, advertisedOps, instructionsFor, inboxPoll };
 }
 
 /** Limit class: search separately, other reads, writes and admin actions. */

@@ -48,20 +48,11 @@ const EnvSchema = z.object({
   BRAIN_MAX_OPEN_PROPOSALS: int(50, 1),
   // Archive import: request body limit and unpacked size limit.
   BRAIN_MAX_IMPORT_MB: int(256, 1),
-  // Background jobs (janitor, webhook delivery); 0 = do not start (tests call them directly).
+  // Background job (janitor); 0 = do not start (tests call them directly).
   BRAIN_BACKGROUND: z
     .string()
     .optional()
     .transform((v) => v === undefined || v === '' || (v !== '0' && v.toLowerCase() !== 'false')),
-  BRAIN_WEBHOOK_ALLOW_HOSTS: z
-    .string()
-    .optional()
-    .transform((v) =>
-      (v ?? '')
-        .split(',')
-        .map((s) => s.trim())
-        .filter(Boolean),
-    ),
   BRAIN_TRUSTED_PROXY: int(0, 0),
   // Agent that gets the `admin` capability at startup (e.g. my-assistant).
   BRAIN_BOOTSTRAP_ADMIN_AGENT: z
@@ -113,10 +104,9 @@ export interface Config {
     /** Import archive: compressed and unpacked size. */
     maxImportBytes: number;
   };
-  /** Run janitor and webhook delivery on a timer. */
+  /** Run the janitor on a timer. */
   background: boolean;
   tokenDays: number;
-  webhookAllowHosts: string[];
   trustedProxy: number;
   bootstrapAdminAgent: string | null;
   /** BRAIN_OWNER: the owner's principal name in agent-facing texts; `null` = neutral wording. */
@@ -169,7 +159,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     },
     background: e.BRAIN_BACKGROUND,
     tokenDays: e.BRAIN_TOKEN_DAYS,
-    webhookAllowHosts: e.BRAIN_WEBHOOK_ALLOW_HOSTS,
     trustedProxy: e.BRAIN_TRUSTED_PROXY,
     bootstrapAdminAgent: e.BRAIN_BOOTSTRAP_ADMIN_AGENT ?? null,
     owner: e.BRAIN_OWNER ?? null,

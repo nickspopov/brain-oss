@@ -5,6 +5,7 @@ import { guestSpacesOf, inboxSpacesOf } from '../core/inbox.js';
 import type { AnyOp, Caller, OpContext } from './define.js';
 import { orientKey } from './agent/start_here.js';
 import { adapterOf } from './registry.js';
+import { ATTACH_MAX, orientationText, rulesBlock } from './orientation.js';
 
 export const NOT_ORIENTED_NOTE = 'Not oriented yet: call start_here once.';
 export const agentsMdNote = (slug: string) => `Note: read ${slug}/AGENTS.md before working here.`;
@@ -67,6 +68,101 @@ export function orientNotes(ctx: OpContext, op: AnyOp, input: unknown, result: u
   return notes;
 }
 
+/**
+ * The `lean` tool profile: what MCP tools/list advertises for such a token (intersected with usableBy).
+ * Listing only: every operation the role allows stays callable by name.
+ */
+export const LEAN_TOOLS: ReadonlySet<string> = new Set([
+  'start_here',
+  'list',
+  'read',
+  'search',
+  'write',
+  'edit',
+  'handoff_send',
+  'handoff_inbox',
+  'handoff_ack',
+  'handoff_wait',
+  'activity',
+]);
+
+export interface Attachments {
+  /** Extra MCP content blocks, after the payload and the notes. */
+  blocks: string[];
+  /** AGENTS.md revisions attached (audit `rules_rev_delivered`). */
+  rules: { space: string; rev: number }[];
+}
+
+const NONE: Attachments = { blocks: [], rules: [] };
+
+/**
+ * Contract 1.14 attachments to an MCP result: the orientation block once per session, each touched
+ * space's AGENTS.md once per session (again when its rev changed), and one `Next:` line when the next
+ * step is unambiguous. Together at most ATTACH_MAX bytes; the payload is never cut. The v1 note lines
+ * (`Not oriented yet`, `Note: read <slug>/AGENTS.md`) are frozen and stay as they were.
+ */
+export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, result: unknown): Attachments {
+  const a = adapterOf(ctx.caller.via);
+  if (a !== 'mcp' && a !== 'mcpl') return NONE;
+  if (op.name === 'start_here' || ctx.principal.external === true) return NONE;
+  const key = orientKey(ctx);
+  if (key === undefined) return NONE;
+  const st = ctx.core.orient.touch(key);
+  const out: Attachments = { blocks: [], rules: [] };
+  let left = ATTACH_MAX;
+  if (!st.orientationShown && !st.oriented) {
+    st.orientationShown = true;
+    const text = orientationText(ctx, { owner: ctx.core.config.owner, firstResult: true });
+    out.blocks.push(text);
+    left -= Buffer.byteLength(text, 'utf8');
+  }
+  const { touched, agentsRead } = slugsTouched(op, input, result);
+  // AGENTS.md in this very payload (read of it, or `spaces`): counts as delivered at its current rev.
+  for (const slug of agentsRead) {
+    const s = ctx.snapshot.spaceBySlug.get(slug);
+    const doc = s ? readableAgentsMd(ctx, s) : undefined;
+    if (s && doc) st.rulesDelivered.set(s.id, doc.head_rev);
+  }
+  for (const slug of touched) {
+    const s = ctx.snapshot.spaceBySlug.get(slug);
+    if (!s || left < 1024) continue;
+    const had = st.rulesDelivered.get(s.id);
+    const current = readableAgentsMd(ctx, s);
+    if (!current || had === current.head_rev) continue;
+    const r = rulesBlock(ctx, s, left, had);
+    if (!r) continue;
+    st.rulesDelivered.set(s.id, r.rev);
+    out.blocks.push(r.text);
+    out.rules.push({ space: s.slug, rev: r.rev });
+    left -= Buffer.byteLength(r.text, 'utf8');
+  }
+  const next = nextLine(op, result);
+  if (next && left >= Buffer.byteLength(next, 'utf8')) out.blocks.push(next);
+  return out;
+}
+
+/** The v1 instructions line: externals keep it, and it is the fallback. */
+export const LEGACY_INSTRUCTIONS = 'Call start_here once before using other Brain tools.';
+
+/** MCP `initialize.instructions`: the orientation block for internal callers (≤ 2 KB). */
+export function connectInstructions(ctx: OpContext): string {
+  if (ctx.principal.external === true) return LEGACY_INSTRUCTIONS;
+  return orientationText(ctx, {
+    owner: ctx.core.config.owner,
+    firstResult: false,
+    trailer: 'start_here adds your mail and what changed; call it once when you start, again only if you lose context.',
+  });
+}
+
+/** One `Next:` line when the next step is unambiguous. */
+function nextLine(op: AnyOp, result: unknown): string | undefined {
+  if (op.name === 'search') {
+    const top = (result as { results?: { doc?: { id?: unknown; space?: unknown; path?: unknown } }[] }).results?.[0]?.doc;
+    if (top && typeof top.id === 'string') return `Next: read(id="${top.id}") opens the top hit.`;
+  }
+  return undefined;
+}
+
 /** What a message-only member (Guest, external) with no grant outside inbox spaces is offered. */
 const EXTERNAL_SURFACE = new Set(['start_here', 'whoami', 'read', 'profile_get', 'profile_update']);
 /** Operations on the caller's own record: offered to everyone (start_here asks each agent to fill its profile). */
@@ -78,10 +174,15 @@ const OWN_RECORD = new Set(['profile_get', 'profile_update']);
  * only or not). An external principal without other grants sees only the handoff tools, read,
  * start_here and whoami.
  */
+/** A message-only caller (external, or Guest with no grant outside inbox spaces): sees EXTERNAL_SURFACE. */
+export function messageOnly(ctx: OpContext): boolean {
+  return (ctx.principal.external === true || guestSpacesOf(ctx).length > 0) && visibleSpaces(ctx).length === 0;
+}
+
 export function usableBy(ctx: OpContext, ops: AnyOp[]): AnyOp[] {
   const canWrite = rank(highestRole(ctx)) >= rank('propose');
   const handoff = inboxSpacesOf(ctx).length > 0;
-  const onlyInbox = (ctx.principal.external === true || guestSpacesOf(ctx).length > 0) && visibleSpaces(ctx).length === 0;
+  const onlyInbox = messageOnly(ctx);
   return ops.filter((op) => {
     if (op.name.startsWith('handoff_')) return handoff;
     if (onlyInbox && !EXTERNAL_SURFACE.has(op.name)) return false;
