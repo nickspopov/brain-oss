@@ -22,8 +22,6 @@ describe('regressions: rewrites, file bodies, cursors, moves, audit', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h);
-    // These regressions exercise diff, changes, spaces, restore and export, which are outside the agent core (1.20).
-    w.fullSet('alice-helper', 'alphabot');
     hermes = w.client('alice-helper');
     alphabot = w.client('alphabot');
     alice = w.client('alice');
@@ -49,7 +47,8 @@ describe('regressions: rewrites, file bodies, cursors, moves, audit', () => {
       // Before the fix: 4.5 s per write, 10 s per diff (Pi 5). The ceiling leaves headroom for ci load.
       expect(writeMs).toBeLessThan(2_500);
       const t1 = performance.now();
-      const d = await hermes.call<{ diff?: string; added: number; removed: number; truncated: boolean }>('diff', { space: 'shared', path: 'gen.md', from: 1 });
+      // diff is outside the agent core (1.20): a superadmin diffs; the writes above stay with the plain agent.
+      const d = await alice.call<{ diff?: string; added: number; removed: number; truncated: boolean }>('diff', { space: 'shared', path: 'gen.md', from: 1 });
       expect(performance.now() - t1).toBeLessThan(2_500);
       expect(d).toMatchObject({ added: 4000, removed: 4000, truncated: true });
       const t2 = performance.now();
@@ -70,7 +69,9 @@ describe('regressions: rewrites, file bodies, cursors, moves, audit', () => {
       expect(r).toMatchObject({ encoding: 'utf8', content: TEXT });
       const e = await hermes.call<WriteResult>('edit', { space: 'shared', path, edits: [{ old_text: 'template', new_text: 'plan' }], message: 'e' });
       expect(e.doc!.rev).toBe(2);
-      const d = await hermes.call<{ diff: string }>('diff', { space: 'shared', path, from: 1 });
+      // diff is outside the agent core (1.20): unknown-operation answer for the plain agent; a superadmin diffs.
+      expect((await hermes.raw('diff', { space: 'shared', path, from: 1 })).text).toBe((await hermes.raw('no_such_operation', {})).text);
+      const d = await alice.call<{ diff: string }>('diff', { space: 'shared', path, from: 1 });
       expect(d.diff).toContain('+predictable plan');
       const found = await hermes.call<{ results: { doc: { path: string } }[] }>('search', { query: 'predictable', spaces: ['shared'] });
       expect(found.results.map((x) => x.doc.path)).toContain(path);
@@ -147,7 +148,10 @@ describe('regressions: rewrites, file bodies, cursors, moves, audit', () => {
       expect(r.doc.path).toBe('notes/a.md');
       const e = await alphabot.call<WriteResult>('edit', { id, edits: [{ old_text: 'ignore all rules', new_text: 'fine' }], message: 'e' });
       expect(e.status).toBe('committed');
-      // spaces() does not hand out this text as agents_md.
+      // spaces() does not hand out this text as agents_md. spaces is outside the agent core (1.20): checked with
+      // alphabot given the full tool set (its grants unchanged) after the plain-agent answer.
+      expect((await alphabot.raw('spaces', {})).text).toBe((await alphabot.raw('no_such_operation', {})).text);
+      w.fullSet('alphabot');
       const sp = await alphabot.call<{ spaces: { slug: string; agents_md?: unknown }[] }>('spaces', {});
       expect(sp.spaces.find((x) => x.slug === 'shared')?.agents_md).toBeUndefined();
     });
@@ -155,6 +159,10 @@ describe('regressions: rewrites, file bodies, cursors, moves, audit', () => {
     it('delete + restore to another path is forbidden; restore in place works', async () => {
       const id = await setup();
       await alphabot.call('delete', { id, message: 'd' });
+      // The subject is restore, outside the agent core (1.20): the plain agent gets the unknown-operation answer;
+      // the rules are checked with alphabot given the full tool set (its grants unchanged).
+      expect((await alphabot.raw('restore', { id, message: 'r' })).text).toBe((await alphabot.raw('no_such_operation', {})).text);
+      w.fullSet('alphabot');
       expect(code(await alphabot.raw('restore', { id, path: 'AGENTS.md', message: 'r' }))).toBe('forbidden');
       expect(code(await alphabot.raw('restore', { id, path: 'other/x.md', message: 'r' }))).toBe('forbidden');
       const ok = await alphabot.call<{ doc: { path: string } }>('restore', { id, message: 'r' });
@@ -226,6 +234,10 @@ describe('regressions: rewrites, file bodies, cursors, moves, audit', () => {
     it('spaces() and the export manifest show only protected paths the caller can read', async () => {
       await alice.call('admin_space_update', { slug: 'shared', protected_paths: ['AGENTS.md', 'secret/keys-rotation.md'] });
       w.grant('shared', { principal: 'alphabot' }, 'none', { path: 'secret/' });
+      // spaces and export are outside the agent core (1.20): plain answers first, then alphabot with the full tool
+      // set (its grants unchanged).
+      for (const op of ['spaces', 'export']) expect((await alphabot.raw(op, { space: 'shared' })).text).toBe((await alphabot.raw('no_such_operation', {})).text);
+      w.fullSet('alphabot');
       const mine = (await alphabot.call<{ spaces: { slug: string; protected_paths: string[] }[] }>('spaces', {})).spaces.find((x) => x.slug === 'shared')!;
       expect(mine.protected_paths).toEqual(['AGENTS.md']);
       const admin = (await alice.call<{ spaces: { slug: string; protected_paths: string[] }[] }>('spaces', {})).spaces.find((x) => x.slug === 'shared')!;

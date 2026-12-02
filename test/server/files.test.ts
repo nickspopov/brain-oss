@@ -20,8 +20,6 @@ describe('byte routes, export and import', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h, 'rest');
-    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-    w.fullSet('alice-assistant', 'alphabot');
     claude = w.client('alice-assistant');
     alice = w.client('alice');
   });
@@ -134,9 +132,18 @@ describe('byte routes, export and import', () => {
   });
 
   describe('export', () => {
+    /**
+     * The subject is export, outside the agent core (1.20). The content is written by the plain agent; then the
+     * plain agents' export is checked to answer like an unknown operation, and the export rules (which depend on
+     * the caller's role in the space) are checked with alice-assistant and alphabot given the full tool set.
+     */
     async function populate(): Promise<void> {
       await claude.call('write', { space: 'shared', path: 'a.md', content: '# A\n', message: 'a' });
       await claude.call('write', { space: 'shared', path: 'private/p.md', content: '# Private canary-zz\n', message: 'p' });
+      for (const c of [claude, w.client('alphabot')]) {
+        expect((await c.raw('export', { space: 'shared' })).text).toBe((await c.raw('no_such_operation', {})).text);
+      }
+      w.fullSet('alice-assistant', 'alphabot');
     }
 
     it('head needs read, full needs admin; only the creator downloads; the link expires', async () => {
@@ -244,8 +251,10 @@ describe('byte routes, export and import', () => {
       await alice.call('admin_purge', { id: a.doc!.id, revs: [1], reason: 'test' });
       const d = await claude.call<WriteResult>('write', { space: 'shared', path: 'gone.md', content: '# Gone\n', message: 'gone' });
       await claude.call('delete', { id: d.doc!.id });
-      const exp = await claude.call<ExportResult>('export', { space: 'shared', mode: 'full' });
-      const archive = new Uint8Array(await (await req(w.tokens['alice-assistant'], 'GET', exp.download_path)).arrayBuffer());
+      // export is outside the agent core (1.20): the plain writer cannot; a superadmin exports.
+      expect((await claude.raw('export', { space: 'shared', mode: 'full' })).text).toBe((await claude.raw('no_such_operation', {})).text);
+      const exp = await w.client('alice').call<ExportResult>('export', { space: 'shared', mode: 'full' });
+      const archive = new Uint8Array(await (await req(w.tokens.alice, 'GET', exp.download_path)).arrayBuffer());
       const files = untarBytes(archive);
       expect([...files.values()].some((b) => b.includes('secret-ish'))).toBe(false);
 

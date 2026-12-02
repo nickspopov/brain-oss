@@ -14,9 +14,6 @@ let w: World;
 beforeEach(async () => {
   h = await startHarness();
   w = buildWorld(h);
-  // Some write operations (restore, propose, proposal_withdraw) are outside the agent core: this test is about
-  // the audit, so the agents get the full tool set.
-  w.fullSet('alphabot');
 });
 afterEach(async () => {
   await h.close();
@@ -47,17 +44,20 @@ const STEPS: { op: string; who: PrincipalName; run: (c: Client, s: State) => Pro
   { op: 'revert', who: 'alphabot', run: (c, s) => c.call('revert', { id: s.doc, to_rev: 1, message: 'back' }) },
   { op: 'move', who: 'alphabot', run: (c, s) => c.call('move', { id: s.doc, to_path: 'b.md' }) },
   { op: 'delete', who: 'alphabot', run: (c, s) => c.call('delete', { id: s.doc }) },
-  { op: 'restore', who: 'alphabot', run: (c, s) => c.call('restore', { id: s.doc }) },
+  // restore, propose and proposal_withdraw are outside the agent core (1.20): a superadmin calls them; every core
+  // write is made by the plain agent.
+  { op: 'restore', who: 'alice', run: (c, s) => c.call('restore', { id: s.doc }) },
   {
     op: 'propose',
-    who: 'alphabot',
+    who: 'alice',
     run: async (c, s) => {
-      s.proposal = (await c.call<{ proposal: Proposal }>('propose', { space: 'proj-alpha', path: 'p.md', content: '# P\n', message: 'idea' })).proposal.id;
-      s.proposal2 = (await c.call<{ proposal: Proposal }>('propose', { space: 'proj-alpha', path: 'q.md', content: '# Q\n', message: 'idea' })).proposal.id;
+      s.proposal = (await c.call<{ proposal: Proposal }>('propose', { space: 'shared', path: 'p.md', content: '# P\n', message: 'idea' })).proposal.id;
+      s.proposal2 = (await c.call<{ proposal: Proposal }>('propose', { space: 'shared', path: 'q.md', content: '# Q\n', message: 'idea' })).proposal.id;
     },
   },
-  { op: 'proposal_withdraw', who: 'alphabot', run: (c, s) => c.call('proposal_withdraw', { id: s.proposal }) },
-  { op: 'proposal_decide', who: 'alice', run: (c, s) => c.call('proposal_decide', { id: s.proposal2, decision: 'accept' }) },
+  { op: 'proposal_withdraw', who: 'alice', run: (c, s) => c.call('proposal_withdraw', { id: s.proposal }) },
+  // The curator agent (admin of shared through curators) decides with its curator tools.
+  { op: 'proposal_decide', who: 'alice-assistant', run: (c, s) => c.call('proposal_decide', { id: s.proposal2, decision: 'accept' }) },
   {
     op: 'handoff_send',
     who: 'alphabot',

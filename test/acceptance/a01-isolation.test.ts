@@ -35,12 +35,14 @@ function withoutCursor(r: RawResponse): string {
 /** A proposal in proj-beta with a canary (author alice-helper with the propose role): a target for the registry walk. */
 async function seedHiddenProposal(w: World): Promise<string> {
   w.grant('proj-beta', { principal: 'alice-helper' }, 'propose');
-  const p = await w.client('alice-helper').call<{ proposal: { id: string } }>('propose', {
+  // A plain agent proposes by writing where its role is propose.
+  const p = await w.client('alice-helper').call<{ status: string; proposal: { id: string } }>('write', {
     space: 'proj-beta',
     path: `${w.canary.folder}/proposal-${w.canary.path}.md`,
     content: `# Proposal ${w.canary.title}\n\n${w.canary.body}\n`,
     message: `proposal ${w.canary.message}`,
   });
+  expect(p.status).toBe('proposed');
   return p.proposal.id;
 }
 
@@ -60,8 +62,6 @@ describe.each(ADAPTERS.flatMap((a) => MODES.map((m) => [a, m] as const)))('a01 i
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h, adapter);
-    // The owners of the hidden data seed it with operations outside the agent core (propose, export).
-    w.fullSet('alice-helper', 'betabot');
     if (!core) w.fullSet('alphabot');
     alphabot = w.client('alphabot');
   });
@@ -340,13 +340,15 @@ describe.each(ADAPTERS.flatMap((a) => MODES.map((m) => [a, m] as const)))('a01 i
   it('proposal_* on hidden proposals → not_found identical to a random id', async () => {
     await seedBeta(w);
     w.grant('proj-beta', { principal: 'alice-helper' }, 'propose');
-    const p = await w.client('alice-helper').call<{ proposal: { id: string } }>('propose', {
+    // A plain agent proposes by writing where its role is propose.
+    const p = await w.client('alice-helper').call<{ status: string; proposal: { id: string } }>('write', {
       space: 'proj-beta',
       path: 'notes.md',
       content: `# Notes\n\nproposed ${w.canary.body}\n`,
-      base_rev: 1,
+      expected_rev: 1,
       message: 'proposal',
     });
+    expect(p.status).toBe('proposed');
     const id = p.proposal.id;
     if (core) {
       // proposal_* are closed to a plain agent (curators keep them); the hidden proposal also stays out of the
@@ -388,7 +390,8 @@ describe.each(ADAPTERS.flatMap((a) => MODES.map((m) => [a, m] as const)))('a01 i
     const hidden = await get(`/api/v1/docs/${docs.secret.doc.id}/raw`);
     const missing = await get(`/api/v1/docs/${RANDOM_ID}/raw`);
     expect(hidden).toEqual(missing);
-    const own = await w.client('betabot').call<{ download_path: string }>('export', { space: 'proj-beta' });
+    // export is outside the agent core: a superadmin makes the export that alphabot then tries to download.
+    const own = await w.client('alice').call<{ download_path: string }>('export', { space: 'proj-beta' });
     const stolen = await get(own.download_path);
     expect(stolen.status).toBe(404);
     assertNoMarkers(stolen.text, hiddenMarkers(w, docs), 'export download');

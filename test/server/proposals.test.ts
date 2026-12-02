@@ -43,8 +43,6 @@ describe('review and proposals', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h);
-    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-    w.fullSet('alice-assistant', 'alice-helper', 'alphabot', 'betabot');
     alice = w.client('alice');
     claude = w.client('alice-assistant');
     hermes = w.client('alice-helper');
@@ -87,7 +85,10 @@ describe('review and proposals', () => {
     });
 
     it('defaults: review off, nothing protected; spaces shows the settings', async () => {
-      const s = await hermes.call<{ spaces: { slug: string; review_mode: string; executable: boolean }[] }>('spaces');
+      // spaces is outside the agent core (1.20): unknown-operation answer for the plain agent; the settings are the
+      // same for every caller, so a superadmin reads them.
+      expect((await hermes.raw('spaces', {})).text).toBe((await hermes.raw('no_such_operation', {})).text);
+      const s = await alice.call<{ spaces: { slug: string; review_mode: string; executable: boolean }[] }>('spaces');
       expect(s.spaces.find((x) => x.slug === 'shared')).toMatchObject({ review_mode: 'off', executable: false });
       expect(s.spaces.find((x) => x.slug === 'recipes')).toMatchObject({ executable: true });
       expect(await outcome(hermes, 'AGENTS.md')).toBe('committed');
@@ -138,17 +139,27 @@ describe('review and proposals', () => {
     });
 
     it('the author cannot accept their own proposal; a non-admin cannot decide', async () => {
+      // The author here is the curator agent itself; propose is outside its tool set (1.20), so for this one case it
+      // gets the full tool set (its role in shared, admin through curators, is unchanged).
+      expect((await claude.raw('propose', { space: 'shared', path: 'c.md', content: 'c\n', message: 'mine' })).text).toBe((await claude.raw('no_such_operation', {})).text);
+      w.fullSet('alice-assistant');
       const own = await claude.call<{ proposal: Proposal }>('propose', { space: 'shared', path: 'c.md', content: 'c\n', message: 'mine' });
       await expectCode(claude.call('proposal_decide', { id: own.proposal.id, decision: 'accept' }), 'forbidden', { reason: 'own_proposal' });
       w.grant('shared', { principal: 'alice-helper' }, 'propose');
       const p = (await write(hermes, 'h.md', 'h\n')).proposal!;
+      // A plain agent has no proposal_decide (1.20): the unknown-operation answer. With the operation (full tool set)
+      // but without the Admin role it is still refused.
+      expect((await hermes.raw('proposal_decide', { id: p.id, decision: 'accept' })).text).toBe((await hermes.raw('no_such_operation', {})).text);
+      w.fullSet('alice-helper');
       await expectCode(hermes.call('proposal_decide', { id: p.id, decision: 'accept' }), 'forbidden');
       expect((await claude.call<{ proposal: Proposal }>('proposal_decide', { id: p.id, decision: 'reject' })).proposal.status).toBe('rejected');
     });
 
     it('executable space: an agent curator cannot accept a non-admin proposal, a human can', async () => {
       w.grant('recipes', { principal: 'alice-helper' }, 'propose');
-      const p = await hermes.call<{ proposal: Proposal }>('propose', { space: 'recipes', path: 'soup.md', content: '# Soup\n', message: 'recipe' });
+      // A plain agent proposes by writing where its role is propose (propose itself is outside the core since 1.20).
+      const p = await hermes.call<{ status: string; proposal: Proposal }>('write', { space: 'recipes', path: 'soup.md', content: '# Soup\n', message: 'recipe' });
+      expect(p.status).toBe('proposed');
       expect(p.proposal.human_required).toBe(true);
       await expectCode(claude.call('proposal_decide', { id: p.proposal.id, decision: 'accept' }), 'forbidden', { reason: 'human_required' });
       // An LLM curator sees the proposal and can reject it, but not accept it.
@@ -189,7 +200,12 @@ describe('review and proposals', () => {
     it('withdraw: only the author, only while open', async () => {
       w.grant('shared', { principal: 'alice-helper' }, 'propose');
       const p = (await write(hermes, 'w.md', 'w\n')).proposal!;
-      await expectCode(claude.call('proposal_withdraw', { id: p.id }), 'forbidden', { reason: 'not_author' });
+      // proposal_withdraw is outside the agent core and the curator tools (1.20): plain agents and the curator get
+      // the unknown-operation answer. A non-author who has the operation (a superadmin) is refused; the author, given
+      // the full tool set, withdraws.
+      for (const c of [hermes, claude]) expect((await c.raw('proposal_withdraw', { id: p.id })).text).toBe((await c.raw('no_such_operation', {})).text);
+      await expectCode(alice.call('proposal_withdraw', { id: p.id }), 'forbidden', { reason: 'not_author' });
+      w.fullSet('alice-helper');
       expect((await hermes.call<{ proposal: Proposal }>('proposal_withdraw', { id: p.id })).proposal.status).toBe('withdrawn');
       await expectCode(hermes.call('proposal_withdraw', { id: p.id }), 'conflict', { reason: 'not_open' });
       await expectCode(claude.call('proposal_decide', { id: p.id, decision: 'accept' }), 'conflict', { reason: 'not_open' });
@@ -197,7 +213,16 @@ describe('review and proposals', () => {
   });
 
   describe('propose', () => {
+    // The subject is the propose operation, outside the agent core (1.20): alphabot and betabot get the full tool
+    // set here (their roles are unchanged). A plain agent's answer is checked first.
+    it('a plain agent: propose answers like an unknown operation; it proposes by writing where its role is propose', async () => {
+      w.grant('shared', { principal: 'alphabot' }, 'propose');
+      expect((await alphabot.raw('propose', { space: 'shared', path: 'x.md', content: 'x\n', message: 'p' })).text).toBe((await alphabot.raw('no_such_operation', {})).text);
+      expect((await write(alphabot, 'x.md', 'x\n')).status).toBe('proposed');
+    });
+
     it('base_rev is checked like expected_rev; secrets and size are checked', async () => {
+      w.fullSet('alphabot', 'betabot');
       const doc = await write(hermes, 'b.md', 'b\n');
       w.grant('shared', { principal: 'alphabot' }, 'propose');
       await expectCode(alphabot.call('propose', { space: 'shared', path: 'b.md', content: 'x\n', base_rev: 0, message: 'p' }), 'conflict', { reason: 'already_exists' });
@@ -215,15 +240,15 @@ describe('review and proposals', () => {
       await h.close();
       h = await startHarness({ env: { BRAIN_MAX_OPEN_PROPOSALS: '2' } });
       w = buildWorld(h);
-      // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-      w.fullSet('alice-assistant', 'alice-helper', 'alphabot', 'betabot');
       alphabot = w.client('alphabot');
+      w.fullSet('alphabot');
       w.grant('shared', { principal: 'alphabot' }, 'propose');
       for (const n of [1, 2]) await alphabot.call('propose', { space: 'shared', path: `p${n}.md`, content: 'x\n', message: 'p' });
       await expectCode(alphabot.call('propose', { space: 'shared', path: 'p3.md', content: 'x\n', message: 'p' }), 'quota_exceeded', { scope: 'open_proposals', limit: 2 });
     });
 
     it('request_id: the replay returns the same proposal and creates no second one', async () => {
+      w.fullSet('alphabot');
       w.grant('shared', { principal: 'alphabot' }, 'propose');
       const input = { space: 'shared', path: 'r.md', content: 'r\n', message: 'p', request_id: 'proposal-req-1' };
       const a = await alphabot.call<{ proposal: Proposal }>('propose', input);
@@ -247,7 +272,10 @@ describe('review and proposals', () => {
       expect(shape(await alphabot.raw('proposal_decide', { id: p.id, decision: 'accept' }))).toBe(
         shape(await alphabot.raw('proposal_decide', { id: RANDOM_ID, decision: 'accept' })),
       );
-      expect((await alphabot.call<{ proposals: Proposal[] }>('proposal_list', {})).proposals).toEqual([]);
+      // A plain reader has no proposal_* at all (1.20): the unknown-operation answer, which also means it sees nothing.
+      expect((await alphabot.raw('proposal_list', {})).text).toBe((await alphabot.raw('no_such_operation', {})).text);
+      // The author's own view is checked with the author given the full tool set (plain authors have no proposal_list).
+      w.fullSet('alice-helper');
       expect((await hermes.call<{ proposals: Proposal[] }>('proposal_list', {})).proposals.map((x) => x.id)).toEqual([p.id]);
       expect((await claude.call<{ proposals: Proposal[] }>('proposal_list', { space: 'shared', status: 'open' })).proposals.map((x) => x.id)).toEqual([p.id]);
       expect((await claude.call<{ proposals: Proposal[] }>('proposal_list', { status: 'accepted' })).proposals).toEqual([]);
@@ -256,6 +284,9 @@ describe('review and proposals', () => {
     it('narrowing access after the proposal was made hides it, even from its author', async () => {
       w.grant('shared', { principal: 'alice-helper' }, 'propose');
       const p = (await write(hermes, 'secret/plan.md', 'plan\n')).proposal!;
+      // The author's view needs proposal_get, outside the agent core (1.20): the author gets the full tool set.
+      expect((await hermes.raw('proposal_get', { id: p.id })).text).toBe((await hermes.raw('no_such_operation', {})).text);
+      w.fullSet('alice-helper');
       expect((await hermes.call<ProposalGet>('proposal_get', { id: p.id })).content).toBe('plan\n');
       w.grant('shared', { principal: 'alice-helper' }, 'none', { path: 'secret/' });
       expect(shape(await hermes.raw('proposal_get', { id: p.id }))).toBe(shape(await hermes.raw('proposal_get', { id: RANDOM_ID })));
@@ -267,6 +298,7 @@ describe('review and proposals', () => {
     });
 
     it('proposal_list paginates with a cursor bound to the caller', async () => {
+      w.fullSet('alphabot');
       w.grant('shared', { principal: 'alphabot' }, 'propose');
       for (let i = 0; i < 5; i++) await alphabot.call('propose', { space: 'shared', path: `l${i}.md`, content: 'x\n', message: 'p' });
       const first = await alphabot.call<{ proposals: Proposal[]; next_cursor?: string }>('proposal_list', { limit: 3 });

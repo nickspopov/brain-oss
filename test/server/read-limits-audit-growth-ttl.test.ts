@@ -141,8 +141,6 @@ describe('regressions: read ceilings, binary content and more', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h, 'mcp');
-    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-    w.fullSet('alice-helper');
   });
   afterEach(async () => {
     await h.close();
@@ -174,8 +172,6 @@ describe('regressions: read ceilings, binary content and more', () => {
       await h.close();
       h = await startHarness({ env: { BRAIN_RATE_READ_MB: '2' } });
       w = buildWorld(h, 'rest');
-      // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-      w.fullSet('alice-helper');
       const hermes = w.client('alice-helper');
       const big = 'x'.repeat(400 * 1024);
       const r = await hermes.call<WriteResult>('write', { space: 'shared', path: 'big.md', content: big, expected_rev: 0, message: 'big' });
@@ -209,8 +205,6 @@ describe('regressions: read ceilings, binary content and more', () => {
       await h.close();
       h = await startHarness({ env: { BRAIN_RATE_READ: '10' } });
       w = buildWorld(h, 'rest');
-      // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-      w.fullSet('alice-helper');
       const alphabot = w.client('alphabot');
       for (let i = 0; i < 100; i++) await alphabot.raw('whoami');
       expect(auditCount("op = 'whoami' AND outcome = 'ok'")).toBe(10);
@@ -225,8 +219,6 @@ describe('regressions: read ceilings, binary content and more', () => {
       await h.close();
       h = await startHarness({ env: { BRAIN_MAX_DATA_BYTES: String(3 * MB), BRAIN_AUDIT_MAX_MB: '1' } });
       w = buildWorld(h, 'rest');
-      // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-      w.fullSet('alice-helper');
       const hermes = w.client('alice-helper');
       // 4 MB of denials in the audit (as after tens of thousands of requests), straight into the table.
       const insert = h.core.db.prepare(
@@ -277,9 +269,14 @@ describe('regressions: read ceilings, binary content and more', () => {
       const rv = await hermes.call<WriteResult>('revert', { id, to_rev: 1, expected_rev: 3, message: 'r' });
       expect(daysLeft(rv.doc!.expires_at)).toBe(3);
       await hermes.call('delete', { id, expected_rev: 4, message: 'd' });
-      const back = await hermes.call<WriteResult>('restore', { id, message: 'back' });
+      // restore is outside the agent core (1.20): a superadmin restores; the TTL rule does not depend on who.
+      expect((await hermes.raw('restore', { id, message: 'back' })).text).toBe((await hermes.raw('no_such_operation', {})).text);
+      const back = await w.client('alice').call<WriteResult>('restore', { id, message: 'back' });
       expect(daysLeft(back.doc!.expires_at)).toBe(3);
-      const p = await hermes.call<{ proposal: { id: string } }>('propose', { space: 'shared', path: 'ttl.md', content: 'p\n', message: 'p' });
+      // A plain agent proposes by writing where its role is propose (propose is outside the agent core since 1.20).
+      w.grant('shared', { principal: 'alice-helper' }, 'propose', { docId: id });
+      const p = await hermes.call<{ status: string; proposal: { id: string } }>('write', { space: 'shared', path: 'ttl.md', content: 'p\n', expected_rev: back.doc!.rev, message: 'p' });
+      expect(p.status).toBe('proposed');
       const acc = await w.client('alice', 'rest').call<{ doc: { expires_at?: string } }>('proposal_decide', { id: p.proposal.id, decision: 'accept' });
       expect(daysLeft(acc.doc.expires_at)).toBe(3);
     });

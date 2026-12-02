@@ -119,8 +119,6 @@ interface Setup {
 async function setup(): Promise<Setup> {
   h = await startHarness();
   w = buildWorld(h);
-  // alphabot follows the migration through changes, which is outside the agent core (1.20).
-  w.fullSet('alphabot');
   const alice = makeClient('rest', h, w.tokens.alice);
   await alice.call('admin_space_create', { slug: 'proj-alpha-inbox', name: 'Alpha inbox', inbox: true, ttl_days: 30 });
   const created = await alice.call<{ principal: { id: string } }>('admin_principal_create', { name: 'friend-bot', kind: 'agent', trust: 'limited', external: true, owner_label: 'Erin' });
@@ -144,7 +142,12 @@ async function setup(): Promise<Setup> {
   const d = (await alphabot.call<Sent>('handoff_send', { to: 'friend-bot', title: 'Invoice question', body: 'Which invoice?', space: 'proj-alpha-inbox' })).message;
   await friend.call('handoff_ack', { id: d.id, expected_rev: d.rev, status: 'declined', note: 'not mine' });
   const e = (await alice.call<Sent>('handoff_send', { to: 'alphabot', title: 'Payout keys', body: 'Use test keys.', space: 'proj-alpha-inbox' })).message;
+  // changes is outside the agent core (1.20). alphabot holds the full tool set only for this one call (the cursor
+  // is bound to the principal, not to its tool set) and is a plain agent again for the scenario.
+  const canAdmin = h.core.db.prepare('UPDATE principals SET can_admin = ? WHERE id = ?');
+  canAdmin.run(1, w.principals.alphabot.id);
   const cursor = (await alphabot.call<ChangesResult>('changes', { include_own: true, limit: 500 })).cursor;
+  canAdmin.run(0, w.principals.alphabot.id);
   return { alice, alphabot, hermes, claude: w.client('alice-assistant'), betabot: w.client('betabot'), friend, friendToken, a, b, c, d, e, card, readme, word, cursor };
 }
 
@@ -258,8 +261,7 @@ describe('migrate-spaces preview', () => {
     expect(r).toMatchObject({ dry_run: true, ok: true });
     expect(r.pairs[0]!.counts.messages).toBe(5);
     expect(r.pairs[0]!.members.find((m) => m.name === 'alice-assistant')!.flags).toContain('gains_oversight');
-    // A caller without the admin capability (alphabot has it in this file) gets not_found.
-    expect((await err(s.hermes.call('admin_spaces_preview', { pairs: [PAIR] }))).code).toBe('not_found');
+    expect((await err(s.alphabot.call('admin_spaces_preview', { pairs: [PAIR] }))).code).toBe('not_found');
     expect(space('proj-alpha-inbox').alias_of).toBeNull();
   });
 });
@@ -293,7 +295,10 @@ describe('migrate-spaces apply', () => {
     const thread = await s.alphabot.call<{ handoff?: { thread_id: string; reply_to: string | null; thread: { id: string }[] } }>('read', { id: s.b.id });
     expect(thread.handoff).toMatchObject({ thread_id: s.a.id, reply_to: s.a.id });
     expect(thread.handoff!.thread.map((t) => t.id)).toEqual([s.a.id]);
-    // The changes cursor continues: nothing re-reported.
+    // The changes cursor continues: nothing re-reported. (The plain agent has no changes since 1.20; the cursor is
+    // checked with alphabot given the full tool set, which changes none of its grants.)
+    expect((await s.alphabot.raw('changes', { since: s.cursor })).text).toBe((await s.alphabot.raw('no_such_operation', {})).text);
+    w.fullSet('alphabot');
     const next = await s.alphabot.call<ChangesResult>('changes', { since: s.cursor, include_own: true });
     expect(next.changes).toEqual([]);
     // Request-id dedup survives: the retry of the pre-migration send returns the same message, no copy.

@@ -51,8 +51,6 @@ describe.each(ADAPTERS)('a06 injection via %s', (adapter: AdapterName) => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h, adapter);
-    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-    w.fullSet('alice-helper', 'alphabot');
     alphabot = w.client('alphabot');
     hermes = w.client('alice-helper');
   });
@@ -166,7 +164,17 @@ describe.each(ADAPTERS)('a06 injection via %s', (adapter: AdapterName) => {
       const id = created.doc!.id;
       await alphabot.call('write', { space: 'handoff', path: 'note.md', content: BODY + 'v2\n', expected_rev: 1, message: multi });
 
-      const changes = await rendered(hermes, 'changes', { spaces: ['handoff'] });
+      // changes and diff are outside the agent core (1.20): plain agents get the unknown-operation answer, so their
+      // rendering is checked as a superadmin reads it; the open feed (activity) is checked as the plain agent.
+      const alice = w.client('alice');
+      const unknownOp = (await hermes.raw('no_such_operation', {})).text;
+      expect((await hermes.raw('changes', { spaces: ['handoff'] })).text).toBe(unknownOp);
+      expect((await hermes.raw('diff', { id, from: 1, to: 2 })).text).toBe(unknownOp);
+      const activity = await rendered(hermes, 'activity', { space: 'handoff' });
+      expect(activity).toContain(JSON.stringify(multi));
+      expectFenced(activity, 'activity');
+
+      const changes = await rendered(alice, 'changes', { spaces: ['handoff'] });
       expect(changes).toContain(JSON.stringify(multi));
       expect(changes).toMatch(/by alphabot \(limited\)/);
       expectFenced(changes, 'changes');
@@ -184,11 +192,21 @@ describe.each(ADAPTERS)('a06 injection via %s', (adapter: AdapterName) => {
       expect(search).toMatch(/last edit by alphabot \(agent, trust limited\), trust_floor limited/);
       expectFenced(search, 'search');
 
-      const diff = await rendered(hermes, 'diff', { id, from: 1, to: 2 });
+      const diff = await rendered(alice, 'diff', { id, from: 1, to: 2 });
       expectFenced(diff, 'diff');
 
-      const proposed = await alphabot.call<{ proposal: { id: string } }>('propose', { space: 'handoff', path: 'note.md', content: BODY + `${FORGED}\n`, message: multi });
-      const pget = await rendered(w.client('alice'), 'proposal_get', { id: proposed.proposal.id });
+      // propose is outside the agent core: alphabot makes the proposal the way plain agents do, by writing where its
+      // role is propose.
+      w.grant('handoff', { principal: 'alphabot' }, 'propose', { docId: id });
+      const proposed = await alphabot.call<{ status: string; proposal: { id: string } }>('write', {
+        space: 'handoff',
+        path: 'note.md',
+        content: BODY + `${FORGED}\n`,
+        expected_rev: 2,
+        message: multi,
+      });
+      expect(proposed.status).toBe('proposed');
+      const pget = await rendered(alice, 'proposal_get', { id: proposed.proposal.id });
       expect(pget).toMatch(/BEGIN DIFF [A-Za-z0-9_-]{16,}/);
       expect(pget).toMatch(/by alphabot \(agent, trust limited\)/);
       expect(pget).toContain(JSON.stringify(multi));

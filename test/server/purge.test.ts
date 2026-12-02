@@ -19,8 +19,6 @@ describe('admin_purge', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h, 'rest');
-    // alice-assistant (space admin of shared) uses diff and export, which are outside the agent core (1.20).
-    w.fullSet('alice-assistant');
     claude = w.client('alice-assistant');
     alice = w.client('alice');
     canary = `Purgecanary${randomBytes(6).toString('hex')}`;
@@ -54,7 +52,10 @@ describe('admin_purge', () => {
       ['diff', { id, from: 1, to: 'head' }],
       ['revert', { id, to_rev: 1, expected_rev: 2, message: 'back' }],
     ] as const) {
-      const r = await claude.raw(op, input);
+      // diff is outside the agent core (1.20): the plain curator gets the unknown-operation answer and a superadmin
+      // checks that diff answers purged; read and revert stay with the plain agent.
+      if (op === 'diff') expect((await claude.raw(op, input)).text).toBe((await claude.raw('no_such_operation', {})).text);
+      const r = await (op === 'diff' ? alice : claude).raw(op, input);
       expect(r.status, op).toBe(410);
       expect(JSON.parse(r.text).error).toMatchObject({ code: 'purged', details: { rev: 1 } });
     }
@@ -77,7 +78,8 @@ describe('admin_purge', () => {
     });
     const id = a.doc!.id;
     await claude.call('write', { space: 'shared', path: `notes/${canary}.md`, content: `# T\n\nv2 ${canary}\n`, expected_rev: 1, message: 'v2' });
-    const exp = await claude.call<ExportResult>('export', { space: 'shared', mode: 'full' });
+    // export is outside the agent core (1.20): a superadmin exports (the content is written by the plain agent).
+    const exp = await alice.call<ExportResult>('export', { space: 'shared', mode: 'full' });
     const out = await alice.call<{ scope: string; exports_dropped: number }>('admin_purge', { id, reason: 'leak' });
     expect(out).toMatchObject({ scope: 'document', exports_dropped: 1 });
     expect((await claude.raw('read', { id })).status).toBe(404);

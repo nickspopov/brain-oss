@@ -13,8 +13,6 @@ let w: World;
 beforeEach(async () => {
   h = await startHarness();
   w = buildWorld(h);
-  // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-  w.fullSet('alice-helper');
 });
 afterEach(async () => {
   await h.close();
@@ -82,8 +80,12 @@ describe('UI feed, proposals, export and audit over REST with a session cookie',
 
   it('proposal queue: list open → get diff → stale accept refused → accept with the seen expected_rev → accepted with approved_by', async () => {
     const hermes = w.client('alice-helper');
-    const created = await hermes.call<{ doc: { rev: number } }>('write', { space: 'shared', path: 'plan.md', content: 'line one\n', message: 'v1' });
-    const proposed = await hermes.call<{ proposal: Proposal }>('propose', { space: 'shared', path: 'plan.md', content: 'line one\nline two\n', base_rev: created.doc.rev, message: 'add a line' });
+    const created = await hermes.call<{ doc: { id: string; rev: number } }>('write', { space: 'shared', path: 'plan.md', content: 'line one\n', message: 'v1' });
+    // The agent proposes the way plain agents do (propose is outside the agent core since 1.20): it writes where its
+    // role is propose.
+    w.grant('shared', { principal: 'alice-helper' }, 'propose', { docId: created.doc.id });
+    const proposed = await hermes.call<{ status: string; proposal: Proposal }>('write', { space: 'shared', path: 'plan.md', content: 'line one\nline two\n', expected_rev: created.doc.rev, message: 'add a line' });
+    expect(proposed.status).toBe('proposed');
     const id = proposed.proposal.id;
     const cookie = await login();
 
@@ -130,8 +132,11 @@ describe('UI feed, proposals, export and audit over REST with a session cookie',
   it('reject with a note; an executable-space proposal from a non-admin is human_required and a human accepts it', async () => {
     w.grant('recipes', { principal: 'alice-helper' }, 'propose');
     const hermes = w.client('alice-helper');
-    const p1 = await hermes.call<{ proposal: Proposal }>('propose', { space: 'shared', path: 'x.md', content: 'x\n', message: 'x' });
-    const p2 = await hermes.call<{ proposal: Proposal }>('propose', { space: 'recipes', path: 'r.md', content: 'r\n', message: 'r' });
+    // Plain-agent proposals: writes where its role is propose (propose is outside the agent core since 1.20).
+    w.grant('shared', { principal: 'alice-helper' }, 'propose', { path: 'x/' });
+    const p1 = await hermes.call<{ status: string; proposal: Proposal }>('write', { space: 'shared', path: 'x/x.md', content: 'x\n', message: 'x' });
+    const p2 = await hermes.call<{ status: string; proposal: Proposal }>('write', { space: 'recipes', path: 'r.md', content: 'r\n', message: 'r' });
+    expect([p1.status, p2.status]).toEqual(['proposed', 'proposed']);
     expect(p2.proposal.human_required).toBe(true);
     const cookie = await login();
     const rejected = await op<{ proposal: Proposal & { decision_note?: string } }>(cookie, 'proposal_decide', { id: p1.proposal.id, decision: 'reject', note: 'not this', request_id: 'ui-reject-1-xxxxxxx' });

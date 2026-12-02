@@ -20,8 +20,6 @@ const open: SdkClient[] = [];
 beforeEach(async () => {
   h = await startHarness();
   w = buildWorld(h, 'rest');
-  // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-  w.fullSet('alphabot');
 });
 afterEach(async () => {
   for (const c of open.splice(0)) await c.close();
@@ -70,12 +68,16 @@ describe('list without space', () => {
     expect(r.spaces.map((s) => s.slug)).toEqual(['handoff', 'proj-alpha', 'recipes', 'shared']);
     expect(r.spaces.find((s) => s.slug === 'proj-alpha')).toEqual({ slug: 'proj-alpha', role: 'write', description: '', agents_md: true });
     expect(r.spaces.find((s) => s.slug === 'shared')).toEqual({ slug: 'shared', role: 'read', description: 'Common knowledge', agents_md: false });
-    // Same data as `spaces` (slugs and roles).
+    // Same data as whoami (slugs and roles), the other view a plain agent has.
+    const me = await w.client('alphabot').call<{ spaces: { slug: string; role: string }[] }>('whoami', {});
+    expect(me.spaces.map((s) => [s.slug, s.role]).sort()).toEqual(r.spaces.map((s) => [s.slug, s.role]));
+    // And as `spaces`, which is outside the agent core (1.20): checked with alphabot given the full tool set.
+    w.fullSet('alphabot');
     const sp = await w.client('alphabot').call<{ spaces: { slug: string; role: string }[] }>('spaces', {});
     expect(sp.spaces.map((s) => [s.slug, s.role]).sort()).toEqual(r.spaces.map((s) => [s.slug, s.role]));
   });
 
-  it('over MCP: text lists the spaces; with a space it is the tree as before; spaces still works', async () => {
+  it('over MCP: text lists the spaces; with a space it is the tree as before; spaces is closed to a plain agent (1.20)', async () => {
     const c = await mcp(w.tokens.alphabot);
     const r = (await c.callTool({ name: 'list', arguments: {} })) as CallToolResult;
     expect(r.isError).toBeFalsy();
@@ -86,7 +88,9 @@ describe('list without space', () => {
     const tree = (await c.callTool({ name: 'list', arguments: { space: 'proj-alpha' } })) as CallToolResult;
     expect(textOf(tree)).toContain('Empty.');
     const sp = (await c.callTool({ name: 'spaces', arguments: {} })) as CallToolResult;
-    expect(sp.isError).toBeFalsy();
+    expect(sp.isError).toBe(true);
+    expect(textOf(sp)).toBe(textOf((await c.callTool({ name: 'no_such_tool', arguments: {} })) as CallToolResult));
+    expect(((await c.callTool({ name: 'whoami', arguments: {} })) as CallToolResult).isError).toBeFalsy();
   });
 
   it('schema: space is optional; path or cursor without space is invalid_input naming space', async () => {

@@ -16,8 +16,6 @@ describe.each(ADAPTERS)('a05 revert via %s', (adapter: AdapterName) => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h, adapter);
-    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-    w.fullSet('alice-helper');
     hermes = w.client('alice-helper');
   });
   afterEach(async () => {
@@ -99,10 +97,13 @@ describe.each(ADAPTERS)('a05 revert via %s', (adapter: AdapterName) => {
     // The path is free: a new document at the same path gets a new id.
     const fresh = await hermes.call<WriteResult>('write', { space: 'shared', path: 'doc.md', content: 'new\n', message: 'new doc' });
     expect(fresh.doc!.id).not.toBe(id);
-    // The path is taken → conflict path_taken; restoring under another path works.
-    const taken = await hermes.raw('restore', { id });
+    // restore is outside the agent core (1.20): the plain agent gets the unknown-operation answer (its way back is
+    // revert, below). A superadmin restores: the path is taken → conflict path_taken; another path works.
+    expect((await hermes.raw('restore', { id })).text).toBe((await hermes.raw('no_such_operation', {})).text);
+    const alice = w.client('alice');
+    const taken = await alice.raw('restore', { id });
     expect(taken.body).toMatchObject({ ok: false, error: { code: 'conflict', details: { reason: 'path_taken' } } });
-    const restored = await hermes.call<{ doc: { deleted: boolean; path: string; rev: number } }>('restore', { id, path: 'doc-restored.md' });
+    const restored = await alice.call<{ doc: { deleted: boolean; path: string; rev: number } }>('restore', { id, path: 'doc-restored.md' });
     expect(restored.doc).toMatchObject({ deleted: false, path: 'doc-restored.md', rev: 5 });
     const history = await hermes.call<HistoryResult>('history', { id });
     expect(history.revisions.map((x) => x.kind)).toEqual(['restore', 'delete', 'update', 'update', 'create']);

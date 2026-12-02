@@ -32,8 +32,6 @@ describe.each(ADAPTERS)('a07 secrets via %s', (adapter: AdapterName) => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h, adapter);
-    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-    w.fullSet('alice-helper');
     hermes = w.client('alice-helper');
   });
   afterEach(async () => {
@@ -122,8 +120,14 @@ describe.each(ADAPTERS)('a07 secrets via %s', (adapter: AdapterName) => {
     requireFeature('secret-scanner');
     w.grant('recipes', { principal: 'alice-helper' }, 'propose');
     const secret = secretSamples().anthropic!;
-    const r = await hermes.raw('propose', { space: 'recipes', path: 'r.md', content: `# R\n\nkey ${secret}\n`, message: 'proposal' });
-    assertRejected(r, secret, 'propose');
+    // A plain agent proposes by writing where its role is propose (propose itself is outside the agent core since
+    // 1.20 and answers like an unknown operation); the scanner catches the secret on that path.
+    expect((await hermes.raw('propose', { space: 'recipes', path: 'r.md', content: 'x\n', message: 'p' })).text).toBe((await hermes.raw('no_such_operation', {})).text);
+    const r = await hermes.raw('write', { space: 'recipes', path: 'r.md', content: `# R\n\nkey ${secret}\n`, message: 'proposal' });
+    assertRejected(r, secret, 'write as proposal');
+    // The propose operation itself, for those who have it (a superadmin over the API), is caught the same way.
+    const p = await w.client('alice').raw('propose', { space: 'recipes', path: 'r2.md', content: `# R\n\nkey ${secret}\n`, message: 'proposal' });
+    assertRejected(p, secret, 'propose');
     assertNowhere(secret);
   });
 

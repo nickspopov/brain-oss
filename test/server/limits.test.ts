@@ -11,8 +11,6 @@ let w: World;
 async function start(opts: HarnessOptions = {}): Promise<void> {
   h = await startHarness(opts);
   w = buildWorld(h);
-  // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-  w.fullSet('alice-helper');
 }
 afterEach(async () => {
   await h.close();
@@ -76,7 +74,10 @@ describe('quota_exceeded', () => {
     await hermes.call('delete', { id: a.doc!.id, message: 'del' });
     expect((await hermes.call<WriteResult>('write', { space: 'shared', path: 'b.md', content: 'b'.repeat(900), message: 'b' })).status).toBe('committed');
     // Restoring the deleted document would bring back bytes over the quota.
-    const restore = await hermes.raw('restore', { id: a.doc!.id, message: 'r' });
+    // restore is outside the agent core (1.20): unknown-operation answer for the plain agent; the quota applies to a
+    // superadmin's restore all the same.
+    expect((await hermes.raw('restore', { id: a.doc!.id, message: 'r' })).text).toBe((await hermes.raw('no_such_operation', {})).text);
+    const restore = await w.client('alice').raw('restore', { id: a.doc!.id, message: 'r' });
     expectError(restore, 413, 'quota_exceeded', { scope: 'space' });
     expect(h.doctor().problems).toEqual([]);
   });

@@ -15,11 +15,12 @@ describe('changes and activity', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h);
-    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-    w.fullSet('alice-assistant', 'alice-helper', 'alphabot');
     hermes = w.client('alice-helper');
     claude = w.client('alice-assistant');
     alphabot = w.client('alphabot');
+    // The subject here is the changes feed, which is outside the agent core (1.20): these agents get the full tool
+    // set (admin capability, which changes no document access). The plain agent's answer is checked below.
+    w.fullSet('alice-assistant', 'alice-helper', 'alphabot');
   });
   afterEach(async () => {
     await h.close();
@@ -29,6 +30,11 @@ describe('changes and activity', () => {
     c.call<WriteResult>('write', { space: 'shared', path, content, message: `write ${path}`, ...extra });
   const changes = (c: Client, input: Record<string, unknown> = {}) => c.call<ChangesResult>('changes', input);
   const summary = (r: ChangesResult) => r.changes.map((c) => `${c.doc.path}#${c.rev}:${c.kind}`);
+
+  it('a plain agent: changes answers like an unknown operation (1.20)', async () => {
+    const plain = w.client('betabot');
+    expect((await plain.raw('changes', {})).text).toBe((await plain.raw('no_such_operation', {})).text);
+  });
 
   it('agent loop: changes() → since(cursor); a lost response is fetched again; own changes skipped', async () => {
     await write(hermes, 'a.md', 'a\n');

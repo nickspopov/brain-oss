@@ -30,8 +30,6 @@ describe('commit properties', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h);
-    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-    w.fullSet('alice-helper');
   });
   afterEach(async () => {
     await h.close();
@@ -40,6 +38,7 @@ describe('commit properties', () => {
   it.each([1, 7, 2026])('random sequence (seed %i): doctor clean after every step, history immutable, head matches', async (seed) => {
     const rnd = rng(seed);
     const clients: Client[] = [w.client('alice-helper'), w.client('alice-assistant')];
+    const restorer = w.client('alice');
     const docs: ModelDoc[] = [];
     const words = ['alpha', 'beta', 'γάμμα', 'δέλτα', '🧠', '# Title', '\n', '\n\n', 'line\n'];
     const text = () => Array.from({ length: 1 + rnd(12) }, () => words[rnd(words.length)]).join(' ');
@@ -91,7 +90,10 @@ describe('commit properties', () => {
           d.bodies.push(d.bodies[d.bodies.length - 1]!);
         } else if (action === 5 && dead.length > 0) {
           const d = dead[rnd(dead.length)]!;
-          const r = await c.raw('restore', { id: d.id });
+          // restore is outside the agent core (1.20): the plain agent gets the unknown-operation answer and a
+          // superadmin restores. The rest of the sequence stays with the two plain agents.
+          expect((await c.raw('restore', { id: d.id })).text).toBe((await c.raw('no_such_operation', {})).text);
+          const r = await restorer.raw('restore', { id: d.id });
           if (livePaths().has(d.path.toLowerCase())) {
             expect(r.body).toMatchObject({ ok: false, error: { code: 'conflict', details: { reason: 'path_taken' } } });
           } else {

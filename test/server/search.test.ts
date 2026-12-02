@@ -18,8 +18,6 @@ describe('search', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h);
-    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-    w.fullSet('alice-helper');
     hermes = w.client('alice-helper');
     alphabot = w.client('alphabot');
   });
@@ -107,7 +105,9 @@ describe('search', () => {
     expect(paths(await search(hermes, { query: 'whiskey' }))).toEqual(['moved/whiskey.md']);
     await hermes.call('delete', { id });
     expect(paths(await search(hermes, { query: 'xray' }))).toEqual([]);
-    await hermes.call('restore', { id });
+    // restore is outside the agent core (1.20): a superadmin restores; the plain agent searches.
+    expect((await hermes.raw('restore', { id })).text).toBe((await hermes.raw('no_such_operation', {})).text);
+    await w.client('alice').call('restore', { id });
     expect(paths(await search(hermes, { query: 'xray' }))).toEqual(['moved/whiskey.md']);
     await hermes.call('revert', { id, to_rev: 1, message: 'back' });
     expect(paths(await search(hermes, { query: 'yankee' }))).toEqual(['moved/whiskey.md']);

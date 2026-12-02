@@ -51,8 +51,6 @@ describe.each(ADAPTERS)('a08 export/import via %s', (adapter: AdapterName) => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h, adapter);
-    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-    w.fullSet('alice-assistant');
     claude = w.client('alice-assistant');
   });
   afterEach(async () => {
@@ -88,8 +86,11 @@ describe.each(ADAPTERS)('a08 export/import via %s', (adapter: AdapterName) => {
   it('export full → fresh server → import restore: tree, bodies and every revision match; doctor clean', async () => {
     await populate();
     const before = await snapshot(claude, 'shared');
-    const exp = await claude.call<ExportResult>('export', { space: 'shared', mode: 'full' });
-    const archive = await download(w.tokens['alice-assistant'], exp.download_path);
+    // export is outside the agent core (1.20): the plain agent that wrote the content gets the unknown-operation
+    // answer; a superadmin exports. Writers, readers and the import stay as before.
+    expect((await claude.raw('export', { space: 'shared', mode: 'full' })).text).toBe((await claude.raw('no_such_operation', {})).text);
+    const exp = await w.client('alice').call<ExportResult>('export', { space: 'shared', mode: 'full' });
+    const archive = await download(w.tokens.alice, exp.download_path);
     expect(archive.byteLength).toBe(exp.size);
 
     target = await startHarness();
@@ -108,8 +109,8 @@ describe.each(ADAPTERS)('a08 export/import via %s', (adapter: AdapterName) => {
 
   it('export head unpacks into a plain readable markdown tree', async () => {
     await populate();
-    const exp = await claude.call<ExportResult>('export', { space: 'shared', mode: 'head' });
-    const archive = await download(w.tokens['alice-assistant'], exp.download_path);
+    const exp = await w.client('alice').call<ExportResult>('export', { space: 'shared', mode: 'head' });
+    const archive = await download(w.tokens.alice, exp.download_path);
     const files = await untar(archive);
     expect(Object.keys(files).sort()).toEqual([
       'brain-export/manifest.json',
@@ -126,8 +127,8 @@ describe.each(ADAPTERS)('a08 export/import via %s', (adapter: AdapterName) => {
     await populate();
     const dump = () => JSON.stringify(h.core.db.prepare('SELECT * FROM revisions ORDER BY seq').all());
     const before = dump();
-    const e1 = await claude.call<ExportResult>('export', { space: 'shared', mode: 'full', at: new Date(h.clock.now()).toISOString() });
-    const e2 = await claude.call<ExportResult>('export', { space: 'shared', mode: 'full', at: new Date(h.clock.now()).toISOString() });
+    const e1 = await w.client('alice').call<ExportResult>('export', { space: 'shared', mode: 'full', at: new Date(h.clock.now()).toISOString() });
+    const e2 = await w.client('alice').call<ExportResult>('export', { space: 'shared', mode: 'full', at: new Date(h.clock.now()).toISOString() });
     expect(e1.sha256).toBe(e2.sha256);
     expect(dump()).toBe(before);
   });

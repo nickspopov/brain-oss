@@ -49,16 +49,16 @@ app.server.get('/api/smoke-ready', async (_req, reply) => reply.code(ready ? 200
 
 async function seed(): Promise<void> {
   w.grant('recipes', { principal: 'alice-helper' }, 'write');
-  // The seed proposes, which is outside the agent core (1.20): the seeding agent gets the full tool set.
-  w.fullSet('alice-helper');
   const hermes = w.client('alice-helper');
   await hermes.call('write', { space: 'shared', path: 'welcome.md', content: '# Welcome\n\nShared team knowledge.\n', message: 'first note' });
   // A non-admin edit in an executable space: "needs attention".
   await hermes.call('write', { space: 'recipes', path: 'soup.md', content: '# Soup\n\nSimmer for 20 minutes.\n', message: 'soup recipe' });
   for (const p of projects) {
     await hermes.call('write', { space: 'shared', path: `smoke-${p}.md`, content: `# Document ${p}\n\nFirst version.\n`, message: 'create' });
-    const plan = await hermes.call<{ doc: { rev: number } }>('write', { space: 'shared', path: `plan-${p}.md`, content: `# Plan ${p}\n\nstep 1\n`, message: 'plan' });
-    await hermes.call('propose', { space: 'shared', path: `plan-${p}.md`, content: `# Plan ${p}\n\nstep 1\nstep 2\n`, base_rev: plan.doc.rev, message: `add a step (${p})` });
+    const plan = await hermes.call<{ doc: { id: string; rev: number } }>('write', { space: 'shared', path: `plan-${p}.md`, content: `# Plan ${p}\n\nstep 1\n`, message: 'plan' });
+    // A plain agent proposes by writing where its role is propose (propose is outside the agent core since 1.20).
+    w.grant('shared', { principal: 'alice-helper' }, 'propose', { docId: plan.doc.id });
+    await hermes.call('write', { space: 'shared', path: `plan-${p}.md`, content: `# Plan ${p}\n\nstep 1\nstep 2\n`, expected_rev: plan.doc.rev, message: `add a step (${p})` });
   }
   fs.writeFileSync(statePath, JSON.stringify({ origin, tokens: { 'alice-assistant': w.tokens['alice-assistant'] } }), { mode: 0o600 });
 }

@@ -25,8 +25,6 @@ describe('janitor', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h);
-    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-    w.fullSet('alice-helper', 'alphabot');
     hermes = w.client('alice-helper');
     alphabot = w.client('alphabot');
   });
@@ -57,7 +55,10 @@ describe('janitor', () => {
     expect(trash.entries.map((e) => e.path)).toContain('task.md');
     // A second pass does nothing.
     expect(janitor().expired).toBe(0);
-    const back = await alphabot.call<{ doc: { rev: number; expires_at?: string; deleted: boolean } }>('restore', { id });
+    // restore is outside the agent core (1.20): the plain agent gets the unknown-operation answer; a superadmin
+    // restores (revert by the agent would work too).
+    expect((await alphabot.raw('restore', { id })).text).toBe((await alphabot.raw('no_such_operation', {})).text);
+    const back = await w.client('alice').call<{ doc: { rev: number; expires_at?: string; deleted: boolean } }>('restore', { id });
     expect(back.doc).toMatchObject({ rev: 3, deleted: false });
     expect(Date.parse(back.doc.expires_at!)).toBeGreaterThan(h.clock.now() + 13 * 86400000);
     expect((await alphabot.call<ReadResult>('read', { id })).content).toBe('# Task\n\nready\n');
@@ -86,8 +87,10 @@ describe('janitor', () => {
     expect(count('SELECT count(*) AS n FROM documents WHERE id = ?', old.doc!.id)).toBe(0);
     expect(count('SELECT count(*) AS n FROM revisions WHERE doc_id = ?', old.doc!.id)).toBe(0);
     expect(count("SELECT count(*) AS n FROM blobs WHERE text LIKE '%zqtrashcanary%'")).toBe(0);
-    await expectCode(hermes.call('restore', { id: old.doc!.id }), 'not_found');
-    expect((await hermes.call<{ doc: { path: string } }>('restore', { id: young.doc!.id })).doc.path).toBe('young.md');
+    // restore by a superadmin (outside the agent core since 1.20): the purged one is gone for everyone.
+    const alice = w.client('alice');
+    await expectCode(alice.call('restore', { id: old.doc!.id }), 'not_found');
+    expect((await alice.call<{ doc: { path: string } }>('restore', { id: young.doc!.id })).doc.path).toBe('young.md');
   });
 
   it('spaces without trash_retention_days keep the trash forever', async () => {
@@ -95,7 +98,7 @@ describe('janitor', () => {
     await hermes.call('delete', { id: d.doc!.id });
     h.clock.advanceDays(80);
     expect(janitor().purged).toBe(0);
-    expect((await hermes.call<{ doc: { path: string } }>('restore', { id: d.doc!.id })).doc.path).toBe('keep.md');
+    expect((await w.client('alice').call<{ doc: { path: string } }>('restore', { id: d.doc!.id })).doc.path).toBe('keep.md');
   });
 
   it('cleans idempotency after 7 days, expired sessions, read audit rows after 180 days; write audit stays', async () => {

@@ -23,8 +23,6 @@ describe('documents', () => {
   beforeEach(async () => {
     h = await startHarness();
     w = buildWorld(h);
-    // These tests use operations outside the agent core (1.20) as these agents: they get the full tool set.
-    w.fullSet('alice-helper', 'alphabot');
     hermes = w.client('alice-helper');
     claude = w.client('alice-assistant');
     alphabot = w.client('alphabot');
@@ -156,7 +154,10 @@ describe('documents', () => {
       await expectCode(hermes.call('write', { space: 'shared', path: 'img/logo.txt', content: 'text', expected_rev: 1, message: 'x' }), 'unsupported', {
         reason: 'kind_mismatch',
       });
-      await expectCode(hermes.call('diff', { id: r.doc!.id, from: 1 }), 'unsupported');
+      // diff is outside the agent core (1.20): unknown-operation answer for the plain agent; a superadmin gets
+      // unsupported for a file.
+      expect((await hermes.raw('diff', { id: r.doc!.id, from: 1 })).text).toBe((await hermes.raw('no_such_operation', {})).text);
+      await expectCode(w.client('alice').call('diff', { id: r.doc!.id, from: 1 }), 'unsupported');
       await expectCode(hermes.call('write', { space: 'shared', path: 'x.bin', content: 'a', content_base64: 'YQ==', message: 'x' }), 'invalid_input');
     });
   });
@@ -260,10 +261,13 @@ describe('documents', () => {
     it('diff unified and stat', async () => {
       const r = await write(hermes, 'd.md', 'a\nb\nc\n');
       await write(hermes, 'd.md', 'a\nB\nc\nd\n', { expected_rev: 1 });
-      const u = await hermes.call<{ diff: string; added: number; removed: number; from: number; to: number }>('diff', { id: r.doc!.id, from: 1 });
+      // diff is outside the agent core (1.20): the plain writer gets the unknown-operation answer; a superadmin diffs.
+      expect((await hermes.raw('diff', { id: r.doc!.id, from: 1 })).text).toBe((await hermes.raw('no_such_operation', {})).text);
+      const alice = w.client('alice');
+      const u = await alice.call<{ diff: string; added: number; removed: number; from: number; to: number }>('diff', { id: r.doc!.id, from: 1 });
       expect(u).toMatchObject({ from: 1, to: 2, added: 2, removed: 1, truncated: false });
       expect(u.diff).toContain('-b\n+B');
-      const s = await hermes.call<{ diff?: string }>('diff', { id: r.doc!.id, from: 2, to: 1, format: 'stat' });
+      const s = await alice.call<{ diff?: string }>('diff', { id: r.doc!.id, from: 2, to: 1, format: 'stat' });
       expect(s).toMatchObject({ from: 2, to: 1, added: 1, removed: 2 });
       expect(s.diff).toBeUndefined();
     });
@@ -309,6 +313,10 @@ describe('documents', () => {
       const r = await write(hermes, 'notes.md', 'x\n');
       await hermes.call('delete', { id: r.doc!.id });
       await w.client('alice').call('admin_space_update', { slug: 'shared', protected_paths: ['AGENTS.md'] });
+      // The subject is restore, outside the agent core (1.20): the plain agent gets the unknown-operation answer;
+      // the routing is checked with the same agent given the full tool set (its role in shared is unchanged).
+      expect((await hermes.raw('restore', { id: r.doc!.id })).text).toBe((await hermes.raw('no_such_operation', {})).text);
+      w.fullSet('alice-helper');
       await expectCode(hermes.call('restore', { id: r.doc!.id, path: 'AGENTS.md' }), 'forbidden', { reason: 'review_required' });
       await expectCode(hermes.call('restore', { id: RANDOM_ID }), 'not_found');
       expect((await hermes.call<{ doc: { path: string } }>('restore', { id: r.doc!.id })).doc.path).toBe('notes.md');
@@ -332,7 +340,8 @@ describe('documents', () => {
       expect(used()).toBe(2);
       await hermes.call('delete', { id: r.doc!.id });
       expect(used()).toBe(0);
-      await hermes.call('restore', { id: r.doc!.id });
+      // restore is outside the agent core (1.20): a superadmin restores.
+      await w.client('alice').call('restore', { id: r.doc!.id });
       expect(used()).toBe(2);
     });
   });
@@ -367,6 +376,10 @@ describe('documents', () => {
   describe('spaces.agents_md', () => {
     it('is returned only with read on AGENTS.md itself', async () => {
       await write(claude, 'AGENTS.md', '# Shared rules\n');
+      // The subject is spaces, outside the agent core (1.20): plain agents get the unknown-operation answer; the
+      // agents_md rule is checked with alphabot and alice-helper given the full tool set (their roles unchanged).
+      expect((await alphabot.raw('spaces', {})).text).toBe((await alphabot.raw('no_such_operation', {})).text);
+      w.fullSet('alphabot', 'alice-helper');
       const agentsOf = async (c: Client) =>
         (await c.call<{ spaces: { slug: string; agents_md?: { rev: number; content: string; truncated: boolean } }[] }>('spaces')).spaces.find(
           (s) => s.slug === 'shared',
