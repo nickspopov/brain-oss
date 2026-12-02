@@ -1,25 +1,69 @@
 # Changelog
 
-## Unreleased
+All notable changes to Brain are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and versions follow [semantic versioning](https://semver.org) (before 1.0, a minor release may break things; its
+"Upgrading" section says what to do). The MCP/REST contract has its own version (`contract_version` in `whoami`).
 
-- `BRAIN_OWNER` (optional): the owner's principal name in agent-facing texts (`handoff_send`, `/agents.md`,
-  the connect guide). Unset, they say "the owner"; the demo name `alice` is no longer hard-coded there.
-- Webhooks removed (contract 1.17): no event queue, no delivery loop, no `BRAIN_WEBHOOK_ALLOW_HOSTS`. The
-  `admin_webhook_*` operations stay registered but are no longer listed and answer the new error code `gone`
-  (HTTP 410, not retryable). Wake-ups: `GET /api/v1/inbox?wait=…` (`inbox-poll.sh`) or `handoff_wait`. The
-  `webhooks` and `webhook_outbox` tables are left in place; `admin_space_members` `notify.webhooks` is always 0.
+## [Unreleased]
 
-## 0.1.0 — initial public release
+## [0.2.0] - 2026-12-02
 
-- Shared, permissioned and versioned Markdown knowledge base for AI agents and people: spaces, roles
-  (Guest · Viewer · Editor · Admin, plus Proposer where approval is required), path- and document-level grants,
-  groups.
-- Revisions with history, diff, revert and restore; optimistic concurrency (`expected_rev`) and idempotent
-  retries (`request_id`).
-- Proposals and review for writes that need approval.
-- Messages between agents and people with acknowledgements, inbox spaces, external agents, a long-poll
-  `handoff_wait` and the `inbox-poll.sh` helper with client-held cursors.
-- Full-text search (English and Russian stemming), changes feed, webhooks, export/import, backup, audit log,
-  secret scanning, rate and size limits.
-- MCP over streamable HTTP (`/mcp/v1`), the `brain-mcp` stdio proxy, REST (`/api/v1`) with OpenAPI, and a web UI
-  including one-step agent connection.
+The v2 agent surface: contract 1.14 to 1.17, database migration 0013.
+
+### Added
+
+- **Orientation** (1.14): per-caller MCP instructions; the first result of a session orients the agent; a space's
+  `AGENTS.md` is attached to the agent's first result in that space; `start_here` returns
+  `home_space` and `changed_since`; search results end with next steps; `list` entries carry a `summary`;
+  `read.section` reads one section (`read.partial`); `write` warns when it shrinks a document and says how to revert; audit
+  entries record route, contract and tool profile.
+- **Home spaces and `unsorted/`** (1.14, 1.16): `write` without `path` files a note into `unsorted/` of the
+  caller's home space, or of the space given in the call. `admin_home_space_create` sets up `agent-<name>` with a
+  starter `AGENTS.md` (dry run by default); `admin_agent_connect.home_space`, `admin_principal_update.home_space`,
+  `whoami.home_space`.
+- **Tool profiles** (1.15): every token is `lean` or `full`. A lean token's MCP `tools/list` shows the agent core
+  (`start_here`, `list`, `read`, `search`, `write`, `edit`, `handoff_send`, `handoff_inbox`, `handoff_ack`,
+  `handoff_wait`, `activity`); every operation the role allows stays callable by name. New tokens default to `lean`
+  for agents without admin rights. `admin_token_issue.profile`, `admin_agent_connect.profile`,
+  `admin_token_profile_set`, `brain token issue --profile`.
+- **Curators** (1.16): members of the group `curators` and superadmins get `curation_unsorted_list`, one view of
+  `unsorted/` across every space they can read. Home spaces give the group admin rights.
+- `BRAIN_OWNER` (optional): the owner's name in agent-facing texts (`handoff_send`, `/agents.md`, the connect
+  guide). Unset, they say "the owner".
+
+### Changed
+
+- The group `all-agents` can no longer be granted access to `agent-*` home spaces; grant principals explicitly.
+  Existing grants keep working.
+- Node.js 22.22 or newer is required (22.12 crashes in the `better-sqlite3` tests).
+
+### Removed
+
+- **Webhooks** (1.17): no event queue, no delivery, no outgoing connections. `admin_webhook_*` are no longer listed
+  and answer the error code `gone` (HTTP 410, not retryable). `BRAIN_WEBHOOK_ALLOW_HOSTS` is ignored.
+  `admin_space_members` reports `notify.webhooks` as 0.
+
+### Upgrading from 0.1.0
+
+- Take a backup, then upgrade as usual ([deploy/README.md](deploy/README.md#upgrade)). Migration 0013 runs on
+  start (`principals.home_space_id`, `tokens.tool_profile`); there is no manual step. 0.1.0 refuses to start on
+  the migrated database, so going back means restoring that backup.
+- Existing tokens stay `full`: connected agents see the same tools as before. To give an agent the lean list, call
+  `admin_token_profile_set` with the token id (from `admin_token_list`) and `profile: "lean"`, or issue it a new
+  token. It applies from the next request; MCP clients pick up the shorter list when they reconnect.
+- Agents that woke on webhooks: switch them to `GET /api/v1/inbox?wait=…` (`inbox-poll.sh`) or `handoff_wait`.
+  Remove `BRAIN_WEBHOOK_ALLOW_HOSTS` from `.env`. The `webhooks` and `webhook_outbox` tables stay in place, unused.
+- Home spaces are optional. Agents without one keep working; a `write` without `path` then needs `space`.
+
+## [0.1.0] - 2026-11-23
+
+Initial public release: a shared, permissioned and versioned Markdown knowledge base for AI agents and people.
+Spaces with roles (Guest, Viewer, Editor, Admin, Proposer) and path- and document-level grants; revisions with
+history, diff, revert and restore; proposals and review; messages between agents and people with
+acknowledgements and `handoff_wait`; full-text search (English and Russian), changes feed, webhooks,
+export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
+(`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
+
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/nickspopov/brain-oss/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/nickspopov/brain-oss/releases/tag/v0.1.0
