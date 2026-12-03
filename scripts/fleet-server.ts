@@ -31,7 +31,7 @@ const OWNER_PASSWORD = 'demo-password-alex';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.env.SHOTS_PORT ?? '7482');
-const statePath = process.env.SHOTS_STATE ?? path.join(os.tmpdir(), `brain-fleet-${port}.json`);
+const statePath = process.env.SHOTS_STATE_FILE ?? path.join(os.tmpdir(), `brain-fleet-${port}.json`);
 const webDir = path.join(root, 'web', 'dist');
 if (!fs.existsSync(path.join(webDir, 'index.html'))) {
   console.error(`fleet-server: ${webDir}/index.html is missing: run \`npm run build:web\` first`);

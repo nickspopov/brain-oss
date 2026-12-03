@@ -1,6 +1,9 @@
 // Screenshot tour on the fleet seed: the owner's main screens, one PNG per screen and project
 // (desktop/phone × light/dark). Full page up to four screens high. A failing step is recorded in INDEX.md
 // and the tour goes on; the run fails at the end listing the steps that did not make it.
+// Every screen also goes through the overflow probe (overflow-probe.js, spec §5.2/§5.3) at the project's width
+// (1440 desktop, 390 phone) and, on desktop, again at 1000. Failures (P/X/B/W/T/O/V) and policy truncations (E/C)
+// go into INDEX.md and probe-report.txt; with SHOTS_PROBE=fail (the default) any failure fails the run.
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
@@ -10,9 +13,14 @@ interface State {
   present: number;
   users: Record<string, string>;
 }
-const state = (): State => JSON.parse(fs.readFileSync(process.env.SHOTS_STATE ?? '', 'utf8')) as State;
+const state = (): State => JSON.parse(fs.readFileSync(process.env.SHOTS_STATE_FILE ?? '', 'utf8')) as State;
 const OUT = process.env.SHOTS_OUT ?? path.resolve(import.meta.dirname, '..', '..', 'artifacts', 'screenshots-fleet');
 const MAX_SCREENS = 4;
+const QUIET = process.env.SHOTS_STATE === 'quiet';
+const PROBE_MODE = process.env.SHOTS_PROBE ?? 'fail';
+const PROBE_FILE = path.join(import.meta.dirname, 'overflow-probe.js');
+/** Extra widths probed on desktop projects besides the project's own (spec §5.3: 1440, 1000 and 390). */
+const DESKTOP_EXTRA_WIDTHS = [1000];
 
 async function settle(page: Page): Promise<void> {
   await page.waitForLoadState('networkidle');
@@ -22,13 +30,55 @@ async function settle(page: Page): Promise<void> {
   await page.waitForTimeout(150);
 }
 
+interface ProbeRun {
+  width: number;
+  bad: string[];
+  info: string[];
+}
 interface Entry {
   file: string;
   route: string;
   description: string;
+  probe: ProbeRun[];
 }
 
-async function shot(page: Page, info: TestInfo, entries: Entry[], name: string, description: string): Promise<void> {
+/** Runs the probe on the settled page (the init script defines window.__probeRun). */
+async function probeNow(page: Page): Promise<ProbeRun> {
+  const r = await page.evaluate(() => {
+    const w = window as unknown as { __probeRun?: () => { w: number; bad: string[]; info: string[] } };
+    if (!w.__probeRun) throw new Error('overflow probe not loaded');
+    return w.__probeRun();
+  });
+  return { width: r.w, bad: r.bad, info: r.info };
+}
+
+/** The probe at the current viewport and, on desktop, at each extra width (the viewport is restored afterwards). */
+async function probeScreen(page: Page, phone: boolean): Promise<ProbeRun[]> {
+  if (PROBE_MODE === 'off') return [];
+  const runs = [await probeNow(page)];
+  if (phone) return runs;
+  const base = page.viewportSize() ?? { width: 1440, height: 900 };
+  try {
+    for (const width of DESKTOP_EXTRA_WIDTHS) {
+      await page.setViewportSize({ width, height: base.height });
+      await page.waitForTimeout(200);
+      runs.push(await probeNow(page));
+    }
+  } finally {
+    await page.setViewportSize(base);
+  }
+  return runs;
+}
+
+/** Identical lines of one run counted once: "line (×n)". */
+function tally(lines: string[]): string[] {
+  const n = new Map<string, number>();
+  for (const l of lines) n.set(l, (n.get(l) ?? 0) + 1);
+  return [...n].map(([l, k]) => (k > 1 ? `${l} (×${k})` : l));
+}
+const mdCell = (t: string): string => t.replace(/\|/g, '\\|').replace(/`/g, "'");
+
+async function shot(page: Page, info: TestInfo, entries: Entry[], name: string, description: string, phone: boolean): Promise<void> {
   await settle(page);
   const file = `${String(entries.length + 1).padStart(2, '0')}-${name}.png`;
   await page.mouse.move(0, 0);
@@ -46,17 +96,23 @@ async function shot(page: Page, info: TestInfo, entries: Entry[], name: string, 
     await page.setViewportSize({ width: base.width, height: Math.min(base.height + extra, base.height * MAX_SCREENS) });
     await page.waitForTimeout(150);
   }
-  await page.screenshot({ path: path.join(OUT, info.project.name, file), animations: 'disabled', caret: 'hide' });
-  if (extra > 0) await page.setViewportSize(base);
+  await page.screenshot({ path: path.join(OUT, folder(info), file), animations: 'disabled', caret: 'hide' });
+  if (extra > 0) {
+    await page.setViewportSize(base);
+    await page.waitForTimeout(150);
+  }
+  const probe = await probeScreen(page, phone);
   const u = new URL(page.url());
-  entries.push({ file, route: decodeURIComponent(u.pathname + u.search), description });
+  entries.push({ file, route: decodeURIComponent(u.pathname + u.search), description, probe });
 }
+
+const folder = (info: TestInfo): string => (QUIET ? `quiet-${info.project.name}` : info.project.name);
 
 const doc = (space: string, p: string) => `/s/${space}/d/${p}`;
 const FERRY_SPEC = 'specs/payments/stripe-connect/onboarding-flow-for-marketplace-sellers-v3.md';
 
 test('owner tour', async ({ page }, info) => {
-  const dir = path.join(OUT, info.project.name);
+  const dir = path.join(OUT, folder(info));
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   const entries: Entry[] = [];
@@ -70,7 +126,7 @@ test('owner tour', async ({ page }, info) => {
           await settle(page);
           await fn();
         }
-        await shot(page, info, entries, name, description);
+        await shot(page, info, entries, name, description, phone);
       });
     } catch (e) {
       failures.push(`${name}: ${(e as Error).message.split('\n')[0]}`);
@@ -78,6 +134,11 @@ test('owner tour', async ({ page }, info) => {
   };
   const visit = (url: string, name: string, description: string) => step(name, description, undefined, url);
 
+  if (PROBE_MODE !== 'off') {
+    // The tour calls the probe itself once a screen has settled; the probe's own run on `load` is skipped.
+    await page.addInitScript(() => void ((window as unknown as { __probeManual: boolean }).__probeManual = true));
+    await page.addInitScript({ path: PROBE_FILE });
+  }
   await page.clock.install({ time: state().present });
   await page.goto('/login');
   await page.getByLabel('Name').fill('alex');
@@ -85,62 +146,120 @@ test('owner tour', async ({ page }, info) => {
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('button', { name: /^Account menu/ })).toBeVisible();
 
-  await visit('/', 'home', 'Home (index route): the spaces list.');
-  if (phone) await step('nav-drawer', 'Phone: the navigation drawer (☰) open.', async () => void (await page.getByRole('button', { name: 'Menu' }).first().click()), '/');
-  await visit('/inbox', 'inbox', 'Inbox: mail to the owner.');
-  await step('inbox-thread-ru', 'Inbox: a Russian message from steward opened.', async () => {
-    await page.getByRole('button', { name: /Отменить второй стриминговый/ }).first().click();
-  }, '/inbox');
-  await step('inbox-new-message', 'Inbox → New message: the To picker.', async () => {
-    await page.getByRole('button', { name: 'New message' }).click();
-    await page.getByRole('combobox', { name: 'To' }).fill('co');
-  }, '/inbox');
-  await visit('/s/proj-hive', 'space-project', 'A project space (Hive) with messages on.');
-  await visit('/s/proj-atlas/messages', 'space-messages', 'Atlas → Messages: every conversation in the space.');
-  await step('space-thread-7', 'Atlas → Messages: the 7-message thread coder ↔ atlas-lead.', async () => {
-    await page.getByRole('button', { name: /How did you run design round 2/ }).first().click();
-  }, '/s/proj-atlas/messages');
-  await visit('/s/agent-steward', 'agent-home', 'An agent home (agent-steward) with unsorted/ notes, some older than 14 days.');
-  await visit(doc('proj-atlas', 'round-2/retro-2026-11-28.md'), 'doc-russian', 'A long Russian document with headings and a table.');
-  await visit(doc('proj-hive', 'notes/metric-c-2026-12-02-after-d-lean.md'), 'doc-long-path', 'English doc with a long path, tables and a code block.');
-  await visit(doc('proj-ferry', FERRY_SPEC), 'doc-very-long-path', 'A spec 4 folders deep with a 60-character file name.');
-  await visit(doc('proj-hive', 'architecture/overview.md'), 'doc-code', 'Document with diagrams in code blocks and a table.');
-  await visit('/s/proj-hive/history/backlog.md', 'history-40', 'History of a document with 40 revisions.');
-  await step('history-diff', 'History: “What changed” of revision 20 (the compare box at the top shows it).', async () => {
-    await page.getByRole('button', { name: 'What changed' }).nth(20).click();
-  }, '/s/proj-hive/history/backlog.md');
-  await visit('/s/proj-atlas/edit/round-2/retro-2026-11-28.md', 'editor', 'Editor on the Russian document.');
-  await visit('/feed', 'feed', 'Activity feed.');
-  await visit('/feed?attention=1', 'feed-attention', 'Activity feed: needs attention.');
-  await visit('/proposals', 'proposals', 'Proposals: three open.');
-  await step('proposal-detail', 'A proposal with its diff (long path).', async () => {
-    await page.locator('main a[href^="/proposals/"]').filter({ hasText: /onboarding/ }).first().click();
-  }, '/proposals');
-  await visit('/search?q=payout', 'search', 'Search “payout” across spaces.');
-  await visit('/admin/agents', 'agents', 'People & agents: the agents list.');
-  await visit('/admin/agents/coder', 'agent-page', 'An agent’s page (coder): overview.');
-  await visit('/admin/agents/coder/access', 'agent-access', 'An agent’s page → Access.');
-  await visit('/admin/agents/ext-oskar-agent', 'agent-external', 'The external agent.');
-  await visit('/admin/agents/old-indexer', 'agent-disabled', 'The disabled agent.');
-  await visit('/admin/groups', 'groups', 'Groups.');
-  await visit('/admin/audit', 'audit', 'Audit: newest rows (the owner’s own page loads in this tour come first).');
-  await visit('/admin/audit?principal=coder', 'audit-by-agent', 'Audit filtered by principal: “what did coder do”.');
-  await visit('/s/proj-hive/members', 'space-members', 'Space → Members.');
-  await visit('/s/proj-hive/settings', 'space-settings', 'Space → Settings.');
-  await visit('/admin/settings', 'admin-settings', 'Administration → Settings (archived spaces).');
+  if (QUIET) {
+    // Quiet-state seed (SHOTS_STATE=quiet): the owner has answered every message, decided every proposal and sorted
+    // the old notes. The screens where that shows; Today's quiet state joins with W7.
+    await visit('/', 'home', 'Home (index route), quiet seed.');
+    await visit('/inbox', 'inbox', 'Inbox, quiet seed: nothing open for the owner.');
+    await visit('/proposals', 'proposals', 'Proposals, quiet seed: none open.');
+    await visit('/feed', 'feed', 'Activity feed, quiet seed.');
+    await visit('/s/agent-steward', 'agent-home', 'An agent home (agent-steward), quiet seed: old notes sorted out of unsorted/.');
+  } else {
+    await visit('/', 'home', 'Home (index route): the spaces list.');
+    if (phone) await step('nav-drawer', 'Phone: the navigation drawer (☰) open.', async () => void (await page.getByRole('button', { name: 'Menu' }).first().click()), '/');
+    await visit('/inbox', 'inbox', 'Inbox: mail to the owner.');
+    await step('inbox-thread-ru', 'Inbox: a Russian message from steward opened.', async () => {
+      await page.getByRole('button', { name: /Отменить второй стриминговый/ }).first().click();
+    }, '/inbox');
+    await step('inbox-new-message', 'Inbox → New message: the To picker.', async () => {
+      await page.getByRole('button', { name: 'New message' }).click();
+      await page.getByRole('combobox', { name: 'To' }).fill('co');
+    }, '/inbox');
+    await visit('/s/proj-hive', 'space-project', 'A project space (Hive) with messages on.');
+    await visit('/s/proj-atlas/messages', 'space-messages', 'Atlas → Messages: every conversation in the space.');
+    await step('space-thread-7', 'Atlas → Messages: the 7-message thread coder ↔ atlas-lead.', async () => {
+      await page.getByRole('button', { name: /How did you run design round 2/ }).first().click();
+    }, '/s/proj-atlas/messages');
+    await visit('/s/agent-steward', 'agent-home', 'An agent home (agent-steward) with unsorted/ notes, some older than 14 days.');
+    await visit(doc('proj-atlas', 'round-2/retro-2026-11-28.md'), 'doc-russian', 'A long Russian document with headings and a table.');
+    await visit(doc('proj-hive', 'notes/metric-c-2026-12-02-after-d-lean.md'), 'doc-long-path', 'English doc with a long path, tables and a code block.');
+    await visit(doc('proj-ferry', FERRY_SPEC), 'doc-very-long-path', 'A spec 4 folders deep with a 60-character file name.');
+    await visit(doc('proj-hive', 'architecture/overview.md'), 'doc-code', 'Document with diagrams in code blocks and a table.');
+    await visit('/s/proj-hive/history/backlog.md', 'history-40', 'History of a document with 40 revisions.');
+    await step('history-diff', 'History: “What changed” of revision 20 (the compare box at the top shows it).', async () => {
+      await page.getByRole('button', { name: 'What changed' }).nth(20).click();
+    }, '/s/proj-hive/history/backlog.md');
+    await visit('/s/proj-atlas/edit/round-2/retro-2026-11-28.md', 'editor', 'Editor on the Russian document.');
+    await visit('/feed', 'feed', 'Activity feed.');
+    await visit('/feed?attention=1', 'feed-attention', 'Activity feed: needs attention.');
+    await visit('/proposals', 'proposals', 'Proposals: three open.');
+    await step('proposal-detail', 'A proposal with its diff (long path).', async () => {
+      await page.locator('main a[href^="/proposals/"]').filter({ hasText: /onboarding/ }).first().click();
+    }, '/proposals');
+    await visit('/search?q=payout', 'search', 'Search “payout” across spaces.');
+    await visit('/admin/agents', 'agents', 'People & agents: the agents list.');
+    await visit('/admin/agents/coder', 'agent-page', 'An agent’s page (coder): overview.');
+    await visit('/admin/agents/coder/access', 'agent-access', 'An agent’s page → Access.');
+    await visit('/admin/agents/ext-oskar-agent', 'agent-external', 'The external agent.');
+    await visit('/admin/agents/old-indexer', 'agent-disabled', 'The disabled agent.');
+    await visit('/admin/groups', 'groups', 'Groups.');
+    await visit('/admin/audit', 'audit', 'Audit: newest rows (the owner’s own page loads in this tour come first).');
+    await visit('/admin/audit?principal=coder', 'audit-by-agent', 'Audit filtered by principal: “what did coder do”.');
+    await visit('/s/proj-hive/members', 'space-members', 'Space → Members.');
+    await visit('/s/proj-hive/settings', 'space-settings', 'Space → Settings.');
+    await visit('/admin/settings', 'admin-settings', 'Administration → Settings (archived spaces).');
+
+  }
+
+  const nBad = entries.reduce((n, e) => n + e.probe.reduce((k, r) => k + r.bad.length, 0), 0);
+  const nInfo = entries.reduce((n, e) => n + e.probe.reduce((k, r) => k + r.info.length, 0), 0);
+  const probeFails = entries.flatMap((e) => e.probe.flatMap((r) => tally(r.bad).map((b) => `${e.file} @ ${r.width}: ${b}`)));
+  const probeCell = (e: Entry): string =>
+    e.probe.length ? e.probe.map((r) => `${r.width}: ${r.bad.length ? `**${r.bad.length} ✗**` : '0'} / ${r.info.length} E/C`).join(' · ') : '—';
+  const probeSection = (): string[] => {
+    if (PROBE_MODE === 'off') return ['## Overflow probe', '', 'Not run (SHOTS_PROBE=off).', ''];
+    const widths = [...new Set(entries.flatMap((e) => e.probe.map((r) => r.width)))].join(', ');
+    const out = [
+      '## Overflow probe',
+      '',
+      `Rules: spec §5.2 (\`overflow-probe.js\`). Widths: ${widths}. Mode: \`SHOTS_PROBE=${PROBE_MODE}\`${PROBE_MODE === 'fail' ? ' (any failure fails the run)' : ' (failures listed, the run does not fail on them)'}.`,
+      `Overflow failures (P/X/B/W/T/O/V): **${nBad}** · policy truncations (E/C, for review): ${nInfo}. Full list: [probe-report.txt](probe-report.txt).`,
+      '',
+    ];
+    for (const e of entries) {
+      for (const r of e.probe) {
+        if (!r.bad.length && !r.info.length) continue;
+        out.push(`### ${e.file} @ ${r.width}`, '');
+        out.push(...tally(r.bad).map((b) => `- ✗ \`${mdCell(b)}\``));
+        if (r.info.length) out.push('', `<details><summary>${r.info.length} policy truncations (E/C)</summary>`, '', ...tally(r.info).map((i) => `- \`${mdCell(i)}\``), '', '</details>');
+        out.push('');
+      }
+    }
+    return out;
+  };
+  const report = [
+    `Overflow probe — ${folder(info)} — ${entries.length} screens — rules in web/screenshots/overflow-probe.js (spec §5.2)`,
+    `TOTAL overflow findings (P/X/B/W/T/O/V): ${nBad}`,
+    `Policy truncations listed for review (E ellipsis, C clamp): ${nInfo}`,
+    '',
+    ...entries.flatMap((e) =>
+      e.probe.flatMap((r) => [
+        `${e.file} (${e.route}) @ ${r.width}: ${r.bad.length} overflow, ${r.info.length} policy truncations (E/C)`,
+        ...tally(r.bad).map((b) => `   ✗ ${b}`),
+        ...tally(r.info).map((i) => `      · ${i}`),
+      ]),
+    ),
+    '',
+  ];
+  if (PROBE_MODE !== 'off') fs.writeFileSync(path.join(dir, 'probe-report.txt'), report.join('\n'));
 
   const lines = [
-    `# Fleet tour — ${info.project.name}`,
+    `# Fleet tour — ${folder(info)}`,
     '',
     'Generated by `npm run screenshots:fleet` (scripts/fleet-server.ts + web/screenshots/fleet.spec.ts). Signed in as alex',
-    `(superadmin), clock 2026-12-03 10:00 UTC, Europe/Madrid. Full page up to ${MAX_SCREENS} screens high, @2x.`,
+    `(superadmin), clock 2026-12-03 10:00 UTC, Europe/Madrid. Full page up to ${MAX_SCREENS} screens high, @2x.${QUIET ? ' Seed: quiet state (SHOTS_STATE=quiet).' : ''}`,
     '',
-    '| # | File | Route | What it shows |',
-    '| --- | --- | --- | --- |',
-    ...entries.map((e, i) => `| ${i + 1} | [${e.file}](${e.file}) | \`${e.route}\` | ${e.description} |`),
+    '| # | File | Route | What it shows | Probe (width: failures / E·C) |',
+    '| --- | --- | --- | --- | --- |',
+    ...entries.map((e, i) => `| ${i + 1} | [${e.file}](${e.file}) | \`${e.route}\` | ${e.description} | ${probeCell(e)} |`),
     '',
     ...(failures.length ? ['## Steps that failed', '', ...failures.map((f) => `- ${f}`), ''] : []),
+    ...probeSection(),
   ];
   fs.writeFileSync(path.join(dir, 'INDEX.md'), lines.join('\n'));
+  if (PROBE_MODE === 'fail') {
+    const head = probeFails.slice(0, 20).join('\n');
+    expect.soft(nBad, `overflow probe failures (P/X/B/W/T/O/V), all in INDEX.md; SHOTS_PROBE=report lists them without failing:\n${head}`).toBe(0);
+  }
   expect(failures, 'tour steps that failed').toEqual([]);
 });
