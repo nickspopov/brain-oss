@@ -5,9 +5,9 @@
 import { decodeTime } from 'ulid';
 import { adminPrincipalList, type PrincipalView } from './admin.js';
 import type { Core } from './context.js';
-import { hasAdminCapability, isMessageOnly, visibleSpaces, type AccessContext } from './guard.js';
+import { hasAdminCapability, visibleSpaces, type AccessContext } from './guard.js';
 import { homeSpaceSlug } from './homespace.js';
-import { boxMessages, type MessageListRow } from './inbox.js';
+import { threadsFor } from './inbox.js';
 import { sendableRecipients } from './messages.js';
 import { profileGet } from './profiles.js';
 import { search } from './search/query.js';
@@ -109,25 +109,15 @@ function idAt(id: string): number {
 }
 
 /**
- * Threads of the caller for `jump` (§9.3.5 rules, as far as `jump` shows them): live messages the caller can read
- * in its inbox spaces (`boxMessages(…, 'all')` over the guarded `visible()`, every row checked with `roleAt`), with
- * every space that is message-only for the caller removed first (§9.0.2g). A thread is built from its eligible rows
+ * Threads of the caller for `jump` (§9.3.5 rules, as far as `jump` shows them): W3's thread index `threadsFor(ctx)`
+ * (src/core/inbox.ts) — live messages the caller can read in its visible inbox spaces over the guarded `visible()`,
+ * every space that is message-only for the caller skipped first (§9.0.2g). A thread is built from its eligible rows
  * only: title = subject of the oldest visible message by `id_at`, then id; participants = that message's sender
- * and recipient (names from the envelope); space = its space.
- * W3's `threadsFor(ctx, {match})` (src/core/inbox.ts) replaces this when it lands (W5-NOTES).
+ * and recipient (names from the envelope); space = its space. Matching stays on that title (ranked below).
  */
 function threadsForJump(ctx: AccessContext): JumpConversation[] {
-  const byThread = new Map<string, MessageListRow[]>();
-  for (const r of boxMessages(ctx, 'all', true)) {
-    const space = ctx.snapshot.spaceById.get(r.space_id);
-    if (!space || isMessageOnly(ctx, space)) continue;
-    const key = r.thread_id;
-    const list = byThread.get(key);
-    if (list) list.push(r);
-    else byThread.set(key, [r]);
-  }
   const out: JumpConversation[] = [];
-  for (const [threadId, rows] of byThread) {
+  for (const { thread_id: threadId, rows } of threadsFor(ctx)) {
     const oldest = rows.reduce((a, b) => {
       const ta = idAt(a.doc_id);
       const tb = idAt(b.doc_id);
