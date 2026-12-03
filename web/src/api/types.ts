@@ -27,6 +27,12 @@ export interface SpaceInfo {
   agents_md?: { rev: number; content: string; truncated: boolean };
   /** Only superadmins see archived spaces; hidden by default in the UI. */
   archived?: true;
+  /** Contract 1.21 (spec §9.2): an agent home under the home rule, with its owner's name. */
+  kind?: 'home';
+  home_of?: string;
+  /** Contract 1.21: the caller's own pin of this space and its dense position among the visible pins. */
+  pinned?: true;
+  pin_order?: number;
 }
 
 export type ListEntry = { type: 'folder'; path: string; children: number } | ({ type: 'doc' } & DocInfo);

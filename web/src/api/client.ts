@@ -72,6 +72,27 @@ export function setUnauthenticatedHandler(fn: () => void): void {
   onUnauthenticated = fn;
 }
 
+/**
+ * Reachability (spec §7, "Offline / 5xx on every call"): a request that cannot reach Brain (network failure) or gets a
+ * 5xx answer marks the server unreachable; any answer from the server's own envelope marks it reachable again. The
+ * shell shows one banner while it is unreachable; nothing is cleared.
+ */
+let reachable = true;
+const reachListeners = new Set<(ok: boolean) => void>();
+function setReachable(ok: boolean): void {
+  if (ok === reachable) return;
+  reachable = ok;
+  for (const l of reachListeners) l(ok);
+}
+export function isReachable(): boolean {
+  return reachable;
+}
+/** Subscribes to reachability changes; returns the unsubscribe function. */
+export function onReachability(listener: (ok: boolean) => void): () => void {
+  reachListeners.add(listener);
+  return () => void reachListeners.delete(listener);
+}
+
 async function request<T>(method: 'GET' | 'POST' | 'PUT', url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { [CLIENT_HEADER]: CLIENT_NAME, Accept: 'application/json' };
   // Bytes (file upload) are sent as is; everything else as JSON.
@@ -86,14 +107,17 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT', url: string, body?: un
       body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
     });
   } catch {
+    setReachable(false);
     throw new ApiError(0, { code: 'network', message: tx.errors.networkMessage, retryable: true });
   }
   let json: unknown;
   try {
     json = await res.json();
   } catch {
+    setReachable(res.status < 500);
     throw new ApiError(res.status, { code: 'internal', message: `HTTP ${res.status}`, retryable: res.status >= 500 });
   }
+  setReachable(res.status < 500);
   const env = json as { ok?: boolean; result?: unknown; error?: ApiErrorBody };
   if (env && env.ok === true) return env.result as T;
   const error = env?.error ?? { code: 'internal', message: `HTTP ${res.status}`, retryable: false };
@@ -102,7 +126,10 @@ async function request<T>(method: 'GET' | 'POST' | 'PUT', url: string, body?: un
   throw err;
 }
 
-/** Calls a registry operation. */
+/**
+ * Calls a registry operation. The area clients of UI v2 (`api/today.ts`, `api/library.ts`, `api/people.ts`,
+ * `api/manage.ts`) are built on this one function, so every call shares the headers, errors and reachability.
+ */
 export function call<T>(op: string, input: object = {}): Promise<T> {
   return request<T>('POST', `/api/v1/ops/${encodeURIComponent(op)}`, input);
 }

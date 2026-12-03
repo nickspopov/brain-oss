@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { en } from '../src/i18n/en';
+import { applyTheme, loadTheme, nextTheme, resolveTheme, saveTheme } from '../src/lib/theme';
 import { formatUntil } from '../src/lib/format';
 import { splitFrontmatter } from '../src/lib/frontmatter';
 import { segments } from '../src/lib/highlight';
@@ -69,5 +71,35 @@ describe('login redirect', () => {
     for (const bad of [null, 'https://evil.example', '//evil.example', '/\\evil.example', '/login?next=/x', 'javascript:alert(1)']) {
       expect(safeNext(bad)).toBe('/');
     }
+  });
+});
+
+describe('theme (data-theme on <html>)', () => {
+  afterEach(() => saveTheme('system'));
+  it('an explicit choice sets data-theme and the legacy .dark class; system removes data-theme', () => {
+    const root = document.documentElement;
+    saveTheme('dark');
+    expect(root.getAttribute('data-theme')).toBe('dark');
+    expect(root.classList.contains('dark')).toBe(true);
+    expect(loadTheme()).toBe('dark');
+    saveTheme('light');
+    expect(root.getAttribute('data-theme')).toBe('light');
+    expect(root.classList.contains('dark')).toBe(false);
+    saveTheme('system');
+    expect(root.hasAttribute('data-theme')).toBe(false);
+    expect(loadTheme()).toBe('system');
+    // jsdom has no matchMedia: system resolves to light.
+    expect(resolveTheme('system')).toBe('light');
+    applyTheme('system');
+    expect(root.classList.contains('dark')).toBe(false);
+  });
+  it('cycles system → light → dark → system', () => {
+    expect([nextTheme('system'), nextTheme('light'), nextTheme('dark')]).toEqual(['light', 'dark', 'system']);
+  });
+});
+
+describe('i18n areas', () => {
+  it('en imports every UI v2 area file (each owned by its screen item)', () => {
+    for (const area of ['today', 'library', 'people', 'manage'] as const) expect(typeof en[area]).toBe('object');
   });
 });

@@ -1,6 +1,11 @@
 // All user-visible UI text (interfaces are always in English). A plain dictionary without
 // an i18n library: another locale is another object of type `Strings`, chosen in `index.ts`.
 
+import { library } from './en/library';
+import { manage } from './en/manage';
+import { people } from './en/people';
+import { today } from './en/today';
+
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 export const en = {
@@ -88,6 +93,54 @@ export const en = {
     segments: 'Segments “.”, “..” and empty segments are not allowed.',
   },
 
+  /** The app shell (W6): sidebar, phone tab bar, top bar, account menu, Manage's task list, shared states. */
+  shell: {
+    brand: 'Brain',
+    navigation: 'Navigation',
+    tabs: 'Sections',
+    find: 'Find',
+    findKeys: '⌘K',
+    today: 'Today',
+    library: 'Library',
+    people: 'People & agents',
+    search: 'Search',
+    manage: 'Manage',
+    activity: 'All activity',
+    allActivity: 'All activity →',
+    waitingCount: (n: number) => `waiting for you: ${n}`,
+    waitingParts: (messages: number, proposals: string) => `messages: ${messages} · open proposals: ${proposals}`,
+    spaces: 'Spaces',
+    allSpaces: (n: number) => `All spaces · ${n}`,
+    noSpaces: 'No spaces available.',
+    newSpace: '+ New space',
+    theme: { system: 'Theme: system', light: 'Theme: light', dark: 'Theme: dark' },
+    accountMenu: 'Account menu',
+    account: 'Account',
+    logout: 'Log out',
+    back: 'Back',
+    breadcrumb: 'Breadcrumb',
+    offline: (s: number) => `Brain is not reachable · retrying in ${s} s`,
+    offlineNow: 'Brain is not reachable · retrying…',
+    retryNow: 'Retry now',
+    notFoundHint: 'It does not exist, or you cannot see it.',
+    backToToday: 'Back to Today',
+    findSomething: 'Find something',
+    manageTitle: 'Manage',
+    manageLede: 'Tasks for administrators of this Brain.',
+    manageGroups: { people: 'People and agents', access: 'Access', brain: 'This Brain' },
+    tasks: {
+      connect: ['Connect an agent', 'Create an agent, its access and its config in one go.'],
+      people: ['People & agents', 'Everyone in this Brain; pause, remove, tokens.'],
+      groups: ['Groups', 'Named sets of agents and people for sharing spaces.'],
+      access: ['Who can see…', 'Explain what someone can read or change, and why.'],
+      audit: ['What did … do?', 'Every call to Brain, by person, agent, space and time.'],
+      newSpace: ['New space', 'A place for documents with its own members.'],
+      spaces: ['Spaces', 'All spaces, their members and settings.'],
+      settings: ['Settings', 'The guide for agents and archived spaces.'],
+    },
+  },
+
+  // Legacy shell strings (components/Layout.tsx); removed with Layout when the new shell lands.
   layout: {
     theme: { system: 'Theme: system', light: 'Theme: light', dark: 'Theme: dark' },
     navigation: 'Navigation',
@@ -948,6 +1001,12 @@ export const en = {
     disableAgent: (agent: boolean) => (agent ? 'Disable agent' : 'Disable person'),
     enable: 'Enable',
   },
+
+  // The UI v2 areas (spec §10.1): one file each, owned by the item that builds the screen.
+  today,
+  library,
+  people,
+  manage,
 };
 
 export type Strings = typeof en;
