@@ -1,0 +1,31 @@
+# ui-lint exceptions (spec §10.3). Format: "path:line reason" or "path:* reason". Must be empty at v0.6.0.
+# W6 (03.12): screens owned by W7–W10 still use Tailwind palette classes; each owner removes its line when the
+# screen is rebuilt on web/src/ui (a stale line only warns). No new whole-file entries.
+web/src/components/admin.tsx:* legacy screen, rebuilt on the tokens by W10
+web/src/pages/AccountPage.tsx:* legacy screen, rebuilt on the tokens by W10
+web/src/pages/SearchPage.tsx:* legacy screen, rebuilt on the tokens by W10
+web/src/pages/admin/AccessAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
+web/src/pages/admin/AuditAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
+web/src/pages/admin/ConnectAgent.tsx:* legacy screen, rebuilt on the tokens by W10
+web/src/pages/admin/PrincipalsAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
+web/src/pages/admin/SettingsAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
+web/src/pages/InboxPage.tsx:* legacy screen, rebuilt on the tokens by W7
+web/src/pages/ProposalsPage.tsx:* legacy screen, rebuilt on the tokens by W7
+web/src/components/CodeEditor.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/components/DocActions.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/components/GrantsPanel.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/components/Tree.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/components/UploadForm.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/components/edit.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/pages/DocPage.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/pages/EditPage.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/pages/ExportPage.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/pages/HistoryPage.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/pages/NewSpacePage.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/pages/SpacePage.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/pages/SpacesPage.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/pages/TrashPage.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/pages/space/SpaceMembers.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/pages/space/SpaceSettings.tsx:* legacy screen, rebuilt on the tokens by W8
+web/src/pages/FeedPage.tsx:* legacy screen, rebuilt on the tokens by W9
+web/src/styles.css:105 dark-theme contrast fix for the legacy screens' text-zinc-500; removed with the last legacy screen

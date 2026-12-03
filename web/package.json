@@ -10,7 +10,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.smoke.json --noEmit",
     "test": "vitest run",
     "ci": "npm run typecheck && npm run lint && npm run test && npm run build && npm run smoke",
-    "lint": "node ../node_modules/eslint/bin/eslint.js .",
+    "lint": "node ../node_modules/eslint/bin/eslint.js . && node ../scripts/ui-lint.mjs",
     "smoke": "playwright test",
     "screenshots": "playwright test -c playwright.screenshots.config.ts",
     "screenshots:fleet": "playwright test -c playwright.fleet.config.ts"
