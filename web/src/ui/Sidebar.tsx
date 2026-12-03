@@ -93,9 +93,7 @@ export function Sidebar({ principal, waiting }: { principal: SessionPrincipal; w
         {principal.admin && (
           <li>
             <Link to={routes.manage.newSpace()} className="item">
-              <span className="lead">
-                <Icon name="plus" size="sm" />
-              </span>
+              {/* The label carries the “+” (0.4.1 name, asserted by tests); no second plus icon. */}
               <span className="lbl">{tx.shell.newSpace}</span>
             </Link>
           </li>

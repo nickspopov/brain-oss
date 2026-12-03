@@ -7,7 +7,7 @@ import { Icon } from './Icon';
  */
 export function Select({ className = '', children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <span className={`sel ${className}`}>
+    <span className={`selbox ${className}`}>
       <select {...props}>{children}</select>
       <Icon name="down" size="sm" />
     </span>

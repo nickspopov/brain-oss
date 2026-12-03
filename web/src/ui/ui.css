@@ -26,7 +26,7 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .path .ib{width:var(--av-m);height:var(--av-m)}
 
 /* ============ shell ============ */
-.app{display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr);height:100dvh;overflow:hidden;background:var(--bg-canvas)}
+.app{display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100dvh;overflow:hidden;background:var(--bg-canvas)}
 .sidebar{display:flex;flex-direction:column;min-width:0;min-height:0;overflow-y:auto;background:var(--bg-chrome);border-right:1px solid var(--line)}
 .brand{display:flex;align-items:center;gap:var(--s2);height:var(--bar);flex:none;padding:0 var(--s4);font:var(--t-brand);letter-spacing:-.01em;color:var(--text)}
 .mark{width:var(--mark);height:var(--mark);border-radius:var(--r-sm);flex:none;background:var(--text);display:grid;place-items:center}
@@ -47,7 +47,8 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .dot{width:var(--dot);height:var(--dot);border-radius:50%;background:var(--text-disabled);flex:none}
 .dot.new{background:var(--accent)}.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}
 .lead{width:var(--icon);height:var(--icon);flex:none;display:grid;place-items:center}
-.side-foot{margin-top:auto;border-top:1px solid var(--line);padding:var(--s2);display:flex;flex-direction:column;gap:1px}
+/* The sidebar scrolls as one; its footer (Inbox, Manage, account) stays pinned to the bottom of the viewport. */
+.side-foot{position:sticky;bottom:0;z-index:1;background:var(--bg-chrome);margin-top:auto;flex:none;border-top:1px solid var(--line);padding:var(--s2);display:flex;flex-direction:column;gap:1px}
 .side-foot .item{height:var(--ctl-lg)}
 .main{min-width:0;min-height:0;display:flex;flex-direction:column}
 .content{flex:1 1 auto;min-width:0;min-height:0;overflow-y:auto}
@@ -102,11 +103,11 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .inp{display:block;width:100%;height:var(--field-h);padding:0 var(--s3);border-radius:var(--r-md);background:var(--bg-raised);box-shadow:var(--shadow-card);color:var(--text);font:var(--t-ui);border:0;outline:none}
 .inp::placeholder{color:var(--text-3)}
 .inp:focus,.inp:focus-visible{box-shadow:0 0 0 var(--s0) var(--accent)}
-.sel{position:relative;display:inline-flex;min-width:var(--sel-min);max-width:var(--sel-max);vertical-align:middle}
-.sel select{width:100%;min-width:var(--sel-min);max-width:var(--sel-max);height:var(--ctl);padding:0 var(--s6) 0 var(--gap-row);border-radius:var(--r-sm);background:var(--bg-raised);box-shadow:var(--shadow-card);color:var(--text);font:var(--t-ui);border:0;outline:none;appearance:none;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.sel select:focus-visible{box-shadow:var(--focus)}
-.sel select:disabled{opacity:.6;cursor:default}
-.sel svg{position:absolute;right:var(--s2);top:50%;transform:translateY(-50%);pointer-events:none;color:var(--text-3)}
+.selbox{position:relative;display:inline-flex;min-width:var(--sel-min);max-width:var(--sel-max);vertical-align:middle}
+.selbox select{width:100%;min-width:var(--sel-min);max-width:var(--sel-max);height:var(--ctl);padding:0 var(--s6) 0 var(--gap-row);border-radius:var(--r-sm);background:var(--bg-raised);box-shadow:var(--shadow-card);color:var(--text);font:var(--t-ui);border:0;outline:none;appearance:none;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.selbox select:focus-visible{box-shadow:var(--focus)}
+.selbox select:disabled{opacity:.6;cursor:default}
+.selbox svg{position:absolute;right:var(--s2);top:50%;transform:translateY(-50%);pointer-events:none;color:var(--text-3)}
 .menu{background:var(--bg-overlay);border-radius:var(--r-md);box-shadow:var(--shadow-pop);padding:var(--s1);min-width:0;color:var(--text);font:var(--t-ui)}
 .menu-pop{position:absolute;z-index:40;margin-top:var(--s1);min-width:var(--menu-min);max-height:var(--menu-max-h);overflow-y:auto;animation:ui-rise var(--dur-1) var(--ease)}
 .menu-pop.right{right:0}.menu-pop.left{left:0}.menu-pop.up{bottom:100%;margin:0 0 var(--s1)}
