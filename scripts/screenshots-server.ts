@@ -187,8 +187,7 @@ async function seedSpaces(): Promise<void> {
     await call('alice', 'admin_space_create', { slug, ...s });
   }
 
-  // Groups: one with a disabled member (old-scraper is disabled later).
-  await call('alice', 'admin_group_create', { name: 'curators', description: 'Agents that keep the shared knowledge tidy' });
+  // Groups: one with a disabled member (old-scraper is disabled later). `curators` exists from startup.
   await call('alice', 'admin_group_members_set', { name: 'curators', members: ['alice-assistant', 'alice-helper'] });
   await call('alice', 'admin_group_create', { name: 'alpha-team', description: 'Everyone working on Alpha' });
   await call('alice', 'admin_group_members_set', { name: 'alpha-team', members: ['bob', 'alice-project-agent', 'alice-coder', 'old-scraper'] });
