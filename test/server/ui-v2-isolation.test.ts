@@ -5,7 +5,7 @@
 // audit groups). The human-caller walk (every new op and every op with new fields, as bob over REST) follows the same
 // rule. What runs now: the world's facts through 1.20 operations, and the M1 personal rows at the store layer.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { hasOp } from '../../src/ops/registry.js';
+import { getOp, hasOp } from '../../src/ops/registry.js';
 import { getReadMark, readMarksOf, setReadMark } from '../../src/store/readmarks.js';
 import { deletePin, listPins, placePin } from '../../src/store/pins.js';
 import { getVisit, markVisit } from '../../src/store/visits.js';
@@ -136,8 +136,24 @@ describe('the §9.4 world, checked through 1.20 operations', () => {
     expect((await u.client('bob-helper').call<{ principal: { name: string } }>('whoami', {})).principal.name).toBe('bob-helper');
   });
 
-  it('none of the eight new ops is registered yet (W1 adds no op; the contract snapshot is unchanged)', () => {
-    for (const op of NEW_OPS) expect(hasOp(op), op).toBe(false);
+  // W1 placeholder narrowed by W5 (parent's decision): the ops this branch registers are checked below instead.
+  const REGISTERED_HERE: readonly string[] = ['jump', 'catalog'];
+  it('none of the new ops is registered yet except those of this branch (W5: jump, catalog)', () => {
+    for (const op of NEW_OPS.filter((o) => !REGISTERED_HERE.includes(o))) expect(hasOp(op), op).toBe(false);
+  });
+
+  it('jump and catalog (W5) are registered, human-only, REST-only and absent from a plain agent’s tool list (19 tools)', async () => {
+    const r = await fetch(`${h.url}/api/v1/openapi.json`, { headers: { authorization: `Bearer ${u.tokens['bob-helper']}` } });
+    const d = (await r.json()) as { paths: Record<string, { post?: { operationId: string } }> };
+    const tools = Object.keys(d.paths).filter((k) => k.startsWith('/api/v1/ops/'));
+    expect(tools.length).toBe(19);
+    for (const op of REGISTERED_HERE) {
+      expect(hasOp(op), op).toBe(true);
+      expect(getOp(op)!.requires, op).toBe('human');
+      expect([...getOp(op)!.expose], op).toEqual(['rest']);
+      expect(tools, op).not.toContain(`/api/v1/ops/${op}`);
+      expect((await u.client('bob-helper').raw(op, op === 'jump' ? { query: 'alpha' } : {})).body).toMatchObject({ ok: false, error: { code: 'not_found' } });
+    }
   });
 });
 
