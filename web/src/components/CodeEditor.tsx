@@ -16,10 +16,18 @@ export interface CodeEditorProps {
   onSave?: () => void;
 }
 
+/** The editor on the design tokens (spec §3): code face, raised surface, the accent for the cursor and selection. */
 const theme = EditorView.theme({
-  '&': { fontSize: '0.875rem', height: '100%' },
-  '.cm-scroller': { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', lineHeight: '1.5' },
-  '.cm-content': { padding: '0.5rem 0' },
+  '&': { height: '100%', color: 'var(--text)', backgroundColor: 'var(--bg-raised)' },
+  '&.cm-focused': { outline: 'none' },
+  '.cm-scroller': { font: 'var(--t-code)' },
+  '.cm-content': { padding: 'var(--s2) 0', caretColor: 'var(--text)' },
+  '.cm-cursor, .cm-dropCursor': { borderLeftColor: 'var(--text)' },
+  '.cm-gutters': { backgroundColor: 'var(--bg-sunken)', color: 'var(--text-3)', border: 'none' },
+  '.cm-activeLine': { backgroundColor: 'var(--fill-hover)' },
+  '.cm-activeLineGutter': { backgroundColor: 'var(--fill-active)' },
+  '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--fill-accent)' },
+  '.cm-panels': { backgroundColor: 'var(--bg-overlay)', color: 'var(--text)' },
 });
 
 export default function CodeEditor({ value, onChange, label, onSave }: CodeEditorProps) {
@@ -73,5 +81,5 @@ export default function CodeEditor({ value, onChange, label, onSave }: CodeEdito
     }
   }, [value]);
 
-  return <div ref={host} data-testid="code-editor" className="cm-host min-h-[50vh] overflow-hidden rounded-md border border-zinc-300 dark:border-zinc-700" />;
+  return <div ref={host} data-testid="code-editor" className="cm-host" />;
 }

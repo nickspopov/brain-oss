@@ -9,14 +9,5 @@ web/src/pages/admin/AuditAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
 web/src/pages/admin/ConnectAgent.tsx:* legacy screen, rebuilt on the tokens by W10
 web/src/pages/admin/PrincipalsAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
 web/src/pages/admin/SettingsAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
-web/src/components/CodeEditor.tsx:* legacy screen, rebuilt on the tokens by W8
-web/src/components/GrantsPanel.tsx:* legacy screen, rebuilt on the tokens by W8
-web/src/components/UploadForm.tsx:* legacy screen, rebuilt on the tokens by W8
-web/src/pages/EditPage.tsx:* legacy screen, rebuilt on the tokens by W8
-web/src/pages/ExportPage.tsx:* legacy screen, rebuilt on the tokens by W8
-web/src/pages/NewSpacePage.tsx:* legacy screen, rebuilt on the tokens by W8
-web/src/pages/TrashPage.tsx:* legacy screen, rebuilt on the tokens by W8
-web/src/pages/space/SpaceMembers.tsx:* legacy screen, rebuilt on the tokens by W8
-web/src/pages/space/SpaceSettings.tsx:* legacy screen, rebuilt on the tokens by W8
 web/src/pages/FeedPage.tsx:* legacy screen, rebuilt on the tokens by W9
 web/src/styles.css:106 dark-theme contrast fix for the legacy screens' text-zinc-500; removed with the last legacy screen

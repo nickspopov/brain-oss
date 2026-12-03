@@ -26,11 +26,11 @@ export function grantKey(g: AdminGrant): GrantKey {
 export function SubjectLabel({ subject }: { subject: Subject }) {
   return subject.type === 'group' ? (
     <span>
-      <span className="text-xs text-zinc-500">{tx.grants.groupPrefix}</span>
+      <span className="text-xs text-text-3">{tx.grants.groupPrefix}</span>
       <span className="font-medium">{subject.name}</span>
     </span>
   ) : (
-    <Link className="font-medium text-sky-700 hover:underline dark:text-sky-400" to={routes.admin.principal(subject.name)}>
+    <Link className="font-medium text-accent hover:underline" to={routes.admin.principal(subject.name)}>
       {subject.name}
     </Link>
   );
@@ -54,7 +54,7 @@ export function GrantRow({ g, showSpace, showSubject }: { g: AdminGrant; showSpa
           {tx.grants.remove}
         </button>
       ) : (
-        <button type="button" className="text-xs text-zinc-500 hover:underline" onClick={() => setConfirm(true)} aria-label={tx.grants.removeFor(label)}>
+        <button type="button" className="text-xs text-text-3 hover:underline" onClick={() => setConfirm(true)} aria-label={tx.grants.removeFor(label)}>
           {tx.grants.removeEllipsis}
         </button>
       )}
@@ -150,7 +150,7 @@ export function GrantForm({ space, subject, spaces }: { space?: string; subject?
         {tx.grants.grant}
       </button>
       {problem && (
-        <p role="alert" className="w-full text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="w-full text-sm text-err">
           {problem}
         </p>
       )}
@@ -160,7 +160,7 @@ export function GrantForm({ space, subject, spaces }: { space?: string; subject?
         </div>
       )}
       {set.isSuccess && !problem && (
-        <p role="status" className="w-full text-sm text-emerald-700 dark:text-emerald-400">
+        <p role="status" className="w-full text-sm text-ok">
           {tx.grants.granted(GRANT_ROLE_LABEL[set.data.grant.role], targetText(set.data.grant), subjectKey(set.data.grant.subject))}
         </p>
       )}
@@ -176,14 +176,14 @@ export function GrantsPanel({ space, subject, spaces }: { space?: string; subjec
   });
   return (
     <div className="space-y-3">
-      <p className="text-xs text-zinc-500">
+      <p className="text-xs text-text-3">
         {tx.grants.howItWorks}
       </p>
       {q.isPending && <Spinner />}
       {q.isError && <ErrorView error={q.error} />}
-      {q.data && q.data.grants.length === 0 && <p className="text-sm text-zinc-500">{tx.grants.noGrants(Boolean(space))}</p>}
+      {q.data && q.data.grants.length === 0 && <p className="text-sm text-text-3">{tx.grants.noGrants(Boolean(space))}</p>}
       {q.data && q.data.grants.length > 0 && (
-        <ul className="divide-y divide-zinc-200 dark:divide-zinc-800" aria-label={tx.grants.list}>
+        <ul className="divide-y divide-line" aria-label={tx.grants.list}>
           {q.data.grants.map((g) => (
             <GrantRow key={g.id} g={g} showSpace={!space} showSubject={!subject} />
           ))}

@@ -30,8 +30,8 @@ export function SpaceSettings({ space }: { space: string }) {
     <div className="space-y-5">
       <SettingsForm key={s.id} s={s} notify={q.data.notify} />
       <AgentsMd s={s} />
-      <section aria-labelledby="sp-danger" className="space-y-3 rounded-lg border border-red-200 p-3 dark:border-red-900">
-        <h2 id="sp-danger" className="font-semibold text-red-800 dark:text-red-300">
+      <section aria-labelledby="sp-danger" className="space-y-3 rounded-lg border border-err p-3">
+        <h2 id="sp-danger" className="font-semibold text-err">
           {t.danger}
         </h2>
         <RenameForm s={s} />
@@ -95,7 +95,7 @@ function SettingsForm({ s, notify }: { s: AdminSpace; notify: SpaceMembersOut['n
           <input type="checkbox" className="mt-1" checked={form.inbox} onChange={(e) => set({ inbox: e.target.checked })} />
           <span>
             <span className="font-medium">{f.messagesState(form.inbox)}</span>
-            <span className="block text-xs text-zinc-500">{f.inboxHint}</span>
+            <span className="block text-xs text-text-3">{f.inboxHint}</span>
           </span>
         </label>
       </Section>
@@ -108,7 +108,7 @@ function SettingsForm({ s, notify }: { s: AdminSpace; notify: SpaceMembersOut['n
               <input type="radio" name={id('preset')} className="mt-1" checked={preset === p} onChange={() => choose(p)} />
               <span>
                 <span className="font-medium">{t.presets[p]}</span>
-                <span className="block text-xs text-zinc-500">{t.presetHint[p]}</span>
+                <span className="block text-xs text-text-3">{t.presetHint[p]}</span>
               </span>
             </label>
           ))}
@@ -117,7 +117,7 @@ function SettingsForm({ s, notify }: { s: AdminSpace; notify: SpaceMembersOut['n
               <input type="radio" name={id('preset')} className="mt-1" checked readOnly />
               <span>
                 <span className="font-medium">{t.presets.custom}</span>
-                <span className="block text-xs text-zinc-500">{t.presetHint.custom}</span>
+                <span className="block text-xs text-text-3">{t.presetHint.custom}</span>
               </span>
             </label>
           )}
@@ -141,16 +141,16 @@ function SettingsForm({ s, notify }: { s: AdminSpace; notify: SpaceMembersOut['n
           </Field>
         )}
         {(preset === 'notify' || preset === 'custom') && (
-          <p className="text-sm text-zinc-600 dark:text-zinc-400" role="note">
+          <p className="text-sm text-text-2" role="note">
             {notify.people.length > 0 ? t.notifyWho(notify.people.join(', ')) : t.notifyNobody}
           </p>
         )}
-        {preset !== 'approval' && protectedPaths.length > 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">{t.protectedOff(protectedPaths.join(', '))}</p>}
+        {preset !== 'approval' && protectedPaths.length > 0 && <p className="text-sm text-text-2">{t.protectedOff(protectedPaths.join(', '))}</p>}
       </Section>
 
-      <details open={advanced} onToggle={(e) => setAdvanced((e.target as HTMLDetailsElement).open)} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+      <details open={advanced} onToggle={(e) => setAdvanced((e.target as HTMLDetailsElement).open)} className="rounded-lg border border-line p-3">
         <summary className="cursor-pointer font-medium">{t.advanced}</summary>
-        <p className="mt-1 text-xs text-zinc-500">{t.advancedHint}</p>
+        <p className="mt-1 text-xs text-text-3">{t.advancedHint}</p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <Field id={id('review-mode')} label={f.review} hint={f.reviewHint}>
             <div>
@@ -167,7 +167,7 @@ function SettingsForm({ s, notify }: { s: AdminSpace; notify: SpaceMembersOut['n
             <input type="checkbox" className="mt-1" checked={form.executable} onChange={(e) => set({ executable: e.target.checked })} />
             <span>
               <span className="font-medium">{f.flagged}</span>
-              <span className="block text-xs text-zinc-500">{f.executableHint}</span>
+              <span className="block text-xs text-text-3">{f.executableHint}</span>
             </span>
           </label>
           <Field id={id('ttl')} label={f.ttl} hint={f.ttlHint}>
@@ -191,7 +191,7 @@ function SettingsForm({ s, notify }: { s: AdminSpace; notify: SpaceMembersOut['n
       </details>
 
       {problem && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="text-sm text-err">
           {problem}
         </p>
       )}
@@ -223,8 +223,8 @@ function AgentsMd({ s }: { s: AdminSpace }) {
       <h2 id="sp-agents" className="font-semibold">
         {t.notes}
       </h2>
-      <p className="text-xs text-zinc-500">{tx.spacesAdmin.agentsMdHint}</p>
-      {s.archived && <p className="text-sm text-zinc-500">{tx.spacesAdmin.archived}</p>}
+      <p className="text-xs text-text-3">{tx.spacesAdmin.agentsMdHint}</p>
+      {s.archived && <p className="text-sm text-text-3">{tx.spacesAdmin.archived}</p>}
       {q.isPending && !s.archived && <Spinner />}
       {q.isError && <ErrorView error={q.error} />}
       {q.data === null && (
@@ -268,7 +268,7 @@ function RenameForm({ s }: { s: AdminSpace }) {
       <h3 id="sp-rename" className="text-sm font-semibold">
         {tx.spacesAdmin.rename}
       </h3>
-      <p className="text-xs text-zinc-500">{tx.spacesAdmin.renameHint}</p>
+      <p className="text-xs text-text-3">{tx.spacesAdmin.renameHint}</p>
       <div className="flex flex-wrap items-end gap-2">
         <Field id={`rename-${s.id}`} label={tx.spacesAdmin.newSlug}>
           <input id={`rename-${s.id}`} className={`${INPUT} w-64 font-mono`} value={slug} onChange={(e) => setSlug(e.target.value)} />
@@ -278,7 +278,7 @@ function RenameForm({ s }: { s: AdminSpace }) {
         </button>
       </div>
       {problem && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="text-sm text-err">
           {problem}
         </p>
       )}
@@ -305,7 +305,7 @@ function ArchiveBox({ s }: { s: AdminSpace }) {
         </>
       ) : (
         <>
-          <p className="text-xs text-zinc-500">{tx.spacesAdmin.archiveHint}</p>
+          <p className="text-xs text-text-3">{tx.spacesAdmin.archiveHint}</p>
           {confirm ? (
             <div className="flex gap-2">
               <button type="button" className={BTN_DANGER} onClick={() => archive.mutate({ slug: s.slug })} disabled={archive.isPending}>

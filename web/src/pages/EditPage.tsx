@@ -7,7 +7,12 @@ import { api, ApiError } from '../api/client';
 import type { WriteOut } from '../api/types';
 import { BTN, BTN_PRIMARY, ConflictView, Editor, ProposedNote, WriteError } from '../components/edit';
 import { Markdown } from '../components/Markdown';
-import { ErrorView, Spinner } from '../components/ui';
+import { NotFound } from '../ui/InlineError';
+import { Skeleton } from '../ui/Skeleton';
+import { useTopBar } from '../ui/TopBar';
+import { baseName } from '../lib/format';
+import { docCrumbs } from './read/ReadPage';
+import '../pages/read/read.css';
 import { asConflict, invalidateSpace, joinPath, pathProblem, requestIdFor, type Conflict } from '../lib/edit';
 import { splitFrontmatter } from '../lib/frontmatter';
 import { routes } from '../lib/routes';
@@ -35,8 +40,12 @@ export function EditPage() {
     // Every time the editor opens it starts from the head, not from last time's cache.
     gcTime: 0,
   });
-  if (q.isPending) return <Spinner />;
-  if (q.isError) return <ErrorView error={q.error} />;
+  const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
+  const spaceName = spaces.data?.spaces.find((s) => s.slug === space)?.name;
+  const title = q.data ? q.data.doc.title || baseName(q.data.doc.path) : baseName(path);
+  useTopBar({ crumbs: docCrumbs(space, spaceName, path, title, tx.shell.edit), title: tx.shell.edit, back: routes.doc(space, path) }, [space, path, title, spaceName]);
+  if (q.isPending) return <Skeleton rows={6} label={tx.common.loading} />;
+  if (q.isError) return <NotFound />;
   const { doc } = q.data;
   if (doc.kind !== 'text') {
     return <Refusal space={space} path={path} text={tx.editPage.isFile} />;
@@ -60,8 +69,8 @@ export function NewDocPage() {
 
 function Refusal({ space, path, text }: { space: string; path: string; text: string }) {
   return (
-    <div className="max-w-[720px] px-6 py-6 space-y-3">
-      <p role="note" className="rounded-md border border-zinc-300 p-3 text-sm dark:border-zinc-700">
+    <div className="editp">
+      <p role="note" className="note-acc">
         {text}
       </p>
       <Link className={BTN} to={routes.doc(space, path)}>
@@ -149,28 +158,28 @@ function EditorScreen({
   const { body } = isMarkdown ? splitFrontmatter(draft.text) : { body: draft.text };
 
   return (
-    <div className="max-w-7xl space-y-3 px-6 py-6">
-      <header className="flex flex-wrap items-baseline gap-2">
-        <h1 className="text-xl font-semibold">{creating ? tx.editPage.newDocument : tx.editPage.edit}</h1>
-        {!creating && <span className="font-mono text-sm break-all text-zinc-500">{path}</span>}
-        {!creating && <span className="text-sm text-zinc-500">{tx.editPage.fromRevision(draft.baseRev)}</span>}
-        {dirty && <span className="text-sm text-amber-700 dark:text-amber-400">{tx.editPage.unsaved}</span>}
+    <div className="editp">
+      <header className="bar">
+        <h1 className="display">{creating ? tx.editPage.newDocument : tx.editPage.edit}</h1>
+        {!creating && <span className="state mono">{path}</span>}
+        {!creating && <span className="state">{tx.editPage.fromRevision(draft.baseRev)}</span>}
+        {dirty && <span className="state warn-t">{tx.editPage.unsaved}</span>}
       </header>
 
       {creating && (
-        <label className="block space-y-1 text-sm">
-          <span className="text-zinc-600 dark:text-zinc-400">{tx.editPage.pathIn(space)}</span>
+        <label className="path-f">
+          <span>{tx.editPage.pathIn(space)}</span>
           <input
             value={path}
             onChange={(e) => setPath(e.target.value)}
             placeholder={tx.editPage.pathPlaceholder}
-            className="w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1.5 font-mono dark:border-zinc-700"
+            className="inp mono"
             autoFocus
           />
         </label>
       )}
       {problem && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="warn-line">
           {problem}
         </p>
       )}
@@ -196,7 +205,7 @@ function EditorScreen({
         />
       ) : (
         save.isError && (
-          <div className="space-y-2">
+          <div className="panelbox">
             <WriteError error={save.error} />
             {secretBypass && (
               <button type="button" className={BTN} onClick={() => submit(true)}>
@@ -208,7 +217,7 @@ function EditorScreen({
       )}
       {proposed && <ProposedNote proposal={proposed} />}
 
-      <div role="tablist" aria-label={tx.editPage.view} className="flex gap-1 lg:hidden">
+      <div role="tablist" aria-label={tx.editPage.view} className="seg edit-tabs">
         {(['text', 'preview'] as const).map((t) => (
           <button
             key={t}
@@ -216,36 +225,34 @@ function EditorScreen({
             role="tab"
             aria-selected={tab === t}
             onClick={() => setTab(t)}
-            className={`rounded-md px-3 py-1 text-sm ${tab === t ? 'bg-zinc-200 dark:bg-zinc-800' : 'text-zinc-500'}`}
           >
             {t === 'text' ? tx.editPage.text : tx.editPage.preview}
           </button>
         ))}
       </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        <div className={tab === 'text' ? '' : 'hidden lg:block'}>
+      <div className="panes">
+        <div className={tab === 'text' ? 'pane' : 'pane off'}>
           <Editor value={draft.text} onChange={(text) => setDraft((d) => ({ ...d, text }))} label={tx.editPage.docText} onSave={() => submit()} />
         </div>
-        <section aria-label={tx.editPage.preview} className={`min-h-[50vh] overflow-auto rounded-md border border-zinc-200 p-4 dark:border-zinc-800 ${tab === 'preview' ? '' : 'hidden lg:block'}`}>
-          {isMarkdown ? <Markdown source={body} env={{ space, docPath: path }} /> : <pre className="font-mono text-sm whitespace-pre-wrap">{body}</pre>}
+        <section aria-label={tx.editPage.preview} className={tab === 'preview' ? 'pane pv' : 'pane pv off'}>
+          {isMarkdown ? <Markdown source={body} env={{ space, docPath: path }} /> : <pre className="mono">{body}</pre>}
         </section>
       </div>
 
       <form
-        className="flex flex-wrap items-end gap-2"
+        className="msg"
         onSubmit={(e) => {
           e.preventDefault();
           submit();
         }}
       >
-        <label className="min-w-0 flex-1 space-y-1 text-sm">
-          <span className="text-zinc-600 dark:text-zinc-400">{tx.editPage.revisionMessage}</span>
+        <label className="field">
+          <span className="sr-only">{tx.editPage.revisionMessage}</span>
           <input
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             maxLength={500}
             placeholder={creating ? tx.editPage.createPlaceholder : tx.editPage.editPlaceholder}
-            className="w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1.5 dark:border-zinc-700"
           />
         </label>
         <button type="submit" className={BTN_PRIMARY} disabled={save.isPending || conflict !== null}>
