@@ -5,6 +5,7 @@
 // audit groups). The human-caller walk (every new op and every op with new fields, as bob over REST) follows the same
 // rule. What runs now: the world's facts through 1.20 operations, and the M1 personal rows at the store layer.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { IsolationTarget } from '../../src/ops/define.js';
 import { getOp, hasOp } from '../../src/ops/registry.js';
 import { callerOps, CORE_TOOLS } from '../../src/ops/orient.js';
 import { contextFor } from '../../src/core/guard.js';
@@ -334,10 +335,103 @@ describe('matrix: additive fields (W2–W5)', () => {
 // --- Human-caller walk (§9.4): as bob over REST, every new op and every op with new fields ---------------------------
 
 describe('human-caller walk as bob over REST', () => {
+  /** The hidden target of the walk: proj-beta (bob is not in it), its documents, gammabot's proposal and the canaries. */
+  const target = (): IsolationTarget => ({
+    space: 'proj-beta',
+    paths: [u.docs.beta.paths.secret, u.docs.beta.paths.plain, 'gamma/notes.md'],
+    docIds: [u.docs.beta.secret.doc.id, u.docs.beta.plain.doc.id, u.docs.gammaNote, u.docs.privateDoc, u.docs.teamHidden],
+    proposalIds: [u.docs.gammaProposal],
+    queries: [u.canary.gammaWord, u.canary.privateWord],
+  });
+  /** Status, API-set headers (not the transport's date/connection/keep-alive) and body, cursor values masked. */
+  const envelope = (r: RawResponse): string => {
+    const headers = Object.fromEntries(Object.entries(r.headers).filter(([k]) => !['date', 'connection', 'keep-alive'].includes(k)).sort(([a], [b]) => (a < b ? -1 : 1)));
+    return JSON.stringify({ headers, shape: missingShape(r) });
+  };
+  /** Every page, following each cursor with bob's own credential. */
+  const walkPages = async (op: string, input: Record<string, unknown>): Promise<RawResponse[]> => {
+    const out: RawResponse[] = [];
+    let cursor: string | undefined;
+    for (let i = 0; i < 300; i++) {
+      const r = await u.client('bob').raw<{ next_cursor?: string }>(op, { ...input, ...(cursor ? { cursor } : {}) });
+      out.push(r);
+      cursor = r.body.ok ? r.body.result.next_cursor : undefined;
+      if (!cursor) return out;
+    }
+    throw new Error('too many pages');
+  };
+  /** Hidden content for bob, added between the two broad walks (the world with and without it). */
+  let hiddenRound = 0;
+  const addHidden = async (): Promise<void> => {
+    hiddenRound++;
+    const w = async (who: 'gammabot' | 'alphabot', space: string, path: string, content: string) => {
+      const cur = await u.client('alice').raw<{ doc: { rev: number } }>('read', { space, path, format: 'meta' });
+      await u.client(who).call('write', { space, path, content, message: `walk ${path}`, ...(cur.body.ok ? { expected_rev: cur.body.result.doc.rev } : {}) });
+    };
+    await w('gammabot', 'proj-beta', 'gamma/notes.md', `# Gamma notes ${u.canary.gammaWord}\n\nwalk edit\n`);
+    await w('gammabot', 'proj-beta', 'gamma/walk.md', `# Walk ${u.canary.gammaWord}\n`);
+    await w('alphabot', 'proj-alpha', 'private/salary.md', `# Salary ${u.canary.privateWord}\n\nwalk edit\n`);
+    await w('alphabot', 'proj-alpha', 'team/hidden.md', `# Hidden ${u.canary.hiddenWord}\n\nwalk edit\n`);
+    await u.client('gammabot').call('write', { space: 'proj-beta', path: `review/walk-${hiddenRound}.md`, content: `# Walk proposal ${u.canary.gammaWord}\n`, message: 'walk proposal' });
+    await u.client('alice-helper').call('handoff_send', { to: 'alphabot', title: `Walk private ${u.canary.privateWord}`, body: 'Between two others.' });
+  };
+
   for (const op of NEW_OPS) {
+    if (op === 'digest') {
+      it(`walk ${op}: each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`, async () => {
+        const spec = getOp(op)!.isolation;
+        if (spec.kind !== 'inputs') throw new Error(`${op}: no isolation inputs`);
+        const { addressed, broad } = spec.build(target());
+        expect(addressed.length).toBeGreaterThan(0);
+        expect(broad.length).toBeGreaterThan(2);
+        for (const a of addressed) {
+          const hidden = await u.client('bob').raw(op, a.input);
+          noLeak(hidden, u.hiddenForBob(), `${op} addressed`);
+          expect(envelope(hidden), JSON.stringify(a.input)).toBe(envelope(await u.client('bob').raw(op, a.missing)));
+        }
+        const before: string[][] = [];
+        for (const b of broad) {
+          const rs = await walkPages(op, b as Record<string, unknown>);
+          for (const r of rs) noLeak(r, u.hiddenForBob(), `${op} broad`);
+          expect(rs[0]!.status).toBe(200);
+          before.push(rs.map(envelope));
+        }
+        // A broad input with several full pages is part of the walk.
+        expect(Math.max(...before.map((p) => p.length))).toBeGreaterThan(2);
+        await addHidden();
+        for (let i = 0; i < broad.length; i++) {
+          const rs = await walkPages(op, broad[i] as Record<string, unknown>);
+          for (const r of rs) noLeak(r, u.hiddenForBob(), `${op} broad`);
+          expect(rs.map(envelope), JSON.stringify(broad[i])).toEqual(before[i]);
+        }
+      });
+      continue;
+    }
     it.todo(`walk ${op}: each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`);
   }
   for (const op of ['spaces', 'read', 'handoff_send', 'handoff_inbox', 'history', 'admin_audit_query']) {
+    if (op === 'history') {
+      it(`walk ${op} (new fields): each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`, async () => {
+        const spec = getOp(op)!.isolation;
+        if (spec.kind !== 'inputs') throw new Error(`${op}: no isolation inputs`);
+        const { addressed, broad } = spec.build(target());
+        // The new field is walked: every addressed form also with summary: true.
+        expect(addressed.filter((a) => (a.input as { summary?: boolean }).summary === true).length).toBe(addressed.length / 2);
+        for (const a of addressed) {
+          const hidden = await u.client('bob').raw(op, a.input);
+          noLeak(hidden, u.hiddenForBob(), `${op} addressed`);
+          expect(envelope(hidden), JSON.stringify(a.input)).toBe(envelope(await u.client('bob').raw(op, a.missing)));
+        }
+        // history has no target-free input; its visible summaries are compared with and without the hidden content.
+        expect(broad).toEqual([]);
+        const visible = [{ id: u.docs.alphaReadme, summary: true }, { id: u.docs.teamPlan, summary: true, limit: 1 }, { id: u.docs.indexerDoc, summary: true }];
+        const before = [];
+        for (const v of visible) before.push((await walkPages(op, v)).map(envelope));
+        await addHidden();
+        for (let i = 0; i < visible.length; i++) expect((await walkPages(op, visible[i]!)).map(envelope)).toEqual(before[i]);
+      });
+      continue;
+    }
     it.todo(`walk ${op} (new fields): each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`);
   }
 });
