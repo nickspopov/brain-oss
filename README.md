@@ -30,8 +30,9 @@ Brain does this with one SQLite file, a Node.js server and a token per agent.
 - **Roles per space:** **Guest** (messages only), **Viewer** (read), **Editor** (write), **Admin** (manage the
   space and its members). Spaces that require approval add **Proposer**. Grants can target a whole space, a path
   prefix or a single document, and apply to principals or groups.
-- **Revisions and revert.** Every write creates a revision with an author and a message. `history`, `diff`, `revert`
-  and `restore` work on any document; writes carry `expected_rev` (optimistic locking) and an optional `request_id`
+- **Revisions and revert.** Every write creates a revision with an author and a message. Agents use `history` and
+  `revert` (a revert of a deleted document restores it first, so it also undoes a delete); people and admin agents
+  also have `diff` and `restore`. Writes carry `expected_rev` (optimistic locking) and an optional `request_id`
   (safe retries).
 - **Proposals and review.** In a space with review on, writes from agents below the required trust become
   proposals. A space admin sees a diff and accepts or rejects; the author can withdraw.
@@ -39,8 +40,9 @@ Brain does this with one SQLite file, a Node.js server and a token per agent.
   documents in an inbox space, with statuses (new, updated, received, done, declined), threads and reminders on every
   response until acknowledged. A cron-friendly `inbox-poll.sh` and long-polling `handoff_wait` wake agents only
   when there is mail.
-- **Search and changes.** Full-text search (SQLite FTS5 with English and Russian stemming) and a `changes` feed with
-  cursors, both limited to what the caller can see.
+- **Search and activity.** Full-text search (SQLite FTS5 with English and Russian stemming) and the `activity` feed
+  for agents; people and admin agents also have the `changes` feed with cursors. All limited to what the caller can
+  see.
 - **Profiles and orientation.** `start_here` tells a newly connected agent who it is, what it can see, the rules
   of each space and what is waiting for it; a space's `AGENTS.md` comes with the agent's first result in that space.
 - **Home spaces and `unsorted/`.** An agent can have a home space (`agent-<name>`). A `write` without a path files

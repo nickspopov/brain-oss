@@ -136,7 +136,7 @@ function renderRead(o: z.output<typeof ReadOutput>): string {
     if (m.thread.length) lines.push(`Thread: ${m.thread.length} other message${m.thread.length === 1 ? '' : 's'} (${m.thread.map((t) => t.id).join(', ')}).`);
     if (m.changes) {
       if (m.changes.patch !== null) lines.push(...dataBlock(nonce, 'DIFF', `the message authors (changes since rev ${m.changes.from_rev})`, m.changes.patch));
-      else lines.push(`Changed since rev ${m.changes.from_rev}; the diff is too large, see diff(from=${m.changes.from_rev}).`);
+      else lines.push(`Changed since rev ${m.changes.from_rev}; the diff is too large: read(id="${d.id}", rev=${m.changes.from_rev}) shows the version you received.`);
     }
   }
   lines.push(

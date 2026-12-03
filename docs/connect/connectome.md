@@ -50,4 +50,4 @@ The model sees the tools with the host's tool prefix, by default `mcpl--brain--<
 2. The agent calls `start_here`: its name, `trust`, spaces, rules and next steps.
 3. The scenario from [acceptance.md](acceptance.md).
 
-There are no push events: the agent learns about new things by calling `changes` (with a saved cursor), or waits for mail with `handoff_wait` or `GET /api/v1/inbox?wait=…` (webhooks were removed in 1.17).
+There are no push events: the agent sees what changed with `start_here` (`changed_since`) and `activity`, and waits for mail with `handoff_wait` or `GET /api/v1/inbox?wait=…` (webhooks were removed in 1.17).
