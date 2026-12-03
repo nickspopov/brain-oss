@@ -6,7 +6,7 @@
 // rule. What runs now: the world's facts through 1.20 operations, and the M1 personal rows at the store layer.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getOp, hasOp } from '../../src/ops/registry.js';
-import { callerOps } from '../../src/ops/orient.js';
+import { callerOps, CORE_TOOLS } from '../../src/ops/orient.js';
 import { contextFor } from '../../src/core/guard.js';
 import { getReadMark, readMarksOf, setReadMark } from '../../src/store/readmarks.js';
 import { deletePin, listPins, placePin } from '../../src/store/pins.js';
@@ -138,12 +138,13 @@ describe('the §9.4 world, checked through 1.20 operations', () => {
     expect((await u.client('bob-helper').call<{ principal: { name: string } }>('whoami', {})).principal.name).toBe('bob-helper');
   });
 
-  // W1 placeholder narrowed by W5 and W3: the ops they register are checked below instead.
+  // W1 placeholder narrowed by W5, W3 and W2: the ops they register are checked below instead.
   const REGISTERED_HERE: readonly string[] = ['jump', 'catalog'];
   const W3_OPS: readonly string[] = ['conversations', 'conversation_get'];
-  it('none of the new ops is registered yet except those of W5 (jump, catalog) and W3 (conversations, conversation_get)', () => {
-    const left = NEW_OPS.filter((o) => !REGISTERED_HERE.includes(o) && !W3_OPS.includes(o));
-    expect(left.length).toBe(NEW_OPS.length - REGISTERED_HERE.length - W3_OPS.length);
+  const W2_OPS: readonly string[] = ['today', 'space_pin', 'recents'];
+  it('none of the new ops is registered yet except those of W5 (jump, catalog), W3 (conversations, conversation_get) and W2 (today, space_pin, recents)', () => {
+    const left = NEW_OPS.filter((o) => !REGISTERED_HERE.includes(o) && !W3_OPS.includes(o) && !W2_OPS.includes(o));
+    expect(left.length).toBe(NEW_OPS.length - REGISTERED_HERE.length - W3_OPS.length - W2_OPS.length);
     for (const op of left) expect(hasOp(op), op).toBe(false);
   });
 
@@ -173,6 +174,20 @@ describe('the §9.4 world, checked through 1.20 operations', () => {
       expect(op!.expose, name).toEqual(['rest']);
       expect(tools, name).not.toContain(name);
     }
+  });
+
+  it('W2 ops today, space_pin, recents: registered, human-only REST ops, absent from a plain agent’s 19 REST tools', async () => {
+    for (const op of W2_OPS) {
+      expect(hasOp(op), op).toBe(true);
+      expect(getOp(op), op).toMatchObject({ requires: 'human', expose: ['rest'] });
+    }
+    const res = await fetch(`${h.url}/api/v1/openapi.json`, { headers: { authorization: `Bearer ${u.tokens['bob-helper']}` } });
+    const ops = Object.keys(((await res.json()) as { paths: Record<string, unknown> }).paths)
+      .filter((p) => p.startsWith('/api/v1/ops/'))
+      .map((p) => p.slice('/api/v1/ops/'.length));
+    expect(ops).toHaveLength(19);
+    expect(ops.sort()).toEqual([...CORE_TOOLS].sort());
+    for (const op of W2_OPS) expect(ops, op).not.toContain(op);
   });
 });
 
