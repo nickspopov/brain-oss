@@ -257,6 +257,65 @@ describe('admin_audit_query group (1.23)', () => {
     }
   });
 
+  it('doc_title of a private thread and an explicitly denied document: alice titled, olga (overseer, narrower deny) and ops-admin not; continuations follow access changes', async () => {
+    const { setGrant, removeGrant } = await import('../../src/core/grants.js');
+    const pid = (name: string) => (h.core.db.prepare('SELECT id FROM principals WHERE name = ?').get(name) as { id: string }).id;
+    const docGrant = (space: 'handoff' | 'proj-alpha', name: string, docId: string) => ({
+      spaceId: w.spaces[space].id,
+      scope: 'doc' as const,
+      pathPrefix: null,
+      docId,
+      subjectType: 'principal' as const,
+      subjectId: pid(name),
+    });
+    // olga oversees handoff (space admin) — she sees mail between others — with a narrower deny on one thread root.
+    setGrant(h.core, { spaceId: w.spaces.handoff.id, scope: 'space', pathPrefix: null, docId: null, role: 'admin', subjectType: 'principal', subjectId: pid('olga') }, w.principals.alice.id);
+    const root = (await w.client('alice-helper').call<{ message: { id: string } }>('handoff_send', { to: 'alphabot', title: 'Private merger thread', body: 'Private.' })).message.id;
+    const reply = (await w.client('alphabot').call<{ message: { id: string } }>('handoff_send', { to: 'alice-helper', title: 'Re: merger', body: 'Ok.', reply_to: root })).message.id;
+    setGrant(h.core, { ...docGrant('handoff', 'olga', root), role: 'none' }, w.principals.alice.id);
+    // An explicit document deny on an ordinary document olga and ops-admin read through their space role.
+    const denied = (await alice.call<WriteResult>('write', { space: 'proj-alpha', path: 'open/board.md', content: '# Board minutes\n\nbody\n', message: 'seed' })).doc!.id;
+    for (const name of ['olga', 'ops-admin']) setGrant(h.core, { ...docGrant('proj-alpha', name, denied), role: 'none' }, w.principals.alice.id);
+    // The access the test relies on, positively and negatively.
+    expect((await olga.raw('read', { id: root })).body).toMatchObject({ ok: false, error: { code: 'not_found' } });
+    expect((await olga.raw('read', { id: reply })).body).toMatchObject({ ok: true });
+    expect((await olga.raw('read', { id: denied })).body).toMatchObject({ ok: false, error: { code: 'not_found' } });
+    expect((await olga.raw('read', { id: docs.open })).body).toMatchObject({ ok: true });
+    // alice reads all three; her latest read (docs.open) is the newest group, so the others are on later pages.
+    for (const id of [root, reply, denied, docs.open]) await alice.call('read', { id });
+    until = new Date(h.clock.now() + 1).toISOString();
+    h.clock.advance(5_000);
+
+    const titles = (gs: Group[]) => Object.fromEntries([root, reply, denied].map((id) => [id, gs.filter((x) => x.principal === 'alice' && x.family === 'read' && x.doc_id === id).map((x) => x.doc_title ?? null)]));
+    const forAlice = (await allGroups(alice, { principal: 'alice' })).groups;
+    expect(titles(forAlice)).toEqual({ [root]: ['Private merger thread'], [reply]: ['Re: merger'], [denied]: ['Board minutes'] });
+    const forOlga = (await allGroups(olga, { principal: 'alice' })).groups;
+    // The same logged ids and counts; no title where olga may not read now.
+    expect(titles(forOlga)).toEqual({ [root]: [null], [reply]: ['Re: merger'], [denied]: [null] });
+    expect(withoutTitle(forOlga)).toEqual(withoutTitle(forAlice));
+    expect(JSON.stringify(forOlga)).not.toContain('Private merger thread');
+    expect(JSON.stringify(forOlga)).not.toContain('Board minutes');
+    const forOps = (await allGroups(opsAdmin, { principal: 'alice' })).groups;
+    expect(titles(forOps)[denied]).toEqual([null]);
+    expect(withoutTitle(forOps)).toEqual(withoutTitle(forAlice));
+
+    // A continuation after access changes: the deny moves from the root to the reply between page 1 and the rest.
+    const first = await olga.call<Grouped>('admin_audit_query', { principal: 'alice', until, group: true, limit: 1 });
+    expect(first.groups.map((g) => g.doc_id)).toEqual([docs.open]);
+    expect(removeGrant(h.core, docGrant('handoff', 'olga', root))).toBe(true);
+    setGrant(h.core, { ...docGrant('handoff', 'olga', reply), role: 'none' }, w.principals.alice.id);
+    const rest: Group[] = [];
+    let cursor = first.next_cursor;
+    while (cursor) {
+      const r = await olga.call<Grouped>('admin_audit_query', { principal: 'alice', until, group: true, limit: 1, cursor });
+      rest.push(...r.groups);
+      cursor = r.next_cursor;
+    }
+    const paged = [...first.groups, ...rest];
+    expect(withoutTitle(paged)).toEqual(withoutTitle(forAlice));
+    expect(titles(paged)).toEqual({ [root]: ['Private merger thread'], [reply]: [null], [denied]: [null] });
+  });
+
   it('ungrouped output is 1.20: no titles, no group fields; group:false is the same answer and paging', async () => {
     const a = await alice.call<Record<string, unknown>>('admin_audit_query', { until, limit: 3 });
     const b = await alice.call<Record<string, unknown>>('admin_audit_query', { until, limit: 3, group: false });
