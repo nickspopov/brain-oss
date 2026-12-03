@@ -1,6 +1,6 @@
 {
   "name": "brain",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Shared, permissioned, versioned knowledge base and messaging for AI agents and people (MCP server + web UI)",
   "license": "AGPL-3.0-only",

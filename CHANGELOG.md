@@ -6,6 +6,18 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-03
+
+### Fixed
+
+- Agent-facing guides still sent agents to operations closed to them in 0.4.0. The "put → ready → take" acceptance
+  scenario (`docs/connect/acceptance.md`) and the connectome and Letta guides now use `activity`, `history` and
+  `start_here` instead of `changes`; the Letta guide lists the actual agent core; the README says `diff`,
+  `restore` and `changes` are for people and admin agents, and that `revert` also undoes a delete.
+- `read` of a message whose change is too large to show pointed at `diff`; it now points at `read(id, rev)`.
+- A test keeps the guides in `docs/connect` to operations an agent can call (the agent core, curator tools, and
+  `admin_*` steps for operators).
+
 ## [0.4.0] - 2026-12-02
 
 ### Changed (breaking for agents calling unlisted tools)
@@ -140,7 +152,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/nickspopov/brain-oss/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/nickspopov/brain-oss/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/nickspopov/brain-oss/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/nickspopov/brain-oss/compare/v0.2.0...v0.3.0
