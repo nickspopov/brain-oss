@@ -3,7 +3,7 @@
 // space export, the audit view.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setFetch } from '../src/api/client';
 import type { AuditEntry, ChangeItem, Proposal } from '../src/api/types';
@@ -154,12 +154,20 @@ function server(opts: { session?: Session; feed?: ChangeItem[]; proposals?: Prop
   return { state, calls, of: (op: string) => calls.filter((c) => c.op === op).map((c) => c.input) };
 }
 
+/** The address the router is at (for the redirects of the UI v2 shell). */
+function Where() {
+  const l = useLocation();
+  return <span hidden data-testid="location">{l.pathname + l.search}</span>;
+}
+const where = () => screen.getByTestId('location').textContent;
+
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>
         <App />
+        <Where />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -182,8 +190,15 @@ describe('change feed', () => {
     expect(within(items[0]!).getByRole('link', { name: 'history' }).getAttribute('href')).toBe('/s/recipes/history/r/soup.md');
     // A deleted document links to the trash, not to a page that doesn't exist.
     expect(within(items[1]!).getByRole('link', { name: 'notes/n2.md' }).getAttribute('href')).toBe('/s/shared/trash');
+    // UI v2 shell (W6): /feed redirects to All activity; Today links to it (“All activity →”), and the link leads back here.
+    expect(where()).toBe('/activity');
     const nav = screen.getByRole('complementary', { name: 'Navigation' });
-    expect(within(nav).getByRole('link', { name: 'Activity feed' }).getAttribute('href')).toBe('/feed');
+    fireEvent.click(within(nav).getByRole('link', { name: 'Today' }));
+    const toActivity = await screen.findByRole('link', { name: /All activity/ });
+    expect(toActivity.getAttribute('href')).toBe('/activity');
+    fireEvent.click(toActivity);
+    expect(await within(await feedList()).findAllByTestId('feed-item')).toHaveLength(2);
+    expect(where()).toBe('/activity');
   });
 
   it('space and author filters go to the server and into the address', async () => {
@@ -240,8 +255,11 @@ describe('proposal queue', () => {
     expect(screen.getByText('human only')).toBeTruthy();
     expect(screen.queryByText('done.md')).toBeNull();
     expect(s.of('proposal_list')).toContainEqual({ status: 'open', limit: 50 });
+    // UI v2 shell (W6): the open proposals count on the Today item (waiting for you), until `today` exists.
     const nav = screen.getByRole('complementary', { name: 'Navigation' });
-    expect(await within(nav).findByLabelText('open: 2')).toBeTruthy();
+    const count = await within(within(nav).getByRole('link', { name: /^Today/ })).findByLabelText('waiting for you: 2');
+    expect(count.textContent).toBe('2');
+    expect(count.getAttribute('title')).toBe('messages: 0 · open proposals: 2');
     fireEvent.click(screen.getByRole('button', { name: 'Accepted' }));
     expect(await screen.findByText('done.md')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'All' }));
@@ -424,10 +442,17 @@ describe('audit (Advanced)', () => {
     const s = server();
     renderAt('/admin/audit');
     const nav = await screen.findByRole('complementary', { name: 'Navigation' });
-    expect(within(nav).getByRole('link', { name: 'Audit' }).getAttribute('href')).toBe('/admin/audit');
+    // UI v2 shell (W6): /admin/audit redirects to the Manage task; Manage is in the sidebar footer and lists Audit.
+    await waitFor(() => expect(where()).toBe('/manage/audit'));
+    expect(within(nav).getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/manage');
     expect(screen.queryByRole('navigation', { name: 'Administration' })).toBeNull();
     fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-01T00:00' } });
     fireEvent.click(screen.getByRole('button', { name: 'Find' }));
     await waitFor(() => expect(s.of('admin_audit_query').at(-1)).toEqual({ since: new Date('2026-11-01T00:00').toISOString(), limit: 100 }));
+    fireEvent.click(within(nav).getByRole('link', { name: 'Manage' }));
+    const audit = await within(await screen.findByRole('navigation', { name: 'Manage' })).findByRole('link', { name: /^What did … do\?/ });
+    expect(audit.getAttribute('href')).toBe('/manage/audit');
+    fireEvent.click(audit);
+    expect(await screen.findByRole('region', { name: 'Audit entries' })).toBeTruthy();
   });
 });
