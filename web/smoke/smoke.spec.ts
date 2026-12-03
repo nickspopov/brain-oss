@@ -85,17 +85,34 @@ test('the built bundle and a page without user data have no Cyrillic', async ({ 
 
 test('login, spaces, tree, read, search', async ({ page }, info) => {
   await login(page);
+  // UI v2 shell: `/` is Today (the Inbox until W7); the spaces list moved to Library (`/library`).
+  await expect(page.getByRole('heading', { name: 'Inbox', level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Spaces', level: 1 })).toHaveCount(0);
+  await a11y(page, 'today');
+
+  const sidebar = page.getByRole('complementary', { name: 'Navigation' });
+  const tabs = page.getByRole('navigation', { name: 'Sections', exact: true });
+  if (isPhone(info)) {
+    // On the phone the bottom tab bar replaces the slide-out panel: Today · Library · People & agents · Search.
+    await expect(tabs).toBeInViewport();
+    await expect(tabs.getByRole('link')).toHaveText([/^Today/, 'Library', 'People & agents', 'Search']);
+    await expect(sidebar).toHaveCount(0);
+    await tabs.getByRole('link', { name: 'Library' }).click();
+  } else {
+    await expect(tabs).toHaveCount(0);
+    await sidebar.getByRole('link', { name: 'Library', exact: true }).click();
+  }
   await expect(page.getByRole('heading', { name: 'Spaces', level: 1 })).toBeVisible();
   await a11y(page, 'spaces');
 
   if (isPhone(info)) {
-    // On the phone, the tree and spaces are in a slide-out panel.
-    await page.getByRole('button', { name: 'Menu', exact: true }).click();
-    await expect(page.getByRole('complementary', { name: 'Navigation' })).toBeInViewport();
-    await page.getByRole('complementary', { name: 'Navigation' }).getByRole('link', { name: 'Shared' }).click();
-    await expect(page.getByRole('button', { name: 'Menu', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await page.getByRole('main').getByRole('link', { name: /^Shared/ }).first().click();
+    // The tab bar stays on screen, with Library selected.
+    await expect(tabs.getByRole('link', { name: 'Library' })).toHaveAttribute('aria-current', 'page');
+    await expect(tabs).toBeInViewport();
   } else {
-    await page.getByRole('complementary', { name: 'Navigation' }).getByRole('link', { name: 'Shared' }).click();
+    // Until pins exist the sidebar lists the spaces.
+    await sidebar.getByRole('link', { name: 'Shared' }).click();
   }
   await expect(page.getByRole('heading', { name: 'Shared', level: 1 })).toBeVisible();
   await expect(page.getByRole('link', { name: 'New document' })).toBeVisible();
@@ -105,8 +122,12 @@ test('login, spaces, tree, read, search', async ({ page }, info) => {
   await expect(page.getByText('alice-helper').first()).toBeVisible();
   await a11y(page, 'document');
 
-  await page.getByRole('searchbox', { name: 'Search' }).fill('knowledge');
-  await page.getByRole('searchbox', { name: 'Search' }).press('Enter');
+  // Search is reached from the shell: the sidebar's Find (⌘K) on desktop, the Search tab on the phone.
+  if (isPhone(info)) await tabs.getByRole('link', { name: 'Search' }).click();
+  else await sidebar.getByRole('button', { name: /^Search or jump to/ }).click();
+  await expect(page).toHaveURL(/\/search/);
+  await page.getByRole('main').getByRole('searchbox', { name: 'Query' }).fill('knowledge');
+  await page.getByRole('main').getByRole('searchbox', { name: 'Query' }).press('Enter');
   await expect(page.getByRole('main').getByRole('link', { name: /Welcome|welcome/ }).first()).toBeVisible();
 });
 
