@@ -141,6 +141,12 @@ describe('blocks from the existing ops', () => {
     expect(evs.find((e) => e.objects[0]!.id === 'Notes')!.routine).toBe(false);
     expect(evs.find((e) => e.objects[0]!.id === 'Plan')!.verb).toBe('doc.created');
     expect(eventsFromActivity([ch('Old', 9 * D)], NOW - 7 * D).days).toEqual([]);
+    // R3: an agent's move out of unsorted/ is routine; a person's is not.
+    const moves = eventsFromActivity([ch('Sorted', H, { kind: 'move', prev_path: 'unsorted/a.md' }), ch('ByHand', H, { kind: 'move', prev_path: 'unsorted/b.md', author: author('alex', 'human') })], NOW - 7 * D).days.flatMap((d) => d.events);
+    expect(moves.map((e) => [e.objects[0]!.id, e.verb, e.routine, e.from_path])).toEqual([
+      ['ByHand', 'doc.moved', false, 'unsorted/b.md'],
+      ['Sorted', 'doc.moved', true, 'unsorted/a.md'],
+    ]);
   });
   it('changed documents: by someone else in 14 days, one row per document, newest first, at most 5', () => {
     const xs = changedDocs([ch('A', H), ch('A', 2 * H, { author: author('coder') }), ch('Mine', H, { author: author('alex', 'human') }), ch('Old', 15 * D), ch('B', 3 * H)], 'alex', NOW);

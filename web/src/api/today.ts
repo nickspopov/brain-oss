@@ -412,7 +412,7 @@ export function localDay(t: number): string {
 /**
  * Digest-shaped events from `activity` items (contract < 1.22): one event per actor, verb, document and local day
  * with a count; routine = an edit to a document an agent also edited in the 7 days before (R1, over the loaded
- * items only); everything else notable. Newest day first, newest event first.
+ * items only) or an agent's move out of `unsorted/` (R3); everything else notable. Newest day first, newest event first.
  */
 export function eventsFromActivity(items: ChangeItem[], since: number, waiting: Set<string> = new Set()): DigestOut {
   const groups = new Map<string, DigestEvent>();
@@ -451,7 +451,8 @@ export function eventsFromActivity(items: ChangeItem[], since: number, waiting: 
       count: 1,
       first_at: t,
       last_at: t,
-      routine: v === 'doc.edited' && lived && !it.attention && it.author.kind !== 'human',
+      // R1: an agent-lived document's edit; R3: an agent's move out of unsorted/ (sorting).
+      routine: !it.attention && it.author.kind === 'agent' && ((v === 'doc.edited' && lived) || (v === 'doc.moved' && !!it.prev_path?.startsWith('unsorted/'))),
       flagged: it.attention,
       ...(it.prev_path && v === 'doc.moved' ? { from_path: it.prev_path } : {}),
       ...(waiting.has(it.doc.id) ? { waiting_item: it.doc.id } : {}),
