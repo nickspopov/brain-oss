@@ -1648,6 +1648,14 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 500
+          },
+          "group": {
+            "description": "Group the rows (1.23): see the description. Default false: one entry per call.",
+            "type": "boolean"
+          },
+          "hide_polling": {
+            "description": "Only with group: true. Leave out polling calls; their number is hidden_count.",
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -1761,6 +1769,85 @@
           },
           "next_cursor": {
             "type": "string"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "family": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "review",
+                    "mail",
+                    "profile",
+                    "orientation",
+                    "admin",
+                    "sign_in",
+                    "other"
+                  ]
+                },
+                "ops": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "principal": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "space": {
+                  "type": "string"
+                },
+                "doc_id": {
+                  "type": "string"
+                },
+                "doc_title": {
+                  "type": "string"
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "first_ts": {
+                  "type": "string"
+                },
+                "last_ts": {
+                  "type": "string"
+                },
+                "outcomes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "family",
+                "ops",
+                "principal",
+                "count",
+                "first_ts",
+                "last_ts",
+                "outcomes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "hidden_count": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "truncated": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
@@ -7511,6 +7598,157 @@
         "additionalProperties": false
       }
     },
+    "catalog": {
+      "effect": "read",
+      "requires": "human",
+      "expose": [
+        "rest"
+      ],
+      "idempotent": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "family": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "review",
+                    "mail",
+                    "profile",
+                    "orientation",
+                    "admin",
+                    "sign_in",
+                    "other"
+                  ]
+                },
+                "effect": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "admin"
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "family",
+                "effect"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "families": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "family": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "write",
+                    "review",
+                    "mail",
+                    "profile",
+                    "orientation",
+                    "admin",
+                    "sign_in",
+                    "other"
+                  ]
+                },
+                "ops": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "family",
+                "ops"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "outcomes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "harnesses": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "transports": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string"
+                },
+                "ladder": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "role",
+                "ladder"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "review_modes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "trust": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "ops",
+          "families",
+          "harnesses",
+          "transports",
+          "roles",
+          "review_modes",
+          "trust"
+        ],
+        "additionalProperties": false
+      }
+    },
     "changes": {
       "effect": "read",
       "requires": "any",
@@ -9982,6 +10220,181 @@
         },
         "required": [
           "revisions"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "jump": {
+      "effect": "read",
+      "requires": "human",
+      "expose": [
+        "rest"
+      ],
+      "idempotent": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "docs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "space": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "space",
+                "path",
+                "title",
+                "updated_at"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "conversations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "thread_id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "participants": {
+                  "type": "array",
+                  "prefixItems": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "string"
+                    }
+                  ],
+                  "items": false,
+                  "minItems": 2,
+                  "maxItems": 2
+                },
+                "space": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "thread_id",
+                "title",
+                "participants",
+                "space"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "display_name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "human",
+                    "agent",
+                    "system"
+                  ]
+                },
+                "external": {
+                  "type": "boolean"
+                },
+                "disabled": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "name",
+                "display_name",
+                "external"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "slug": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "const": "home"
+                },
+                "archived": {
+                  "type": "boolean",
+                  "const": true
+                }
+              },
+              "required": [
+                "slug",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "docs",
+          "conversations",
+          "people",
+          "spaces"
         ],
         "additionalProperties": false
       }
