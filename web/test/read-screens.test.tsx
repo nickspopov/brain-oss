@@ -174,6 +174,53 @@ describe('read', () => {
   });
 });
 
+describe('history', () => {
+  const day = (d: number) => `2026-11-${String(d).padStart(2, '0')}T10:00:00.000Z`;
+  // 6 revisions over three weeks (Mon 2, Mon 9, Mon 16 November): 1–2, 3–4, 5–6.
+  const revs = [6, 5, 4, 3, 2, 1].map((n) => ({ ...rev(n, n % 2 ? OPS : AGENT), created_at: day(n <= 2 ? n + 2 : n <= 4 ? n + 7 : n + 12) }));
+
+  it('summary, sparkline, New since you read it, the latest week, earlier weeks folded, created; ?since= compares from the read revision', async () => {
+    const s = fakeServer({
+      read: () => ({ doc: doc({ rev: 6 }), revision: rev(6), encoding: 'utf8', truncated: false, you_read_rev: 4, new_since_you_read: 2 }),
+      history: () => ({ revisions: revs }),
+      diff: (i) => ({ from: i.from, to: i.to, diff: `--- a\n+++ b\n@@ -1 +1 @@\n-r${String(i.from)}\n+r${String(i.to)}\n`, added: 1, removed: 1, truncated: false }),
+    });
+    renderAt('/s/hive/history/notes/backlog.md?since=4');
+    const panel = within(await screen.findByRole('complementary', { name: 'History' }));
+    expect(await panel.findByText(/^6 revisions since .* · coder 3, ops 3$/)).toBeTruthy();
+    expect(panel.getByText(/^New since you read it/)).toBeTruthy();
+    expect(panel.getAllByRole('button', { name: /^(coder|ops)/ }).length).toBe(2 + 2);
+    // Earlier weeks are folded: one row each, expanded on click.
+    const folded = panel.getByRole('button', { name: /2 revisions$/ });
+    expect(folded.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(folded);
+    expect(folded.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.getByRole('button', { name: /Revision 1\b/ })).toBeTruthy();
+    expect(panel.getByText('Created by ops')).toBeTruthy();
+    // ?since=4: the banner and the diff 4 → 6.
+    expect(screen.getByText('Showing what changed since you last read it: 2 revisions.')).toBeTruthy();
+    expect(await screen.findByText('+r6')).toBeTruthy();
+    expect(s.of('diff')[0]).toMatchObject({ from: 4, to: 6 });
+    expect(screen.getByRole('link', { name: 'Show current text' }).getAttribute('href')).toBe('/s/hive/d/notes/backlog.md');
+    // history asked once with summary (1.22); this fake server ignores it, the summary is folded here.
+    expect(s.of('history')[0]).toMatchObject({ space: 'hive', path: 'notes/backlog.md', summary: true });
+  });
+
+  it('without history.summary (contract < 1.22) the summary is folded from the revisions; a single revision says so', async () => {
+    const s = fakeServer({
+      read: () => ({ doc: doc({ rev: 1 }), revision: rev(1), encoding: 'utf8', truncated: false }),
+      history: (i) => {
+        if ('summary' in i) throw new Error('invalid_input');
+        return { revisions: [rev(1)] };
+      },
+    });
+    renderAt('/s/hive/history/notes/backlog.md');
+    const panel = within(await screen.findByRole('complementary', { name: 'History' }));
+    expect(await panel.findByText('Written once, not edited')).toBeTruthy();
+    expect(s.of('history').length).toBeGreaterThanOrEqual(1);
+  });
+});
+
 describe('renderDocument', () => {
   it('gives headings unique ids and lists them; tables and code get scroll frames that survive sanitising', () => {
     const { html, headings } = renderDocument('## A\n\n## A\n\n### Sub\n\n| x |\n|---|\n| 1 |\n', { space: 's', docPath: 'd.md' });

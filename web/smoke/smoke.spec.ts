@@ -155,6 +155,9 @@ test('edit with a conflict, then history and one-click revert', async ({ page },
 
   await page.goto(`/s/shared/history/${path}`);
   await expect(page.getByRole('heading', { name: /History/ })).toBeVisible();
+  // UI v2 History panel (W8): select revision 1, then Restore it… asks before Revert to rev 1.
+  await page.getByRole('button', { name: /Revision 1\b/ }).click();
+  await page.getByRole('button', { name: 'Restore it…' }).click();
   await page.getByRole('button', { name: 'Revert to rev 1' }).click();
   await expect(page.getByText(/Reverted: revision \d+\./)).toBeVisible();
   await page.goto(`/s/shared/d/${path}`);
