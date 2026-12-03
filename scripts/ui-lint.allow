@@ -10,11 +10,8 @@ web/src/pages/admin/ConnectAgent.tsx:* legacy screen, rebuilt on the tokens by W
 web/src/pages/admin/PrincipalsAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
 web/src/pages/admin/SettingsAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
 web/src/components/CodeEditor.tsx:* legacy screen, rebuilt on the tokens by W8
-web/src/components/DocActions.tsx:* legacy screen, rebuilt on the tokens by W8
 web/src/components/GrantsPanel.tsx:* legacy screen, rebuilt on the tokens by W8
 web/src/components/UploadForm.tsx:* legacy screen, rebuilt on the tokens by W8
-web/src/components/edit.tsx:* legacy screen, rebuilt on the tokens by W8
-web/src/pages/DocPage.tsx:* legacy screen, rebuilt on the tokens by W8
 web/src/pages/EditPage.tsx:* legacy screen, rebuilt on the tokens by W8
 web/src/pages/ExportPage.tsx:* legacy screen, rebuilt on the tokens by W8
 web/src/pages/HistoryPage.tsx:* legacy screen, rebuilt on the tokens by W8

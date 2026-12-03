@@ -348,7 +348,9 @@ describe('document actions', () => {
       move: (i) => ((moved = true), { doc: doc({ path: String(i.to_path), rev: 3 }) }),
     });
     renderAt('/s/handoff/d/notes/plan.md');
-    fireEvent.click(await screen.findByRole('button', { name: 'Move' }));
+    // Move and Delete sit in the toolbar's ⋯ menu (spec §2.1 Read: Edit · History · ⋯).
+    fireEvent.click(within(await screen.findByRole('toolbar', { name: 'Actions' })).getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move' }));
     const form = within(screen.getByRole('form', { name: 'Move' }));
     fireEvent.change(form.getByLabelText('New path'), { target: { value: 'archive/plan.md' } });
     fireEvent.click(form.getByRole('button', { name: 'Move' }));
@@ -359,7 +361,8 @@ describe('document actions', () => {
   it('delete asks first, sends expected_rev and returns to the space with a pointer to the trash', async () => {
     const s = fakeServer({ delete: () => ({ doc: doc({ deleted: true, rev: 3 }) }) });
     renderAt('/s/handoff/d/notes/plan.md');
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(await screen.findByRole('toolbar', { name: 'Actions' })).getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(s.of('delete')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }));
     expect(await screen.findByText('“Plan” is in the trash. You can restore it from the trash.')).toBeTruthy();
