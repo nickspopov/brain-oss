@@ -149,14 +149,19 @@ describe('login', () => {
     expect(screen.getAllByRole('button', { name: /^Account menu/ })).toHaveLength(1);
   });
 
-  it('“/” is Today (the waiting list; Inbox until W7), with the way to All activity; Spaces moved to /library', async () => {
+  it('“/” is Today (the waiting list), with the way to All activity; Spaces moved to /library', async () => {
     fakeServer({ loggedIn: true, ops: { handoff_inbox: () => ({ messages: [], counts: { new: 0, updated: 0 } }) } });
     renderAt('/');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' })).toBeTruthy();
+    // W7: Today's greeting and its waiting list (was: the Inbox's h1 until W7).
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), Alice$/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Waiting for you' })).toBeTruthy();
     expect(screen.queryByRole('heading', { level: 1, name: 'Spaces' })).toBeNull();
     const side = within(screen.getByRole('complementary', { name: 'Navigation' }));
     expect(side.getByRole('link', { name: 'Today' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('link', { name: /All activity/ }).getAttribute('href')).toBe('/activity');
+    // Today links to All activity from "Since …" and from Agent activity: every such link goes there.
+    const toActivity = await screen.findAllByRole('link', { name: /All activity/ });
+    expect(toActivity.length).toBeGreaterThan(0);
+    for (const a of toActivity) expect(a.getAttribute('href')).toBe('/activity');
     fireEvent.click(side.getByRole('link', { name: 'Library' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Spaces' })).toBeTruthy();
   });
@@ -255,7 +260,7 @@ describe('spaces and tree', () => {
       expect(menu.getByRole('menuitem', { name: 'Account' }).getAttribute('href')).toBe('/account');
       // A tab opens its place; the spaces list reaches a space.
       fireEvent.click(tabs.getByRole('link', { name: 'Today' }));
-      expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' })).toBeTruthy();
+      expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), Alice$/ })).toBeTruthy();
       fireEvent.click(tabs.getByRole('link', { name: 'Library' }));
       fireEvent.click(await within(screen.getByRole('main')).findByRole('link', { name: /^Handoff/ }));
       expect(await screen.findByRole('heading', { level: 1, name: 'Handoff' })).toBeTruthy();

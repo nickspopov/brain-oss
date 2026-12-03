@@ -10,18 +10,19 @@ export interface RedirectRow {
   /** Only for callers with the admin capability (others get not-found). */
   admin?: boolean;
   /**
-   * The new screen does not exist yet: the old route keeps rendering the old page until the named item switches the
-   * row on (App.tsx), so no link lands on a screen that cannot show it.
+   * The new screen does not exist yet: the old route keeps rendering a page that can show it until the named item
+   * switches the row on (App.tsx), so no link lands on a screen that cannot show it.
    */
-  pending?: 'W7';
+  pending?: 'W8';
 }
 
 export const REDIRECTS: RedirectRow[] = [
   // /inbox itself stays (the 0.4.1 Inbox, spec §2.1 round 3); only the older /handoff leads there.
   { from: '/handoff', to: '/inbox' },
   { from: '/feed', to: '/activity?space=&author=&kind=flagged (attention=1 → kind=flagged)' },
-  { from: '/proposals', to: '/?only=proposals (status=open or none); /activity?kind=proposals&status=… otherwise', pending: 'W7' },
-  { from: '/proposals/:id', to: '/s/:space/d/:path?proposal=:id (resolved with proposal_get)', pending: 'W7' },
+  { from: '/proposals', to: '/?only=proposals (status=open or none); /activity?kind=proposals&status=… otherwise' },
+  // Read shows `?proposal=` with W8; until then /proposals/:id is Today's proposal page (pages/today/ProposalReview).
+  { from: '/proposals/:id', to: '/s/:space/d/:path?proposal=:id (resolved with proposal_get)', pending: 'W8' },
   { from: '/s/:space/messages', to: '/s/:space/conversations' },
   { from: '/admin', to: '/manage', admin: true },
   { from: '/admin/agents', to: '/people', admin: true },

@@ -1,0 +1,52 @@
+/* Today (spec §6, §8): page layout only, from the tokens. The components keep their own look (web/src/ui/ui.css). */
+.today-block{margin-top:var(--s7)}
+.today-main>header+.skel-rows{padding:var(--s3) 0 0}
+.today-empty{font:var(--t-body);color:var(--text-3);padding:var(--s2) 0}
+/* The row j/k selected (keys, §2.3): a bar on its leading edge. */
+.today-list>.w[aria-current="true"]{box-shadow:inset var(--s0) 0 0 var(--accent)}
+.today-list>.today-more{justify-content:flex-start}
+.w-note{font:var(--t-small);color:var(--text-2);margin-top:var(--s2)}
+.today-since{margin-top:var(--s1)}
+/* RailRow puts each row in its own li: the hairline goes between the items. */
+.today-rail-list>li+li>.r,.today-rows>li+li>.r{border-top:1px solid var(--line)}
+.today-rows{padding:0 var(--s4)}
+.today-rows .r{padding:var(--gap-row) 0;align-items:center}
+.today-rows .r .ic{margin-top:0}
+.today-rows .r .me{display:block}
+.today-rows .r .me b{color:var(--text-2);font-weight:500}
+.today-first{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s4);padding:var(--s4) var(--s5);margin-top:var(--s6)}
+.today-first p{flex:1 1 var(--flex-min);min-width:0;font:var(--t-body);color:var(--text-2)}
+@media (max-width:45em){
+  .today-block{margin-top:var(--s6)}
+  .today-rows{padding:0 var(--s4)}
+  .today-first{margin-left:calc(-1*var(--s4));margin-right:calc(-1*var(--s4));border-radius:0}
+}
+
+/* The proposal page and the proposals list (ProposalReview.tsx). */
+.prop-head{display:flex;flex-direction:column;gap:var(--s2)}
+.prop-tags{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);min-width:0}
+.prop-title{font:var(--t-h2);overflow-wrap:anywhere}
+.prop-meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);font:var(--t-small);color:var(--text-3)}
+.prop-msg{font:var(--t-body);overflow-wrap:anywhere}
+.prop-block{display:block;flex-basis:100%}
+.prop-section{display:flex;flex-direction:column;gap:var(--s2)}
+.prop-h2{font:var(--t-head)}
+.prop-hint{font:var(--t-small);color:var(--text-3)}
+.prop-summary{cursor:pointer;font:var(--t-ui);margin-bottom:var(--s2)}
+.prop-diff{font:var(--t-code);padding:var(--s2) 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.prop-diff>div{padding:0 var(--s3)}
+.prop-diff>.add{background:var(--fill-ok)}
+.prop-diff>.del{background:var(--fill-err)}
+.prop-diff>.hunk,.prop-diff>.meta{color:var(--text-3)}
+.prop-ok{padding:var(--s2) var(--s3);border-radius:var(--r-md);background:var(--fill-ok);color:var(--ok);font:var(--t-ui)}
+.prop-decide{display:flex;flex-direction:column;gap:var(--s2);padding:var(--s3)}
+.prop-acts{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2)}
+.prop-filters{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s3);font:var(--t-ui)}
+.prop-check{display:inline-flex;align-items:center;gap:var(--s2)}
+.prop-row{display:flex;flex-direction:column;gap:var(--s1);padding:var(--s3) var(--s4);min-width:0}
+.prop-row:hover{background:var(--fill-hover)}
+.prop-path{font:var(--t-head);overflow-wrap:anywhere}
+@media (max-width:45em){
+  .prop-decide{position:sticky;bottom:0;z-index:3;margin:0 calc(-1*var(--s4));border-radius:0}
+  .prop-acts .btn{flex:1 1 0}
+}

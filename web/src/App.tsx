@@ -14,11 +14,12 @@ import { HistoryPage } from './pages/HistoryPage';
 import { InboxPage } from './pages/InboxPage';
 import { LoginPage } from './pages/LoginPage';
 import { NewSpacePage } from './pages/NewSpacePage';
-import { ProposalPage, ProposalsPage } from './pages/ProposalsPage';
 import { SearchPage } from './pages/SearchPage';
 import { SpacePage } from './pages/SpacePage';
 import { SpacesPage } from './pages/SpacesPage';
 import { TrashPage } from './pages/TrashPage';
+import { ProposalHistory, ProposalPage } from './pages/today/ProposalReview';
+import { TodayPage } from './pages/today/TodayPage';
 import { ExplainRedirect, GroupsAdminPage } from './pages/admin/AccessAdmin';
 import { AuditAdminPage } from './pages/admin/AuditAdmin';
 import { ConnectAgentPage } from './pages/admin/ConnectAgent';
@@ -26,17 +27,15 @@ import { PrincipalAdminPage, PrincipalsAdminPage } from './pages/admin/Principal
 import { SettingsAdminPage } from './pages/admin/SettingsAdmin';
 import { useSession } from './session';
 import { AppShell } from './ui/AppShell';
-import { ButtonLink } from './ui/Button';
 import { ErrorView, NotFound, Spinner } from './ui/InlineError';
 import { PageHead } from './ui/PageHead';
 import { TaskList } from './ui/TaskList';
-import { useTopBar } from './ui/TopBar';
 
 /**
- * W7 switches this on when Today understands `?only=proposals` and Read shows `?proposal=`: then /proposals and
- * /proposals/:id redirect (lib/redirects.ts rows marked `pending: 'W7'`). Until then they render the v0.4.1 pages.
+ * /proposals/:id redirects to Read's `?proposal=` (lib/redirects.ts, the row marked `pending: 'W8'`) once Read shows
+ * it; until then it renders the proposal page of Today (pages/today/ProposalReview.tsx). /proposals redirects (W7).
  */
-const PROPOSAL_REDIRECTS = false;
+const PROPOSAL_ID_REDIRECT = false;
 
 export function App() {
   const session = useSession();
@@ -60,8 +59,8 @@ export function App() {
     <Routes>
       <Route path="/login" element={<Navigate to="/" replace />} />
       <Route element={<AppShell principal={principal} />}>
-        {/* Today: the waiting list (W7). Until then the Inbox, which is what waits for you. */}
-        <Route index element={<TodayInterim />} />
+        {/* Today: the waiting list (W7, spec §6). */}
+        <Route index element={<TodayPage principal={principal} />} />
         <Route path="activity" element={<ActivityInterim />} />
         <Route path="library" element={<SpacesPage />} />
         <Route path="library/homes" element={<SpacesPage />} />
@@ -100,8 +99,8 @@ export function App() {
         {/* v0.4.1 addresses (spec §2.2, lib/redirects.ts). */}
         <Route path="handoff" element={<LegacyRedirect />} />
         <Route path="feed" element={<LegacyRedirect />} />
-        <Route path="proposals" element={PROPOSAL_REDIRECTS ? <LegacyRedirect /> : <ProposalsPage />} />
-        <Route path="proposals/:id" element={PROPOSAL_REDIRECTS ? <ProposalRedirect /> : <ProposalPage />} />
+        <Route path="proposals" element={<LegacyRedirect />} />
+        <Route path="proposals/:id" element={PROPOSAL_ID_REDIRECT ? <ProposalRedirect /> : <ProposalPage />} />
         <Route path="s/:space/messages" element={<LegacyRedirect />} />
         <Route path="new-space" element={<LegacyRedirect />} />
         <Route path="admin" element={adminOnly}>
@@ -131,29 +130,15 @@ export function ProposalRedirect() {
   return <Navigate to={proposalTarget(id, q.data.proposal)} replace />;
 }
 
-/** Today until W7: the Inbox, with the way to All activity in the top bar. */
-function TodayInterim() {
-  useTopBar(
-    {
-      crumbs: [{ label: tx.shell.today }],
-      actions: (
-        <ButtonLink to={routes.activity()} variant="quiet">
-          {tx.shell.allActivity}
-        </ButtonLink>
-      ),
-    },
-    [],
-  );
-  return <InboxPage />;
-}
-
 /**
- * All activity until W9: the v0.4.1 feed. `kind=flagged` is the feed's `attention=1`; the feed reads it from the
+ * All activity until W9: the v0.4.1 feed, and the proposals by status for `kind=proposals`. `kind=flagged` is the feed's `attention=1`; the feed reads it from the
  * address it is given, and its own filter changes write `attention=1` (accepted here as the same thing).
  */
 function ActivityInterim() {
   const location = useLocation();
   const params = new URLSearchParams(location.search);
+  // The old /proposals?status=… (spec §2.2): the proposals by status, from Today's proposal page (W7), until W9.
+  if (params.get('kind') === 'proposals') return <ProposalHistory />;
   if (params.get('kind') !== 'flagged') return <FeedPage />;
   params.delete('kind');
   params.set('attention', '1');

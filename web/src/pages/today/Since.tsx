@@ -1,0 +1,122 @@
+// "Since your last visit" (spec §6.5): days newest first; per day the events already on the waiting list fold into
+// one line at the top, the notable events follow (at most 12 on Today), routine events fold into one line at the end.
+import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import type { DigestEvent, DigestObject, DigestOut } from '../../api/today';
+import { tx } from '../../i18n';
+import { routes } from '../../lib/routes';
+import { Avatar } from '../../ui/Avatar';
+import { DigestDay, DigestEvent as Ev, DigestFolded } from '../../ui/Digest';
+import { Icon } from '../../ui/Icon';
+import { openMessage } from './rows';
+import { clock, dayLabel, iso } from './words';
+
+const t = tx.today;
+export const NOTABLE_MAX = 12;
+
+export function objectLink(o: DigestObject): string | undefined {
+  if (o.kind === 'message') return openMessage(o.id);
+  if (o.kind === 'proposal') return routes.proposal(o.id);
+  return o.path ? routes.doc(o.space, o.path) : undefined;
+}
+
+function Obj({ o }: { o: DigestObject }) {
+  const to = objectLink(o);
+  return to ? <Link to={to}>{o.title}</Link> : <b>{o.title}</b>;
+}
+
+/** One event as a sentence: "**Ops** edited **Backlog** 3 times in Hive." */
+export function Sentence({ e, spaceName }: { e: DigestEvent; spaceName: (slug: string) => string }) {
+  const objs = e.objects.map((o, i) => (
+    <span key={o.id}>
+      {i > 0 && ', '}
+      <Obj o={o} />
+    </span>
+  ));
+  const where = e.verb === 'mail.thread' ? '' : t.inSpace(spaceName(e.space));
+  return (
+    <>
+      <b>{e.actor.name}</b> {t.verb[e.verb] ?? e.verb} {objs}
+      {e.objects_more > 0 && t.andMore(e.objects_more)}
+      {e.verb === 'doc.edited' && t.times(e.count)}
+      {e.from_path && t.fromPath(e.from_path)}
+      {where}.
+    </>
+  );
+}
+
+const lead = (e: DigestEvent) => <Avatar id={e.actor.name} name={e.actor.name} size="m" person={e.actor.kind === 'human'} ext={!!e.actor.external} />;
+
+function noteOf(e: DigestEvent): ReactNode {
+  if (e.flagged) return t.flagged;
+  if (e.note) return e.note.args.join(' · ');
+  return undefined;
+}
+
+/** A short phrase of an event for a folded line: "Ops edited Backlog 3 times". */
+function phrase(e: DigestEvent): string {
+  return `${e.actor.name} ${t.verb[e.verb] ?? e.verb} ${e.objects[0]?.title ?? ''}${e.verb === 'doc.edited' ? t.times(e.count) : ''}`.trim();
+}
+
+/** A folded line that is not "routine": "3 already above · …". Same look as DigestFolded. */
+function AboveFolded({ events, spaceName, now }: { events: DigestEvent[]; spaceName: (s: string) => string; now: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <li>
+      <button type="button" className="ev folded" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span />
+        <span className="lead">
+          <Icon name="right" size="sm" />
+        </span>
+        <p className="t1">
+          <b>{t.alreadyAbove(events.length)}</b> · {events.slice(0, 2).map(phrase).join('; ')}
+        </p>
+      </button>
+      {open && <ul>{events.map((e) => row(e, spaceName, now))}</ul>}
+    </li>
+  );
+}
+
+function row(e: DigestEvent, spaceName: (s: string) => string, _now: number) {
+  return (
+    <Ev key={e.id} time={clock(e.last_at)} timeTitle={iso(e.last_at)} lead={lead(e)} note={noteOf(e)} flag={e.flagged} routine={e.routine}>
+      <Sentence e={e} spaceName={spaceName} />
+    </Ev>
+  );
+}
+
+/** Notable events of the window (for the ledes). */
+export function notableOf(d: DigestOut | undefined): DigestEvent[] {
+  return (d?.days ?? []).flatMap((x) => x.events).filter((e) => !e.routine);
+}
+
+export function SinceDays({ data, now, spaceName, waitingIds }: { data: DigestOut; now: number; spaceName: (slug: string) => string; waitingIds: Set<string> }) {
+  let budget = NOTABLE_MAX;
+  const days = data.days.filter((d) => d.events.length > 0);
+  if (days.length === 0) return <p className="today-empty">{t.nothingChanged}</p>;
+  return (
+    <div className="today-since">
+      {days.map((d) => {
+        const above = d.events.filter((e) => e.waiting_item !== undefined || e.objects.some((o) => waitingIds.has(o.id)));
+        const rest = d.events.filter((e) => !above.includes(e));
+        const notable = rest.filter((e) => !e.routine);
+        const routine = rest.filter((e) => e.routine);
+        const take = notable.slice(0, Math.max(0, budget));
+        budget -= take.length;
+        if (!above.length && !take.length && !routine.length) return null;
+        const groups = [...routine].sort((a, b) => b.count - a.count).slice(0, 2).map(phrase);
+        return (
+          <DigestDay key={d.date} label={dayLabel(d.date, now)}>
+            {above.length > 0 && <AboveFolded events={above} spaceName={spaceName} now={now} />}
+            {take.map((e) => row(e, spaceName, now))}
+            {routine.length > 0 && (
+              <DigestFolded count={routine.reduce((n, e) => n + e.count, 0)} summary={groups.join(' · ')}>
+                {routine.map((e) => row(e, spaceName, now))}
+              </DigestFolded>
+            )}
+          </DigestDay>
+        );
+      })}
+    </div>
+  );
+}

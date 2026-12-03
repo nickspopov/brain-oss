@@ -1,0 +1,48 @@
+/* The Inbox (/inbox, kept from 0.4.1 with its behaviour, spec §2.1 round 3), restyled on the tokens. */
+.inbox-title{font:var(--t-h2)}
+.inbox{display:grid;gap:var(--s4);grid-template-columns:minmax(0,1fr);align-items:start}
+.inbox-list,.inbox-pane{min-width:0;display:flex;flex-direction:column;gap:var(--s2)}
+.inbox-bar{display:flex;align-items:center;justify-content:space-between;gap:var(--s2);flex-wrap:wrap}
+.inbox-n{margin-left:var(--s1);font:var(--t-caption);color:var(--accent)}
+.inbox-empty,.inbox-pick{font:var(--t-ui);color:var(--text-3);padding:var(--s3) var(--s2)}
+.inbox-pick{border:1px dashed var(--line-strong);border-radius:var(--r-md);padding:var(--s5);text-align:center}
+.inbox-hint{font:var(--t-small);color:var(--text-3)}
+.inbox-threads{overflow:hidden}
+.inbox-row{display:flex;flex-direction:column;gap:var(--s0);width:100%;padding:var(--s2) var(--s3);text-align:left;font:var(--t-ui);min-width:0}
+.inbox-row:hover{background:var(--fill-hover)}
+.inbox-row.on{background:var(--fill-accent)}
+.inbox-line{display:flex;align-items:baseline;gap:var(--s2);min-width:0}
+.inbox-line .dot{align-self:center}
+.inbox-line .dot.none{background:none}
+.inbox-in{padding-left:var(--s4)}
+.inbox-who{font-weight:500;flex:0 1 auto}
+.inbox-who.unread{font-weight:600}
+.inbox-age{margin-left:auto;flex:none;font:var(--t-small);color:var(--text-3);white-space:nowrap}
+.inbox-subject{flex:1 1 0}
+.inbox-end{margin-left:auto;flex:none}
+.inbox-snip{display:block;font:var(--t-small);color:var(--text-3)}
+.inbox-chip{display:inline-flex}
+.inbox-conv{display:flex;flex-direction:column;gap:var(--s3);padding:var(--s3) var(--s4);min-width:0}
+.inbox-conv-head{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:var(--s2)}
+.inbox-conv-title{min-width:0}
+.inbox-conv-title h2,.inbox-h2{font:var(--t-title);overflow-wrap:anywhere}
+.inbox-conv-title p{font:var(--t-ui);color:var(--text-3)}
+.inbox-acts{display:flex;align-items:center;gap:var(--s2)}
+.inbox-acts.wrap{flex-wrap:wrap}
+.inbox-decline{flex:1 1 var(--flex-min);width:auto;min-width:0}
+.inbox-note{padding:var(--s2);border-radius:var(--r-md);background:var(--bg-sunken);font:var(--t-small);color:var(--text-2)}
+.inbox-msgs{display:flex;flex-direction:column;gap:var(--s2)}
+.inbox-msg{border:1px solid var(--line);border-radius:var(--r-md);padding:var(--s2) var(--s3);min-width:0}
+.inbox-msg.mine{background:var(--fill-accent);border-color:transparent}
+.inbox-msg-head,.inbox-msg-foot{display:flex;flex-wrap:wrap;align-items:baseline;gap:var(--s1) var(--s2);font:var(--t-small);color:var(--text-3)}
+.inbox-from{font-weight:500;color:var(--text)}
+.inbox-body{margin-top:var(--s1);font:var(--t-body);min-width:0;overflow-wrap:anywhere}
+.inbox-msg-foot{margin-top:var(--s1)}
+.inbox-err{padding:var(--s2);border-radius:var(--r-md);background:var(--fill-err);color:var(--err);font:var(--t-ui)}
+.inbox-compose{display:flex;flex-direction:column;gap:var(--s2);border-top:1px solid var(--line);padding-top:var(--s3)}
+.inbox-ta{height:auto;min-height:var(--reply-min);padding:var(--s2) var(--s3);resize:vertical}
+.inbox-ta.tall{min-height:calc(var(--reply-min) * 1.5)}
+.inbox-field{display:flex;flex-direction:column;gap:var(--s1);font:var(--t-ui)}
+@media (min-width:45.0625em){
+  .inbox{grid-template-columns:minmax(0,var(--rail-w)) minmax(0,1fr)}
+}

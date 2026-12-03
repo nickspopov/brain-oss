@@ -9,8 +9,6 @@ web/src/pages/admin/AuditAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
 web/src/pages/admin/ConnectAgent.tsx:* legacy screen, rebuilt on the tokens by W10
 web/src/pages/admin/PrincipalsAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
 web/src/pages/admin/SettingsAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
-web/src/pages/InboxPage.tsx:* legacy screen, rebuilt on the tokens by W7
-web/src/pages/ProposalsPage.tsx:* legacy screen, rebuilt on the tokens by W7
 web/src/components/CodeEditor.tsx:* legacy screen, rebuilt on the tokens by W8
 web/src/components/DocActions.tsx:* legacy screen, rebuilt on the tokens by W8
 web/src/components/GrantsPanel.tsx:* legacy screen, rebuilt on the tokens by W8
