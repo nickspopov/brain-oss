@@ -25,6 +25,7 @@ import { profileGetOp, profileUpdateOp } from './agent/profile.js';
 import { curationUnsortedListOp } from './agent/curation.js';
 import { catalogOp } from './agent/catalog.js';
 import { jumpOp } from './agent/jump.js';
+import { conversationGetOp, conversationsOp } from './agent/conversations.js';
 import { adminHomeSpaceCreateOp } from './admin/homespace.js';
 import { adminProfileGetOp, adminSpaceMembersOp } from './admin/members.js';
 import { adminSettingsGetOp, adminSettingsUpdateOp } from './admin/settings.js';
@@ -99,6 +100,8 @@ const ALL = [
   curationUnsortedListOp,
   jumpOp,
   catalogOp,
+  conversationsOp,
+  conversationGetOp,
   adminSpaceCreateOp,
   adminSpaceUpdateOp,
   adminSpaceArchiveOp,

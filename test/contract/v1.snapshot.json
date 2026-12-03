@@ -7978,6 +7978,417 @@
         "additionalProperties": false
       }
     },
+    "conversation_get": {
+      "effect": "read",
+      "requires": "human",
+      "expose": [
+        "rest"
+      ],
+      "idempotent": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "thread_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "thread_id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "space": {
+            "type": "string"
+          },
+          "participants": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "participants_more": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "you": {
+            "type": "string",
+            "enum": [
+              "sender",
+              "recipient",
+              "observer"
+            ]
+          },
+          "messages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                },
+                "id_at": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                },
+                "rev": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "title": {
+                  "type": "string"
+                },
+                "body": {
+                  "type": "string"
+                },
+                "truncated": {
+                  "type": "boolean"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "new",
+                    "updated",
+                    "received",
+                    "done",
+                    "declined"
+                  ]
+                },
+                "note": {
+                  "type": "string"
+                },
+                "external_from": {
+                  "type": "object",
+                  "properties": {
+                    "owner": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "owner"
+                  ],
+                  "additionalProperties": false
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "due_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "from",
+                "to",
+                "id_at",
+                "updated_at",
+                "rev",
+                "title",
+                "body",
+                "truncated",
+                "status"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          },
+          "related": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "thread_id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "participants": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "participants_more": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "last_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "thread_id",
+                "title",
+                "participants",
+                "participants_more",
+                "count",
+                "last_at"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "related_more": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "related_docs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "space": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "space",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "related_docs_more": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "thread_id",
+          "title",
+          "space",
+          "participants",
+          "participants_more",
+          "you",
+          "messages",
+          "related",
+          "related_more",
+          "related_docs",
+          "related_docs_more"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "conversations": {
+      "effect": "read",
+      "requires": "human",
+      "expose": [
+        "rest"
+      ],
+      "idempotent": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "participant": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "with": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "space": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "waiting",
+              "closed",
+              "all"
+            ]
+          },
+          "exclude_waiting_on_me": {
+            "type": "boolean"
+          },
+          "match": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          }
+        },
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "threads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "thread_id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "space": {
+                  "type": "string"
+                },
+                "participants": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "count": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "last_at": {
+                  "type": "string"
+                },
+                "last_from": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "waiting",
+                    "open",
+                    "closed"
+                  ]
+                },
+                "waiting_on": {
+                  "type": "string"
+                },
+                "waiting_since": {
+                  "type": "string"
+                },
+                "related": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "thread_id": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "thread_id",
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "related_more": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "thread_id",
+                "title",
+                "space",
+                "participants",
+                "count",
+                "last_at",
+                "last_from",
+                "snippet",
+                "state",
+                "related",
+                "related_more"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "threads"
+        ],
+        "additionalProperties": false
+      }
+    },
     "curation_unsorted_list": {
       "effect": "read",
       "requires": "curator",
@@ -9325,6 +9736,42 @@
                 },
                 "snippet": {
                   "type": "string"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "due_at": {
+                  "type": "string"
+                },
+                "related": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "message",
+                          "doc"
+                        ]
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "title": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  }
                 }
               },
               "required": [
@@ -9492,6 +9939,49 @@
             "type": "string",
             "minLength": 8,
             "maxLength": 128
+          },
+          "options": {
+            "description": "Up to 4 short answer choices (≤ 40 characters each) for the recipient. Cannot be combined with request_id.",
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 40
+            }
+          },
+          "due_at": {
+            "description": "When you need the answer: milliseconds since the epoch, in the future, at most 366 days ahead. Cannot be combined with request_id.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "related_to": {
+            "description": "Up to 3 messages or documents you can read that this message is about. Cannot be combined with request_id.",
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "message",
+                    "doc"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "kind",
+                "id"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -12751,6 +13241,42 @@
                   "patch"
                 ],
                 "additionalProperties": false
+              },
+              "options": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "due_at": {
+                "type": "string"
+              },
+              "related": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "message",
+                        "doc"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "id",
+                    "title"
+                  ],
+                  "additionalProperties": false
+                }
               }
             },
             "required": [
@@ -12767,6 +13293,16 @@
               "note"
             ],
             "additionalProperties": false
+          },
+          "you_read_rev": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "new_since_you_read": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [

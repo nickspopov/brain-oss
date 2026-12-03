@@ -6,6 +6,8 @@
 // rule. What runs now: the world's facts through 1.20 operations, and the M1 personal rows at the store layer.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { getOp, hasOp } from '../../src/ops/registry.js';
+import { callerOps } from '../../src/ops/orient.js';
+import { contextFor } from '../../src/core/guard.js';
 import { getReadMark, readMarksOf, setReadMark } from '../../src/store/readmarks.js';
 import { deletePin, listPins, placePin } from '../../src/store/pins.js';
 import { getVisit, markVisit } from '../../src/store/visits.js';
@@ -136,10 +138,13 @@ describe('the §9.4 world, checked through 1.20 operations', () => {
     expect((await u.client('bob-helper').call<{ principal: { name: string } }>('whoami', {})).principal.name).toBe('bob-helper');
   });
 
-  // W1 placeholder narrowed by W5 (parent's decision): the ops this branch registers are checked below instead.
+  // W1 placeholder narrowed by W5 and W3: the ops they register are checked below instead.
   const REGISTERED_HERE: readonly string[] = ['jump', 'catalog'];
-  it('none of the new ops is registered yet except those of this branch (W5: jump, catalog)', () => {
-    for (const op of NEW_OPS.filter((o) => !REGISTERED_HERE.includes(o))) expect(hasOp(op), op).toBe(false);
+  const W3_OPS: readonly string[] = ['conversations', 'conversation_get'];
+  it('none of the new ops is registered yet except those of W5 (jump, catalog) and W3 (conversations, conversation_get)', () => {
+    const left = NEW_OPS.filter((o) => !REGISTERED_HERE.includes(o) && !W3_OPS.includes(o));
+    expect(left.length).toBe(NEW_OPS.length - REGISTERED_HERE.length - W3_OPS.length);
+    for (const op of left) expect(hasOp(op), op).toBe(false);
   });
 
   it('jump and catalog (W5) are registered, human-only, REST-only and absent from a plain agent’s tool list (19 tools)', async () => {
@@ -153,6 +158,20 @@ describe('the §9.4 world, checked through 1.20 operations', () => {
       expect([...getOp(op)!.expose], op).toEqual(['rest']);
       expect(tools, op).not.toContain(`/api/v1/ops/${op}`);
       expect((await u.client('bob-helper').raw(op, op === 'jump' ? { query: 'alpha' } : {})).body).toMatchObject({ ok: false, error: { code: 'not_found' } });
+    }
+  });
+
+  it('W3 ops conversations and conversation_get: registered, human-only, REST only, absent from a plain agent’s tool list (19 tools)', () => {
+    const p = u.principals['bob-helper'];
+    const caller = { principal: { id: p.id, name: p.name, kind: 'agent' as const, role: p.role, trust: p.trust, admin: false }, via: 'rest' as const, ip: null };
+    const tools = callerOps({ ...contextFor(h.core, caller.principal), caller }).map((o) => o.name);
+    expect(tools.length).toBe(19);
+    for (const name of W3_OPS) {
+      const op = getOp(name);
+      expect(op, name).toBeDefined();
+      expect(op!.requires, name).toBe('human');
+      expect(op!.expose, name).toEqual(['rest']);
+      expect(tools, name).not.toContain(name);
     }
   });
 });

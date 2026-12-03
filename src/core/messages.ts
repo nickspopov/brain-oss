@@ -31,6 +31,10 @@ import {
 import { pathKey } from './paths.js';
 import type { SpaceRow } from '../store/types.js';
 import { boundedPatch } from './textdiff.js';
+import { getMessageMeta, setMessageMeta } from '../store/messagemeta.js';
+import { insertItemLinks, linksFrom, type ItemLink } from '../store/itemlinks.js';
+import { resolveAll, resolveRelated, relatedOut, type RelatedLink, type RelatedOut } from './related.js';
+import { scanText, secretDetected } from './secrets/scan.js';
 
 export interface SendInput {
   to: string;
@@ -39,7 +43,18 @@ export interface SendInput {
   replyTo?: string | undefined;
   /** Inbox space slug; see `sendSpace`. */
   space?: string | undefined;
+  /** 1.21: answer choices offered to the recipient (≤ 4, ≤ 40 characters each; lengths checked by the schema). */
+  options?: string[] | undefined;
+  /** 1.21: due time (ms since the epoch), in the future and at most 366 days ahead. */
+  dueAt?: number | undefined;
+  /** 1.21: links to a message or a document, each checked by the related resolver with the caller's own context. */
+  relatedTo?: RelatedLink[] | undefined;
 }
+
+/** Furthest allowed due time: 366 days from now. */
+export const DUE_MAX_MS = 366 * 24 * 60 * 60 * 1000;
+/** Same answer for a missing, invisible, trashed or wrong-kind target (and one in a message-only space). */
+export const RELATED_NOT_FOUND = 'related item not found';
 
 export interface SendOut {
   message: MessageOut;
@@ -221,6 +236,59 @@ export function messageContent(title: string, body: string): string {
   return `# ${t}\n\n${body.replace(/\s+$/, '')}\n`;
 }
 
+/**
+ * The 1.21 send fields, validated before any write. A message-only sender (Guest, external) in the send space may not
+ * use them at all. Every `related_to` target goes through the related resolver with the caller's **normal** context
+ * (never `sendCtx`, which lets a message-only member write the recipient's folder). Returns the links to store, kind
+ * normalised (a document backed by a message is stored as `message`), first occurrence kept.
+ */
+function checkRichSend(ctx: WriteContext, space: SpaceRow, input: SendInput): ItemLink[] {
+  const present = (['options', 'due_at', 'related_to'] as const).filter(
+    (k) => (k === 'options' ? input.options : k === 'due_at' ? input.dueAt : input.relatedTo) !== undefined,
+  );
+  if (present.length === 0) return [];
+  if (isMessageOnly(ctx, space)) throw invalidInput(present[0]!, 'Not available to message-only members: send the message without it.');
+  if (input.options !== undefined) {
+    if (input.options.some((o) => o.trim() === '')) throw invalidInput('options', 'An option must not be empty.');
+    const findings = input.options.flatMap((o) => scanText(o, 'content'));
+    if (findings.length > 0) throw secretDetected(findings);
+  }
+  if (input.dueAt !== undefined) {
+    const now = ctx.core.now();
+    if (input.dueAt <= now) throw invalidInput('due_at', 'Must be in the future.');
+    if (input.dueAt > now + DUE_MAX_MS) throw invalidInput('due_at', 'Must be at most 366 days ahead.');
+  }
+  const links: ItemLink[] = [];
+  for (const l of input.relatedTo ?? []) {
+    const t = resolveRelated(ctx, l);
+    if (!t) throw invalidInput('related_to', RELATED_NOT_FOUND);
+    if (!links.some((x) => x.kind === t.kind && x.id === t.id)) links.push({ kind: t.kind, id: t.id });
+  }
+  return links;
+}
+
+/** The 1.21 fields of a visible message for its reader: `options`, `due_at` (ISO) and `related` (resolved for the reader). */
+export interface MailExtras {
+  options?: string[];
+  due_at?: string;
+  related?: RelatedOut[];
+}
+
+/**
+ * Options, due time and links of one message row the caller can already see (the caller of `handoff_inbox`, `read`,
+ * `today`): meta of that exact row, links of that row each through the related resolver for this reader, failed ones
+ * dropped silently in stored order (a message stores at most 3 links, so nothing is ever cut and nothing is counted).
+ */
+export function mailExtras(ctx: AccessContext, docId: string): MailExtras {
+  const meta = getMessageMeta(ctx.core.db, docId);
+  const related = resolveAll(ctx, linksFrom(ctx.core.db, docId)).map(relatedOut);
+  return {
+    ...(meta?.options != null ? { options: meta.options } : {}),
+    ...(meta?.due_at != null ? { due_at: new Date(meta.due_at).toISOString() } : {}),
+    ...(related.length > 0 ? { related } : {}),
+  };
+}
+
 export function sendMessage(ctx: WriteContext, input: SendInput): SendOut {
   const title = input.title.replace(/\s+/g, ' ').trim();
   if (title === '') throw invalidInput('title', 'Must not be empty.');
@@ -234,7 +302,9 @@ export function sendMessage(ctx: WriteContext, input: SendInput): SendOut {
       parent = { space: p.space, row };
     }
     const { space, to } = sendTarget(ctx, input.space, parent?.space, input.to);
-    checkExternalSend(ctx, title, input.title, input.body, to);
+    const links = checkRichSend(ctx, space, input);
+    // Options count towards an external sender's body_bytes (externals are message-only, so refused above anyway).
+    checkExternalSend(ctx, title, input.title, input.options ? [input.body, ...input.options].join('\n') : input.body, to);
     let thread: { threadId: string; replyTo: string } | undefined;
     if (parent) {
       const row = parent.row;
@@ -259,6 +329,11 @@ export function sendMessage(ctx: WriteContext, input: SendInput): SendOut {
       throw new OpError('conflict', { reason: 'review_required' }, `Your writes to ${space.slug} need review, so the message was not sent. Ask the space admin.`);
     }
     if (thread) setThread(ctx.core.db, res.doc.id, thread.threadId, thread.replyTo);
+    // The 1.21 fields, in the send transaction (message content: they go with the document by ON DELETE CASCADE).
+    if (input.options !== undefined || input.dueAt !== undefined) {
+      setMessageMeta(ctx.core.db, res.doc.id, { options: input.options ?? null, due_at: input.dueAt ?? null });
+    }
+    if (links.length > 0) insertItemLinks(ctx.core.db, res.doc.id, links);
     const view = visibleMessage(wctx, res.doc.id);
     if (!view) throw new Error('sent message is not registered');
     const seen = lastSeen(ctx.core.db, to.id);
@@ -381,6 +456,10 @@ export interface ReadContextOut {
   external_from?: { owner: string | null };
   /** Recipient only, when the body changed after they received it: the diff since received_rev. */
   changes?: { from_rev: number; to_rev: number; patch: string | null };
+  /** 1.21 (sender-authored): answer choices, due time, links resolved for this reader. */
+  options?: string[];
+  due_at?: string;
+  related?: RelatedOut[];
 }
 
 const THREAD_SHOWN = 10;
@@ -407,6 +486,7 @@ export function readContext(ctx: AccessContext, docId: string, wantDiff: boolean
     received_rev: m.received_rev,
     note: m.note,
     ...(m.sender_external === 1 ? { external_from: { owner: m.sender_owner_label } } : {}),
+    ...mailExtras(ctx, m.doc_id),
   };
   if (wantDiff && out.you === 'recipient' && status === 'updated' && m.received_rev !== null) {
     const access = requireDoc(ctx, { id: docId }, 'read');
