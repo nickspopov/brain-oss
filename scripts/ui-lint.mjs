@@ -6,8 +6,10 @@
 //   path:line reason      one line of one file
 //   path:* reason         a whole file (only for screens that another work item replaces; see the file)
 // No dependencies. Run from anywhere: `node scripts/ui-lint.mjs` (also part of `npm --prefix web run lint`).
+import console from 'node:console';
 import fs from 'node:fs';
 import path from 'node:path';
+import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
