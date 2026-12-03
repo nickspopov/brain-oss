@@ -1,6 +1,6 @@
 // Janitor: every 10 minutes as `system`: document TTL (expire revision), final purge of
 // the trash after trash_retention_days, cleanup of idempotency (7 days), sessions, export
-// files, reads in the audit (180 days), orphans in data/blobs and old mail events,
+// files, reads in the audit (180 days), orphans in data/blobs, old mail events, read marks (180 days),
 // and the legacy webhook queue. Webhooks (and their delivery loop) were removed in 1.17; their configs stay.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,6 +19,7 @@ import {
 } from '../store/janitor.js';
 import { getPrincipalByName } from '../store/principals.js';
 import { pruneMailEvents } from '../store/mailevents.js';
+import { deleteReadMarksBefore, READ_MARK_TTL_MS } from '../store/readmarks.js';
 import { sweepOrphanBlobs } from './blobs.js';
 import { SYSTEM_PRINCIPAL } from './bootstrap.js';
 import type { Core } from './context.js';
@@ -58,6 +59,8 @@ export interface JanitorReport {
   outbox: number;
   /** Mail events older than MAIL_EVENTS_TTL_MS. */
   mailEvents: number;
+  /** Read marks (migration 0014) with read_at older than READ_MARK_TTL_MS (180 days). */
+  readMarks: number;
 }
 
 /** Write context of the system author (janitor). */
@@ -76,7 +79,7 @@ function insideDataDir(core: Core, file: string): string | undefined {
 
 /** One janitor pass. Each step is independent: a failure in one does not stop the others. */
 export function runJanitor(core: Core, opts: JanitorOptions): JanitorReport {
-  const report: JanitorReport = { expired: 0, purged: 0, idempotency: 0, sessions: 0, auditReads: 0, auditDenials: 0, auditEvicted: 0, exports: 0, orphanBlobs: 0, outbox: 0, mailEvents: 0 };
+  const report: JanitorReport = { expired: 0, purged: 0, idempotency: 0, sessions: 0, auditReads: 0, auditDenials: 0, auditEvicted: 0, exports: 0, orphanBlobs: 0, outbox: 0, mailEvents: 0, readMarks: 0 };
   const step = (name: string, fn: () => void): void => {
     try {
       fn();
@@ -131,6 +134,9 @@ export function runJanitor(core: Core, opts: JanitorOptions): JanitorReport {
   });
   step('mail_events', () => {
     report.mailEvents = pruneMailEvents(core.db, core.now() - MAIL_EVENTS_TTL_MS);
+  });
+  step('read_marks', () => {
+    report.readMarks = deleteReadMarksBefore(core.db, core.now() - READ_MARK_TTL_MS);
   });
   return report;
 }
