@@ -138,17 +138,19 @@ describe('the §9.4 world, checked through 1.20 operations', () => {
     expect((await u.client('bob-helper').call<{ principal: { name: string } }>('whoami', {})).principal.name).toBe('bob-helper');
   });
 
-  // W1 placeholder narrowed by W5, W3 and W2: the ops they register are checked below instead.
-  const REGISTERED_HERE: readonly string[] = ['jump', 'catalog'];
+  // W1 placeholder narrowed by W5, W3, W2 and W4: the ops they register are checked below instead. After W4 none is left.
+  const REGISTERED_HERE: readonly string[] = ['jump', 'catalog', 'digest'];
   const W3_OPS: readonly string[] = ['conversations', 'conversation_get'];
   const W2_OPS: readonly string[] = ['today', 'space_pin', 'recents'];
-  it('none of the new ops is registered yet except those of W5 (jump, catalog), W3 (conversations, conversation_get) and W2 (today, space_pin, recents)', () => {
+  it('every new op is registered: W5 (jump, catalog), W4 (digest), W3 (conversations, conversation_get) and W2 (today, space_pin, recents); none is left unregistered', () => {
     const left = NEW_OPS.filter((o) => !REGISTERED_HERE.includes(o) && !W3_OPS.includes(o) && !W2_OPS.includes(o));
+    expect(left).toEqual([]);
     expect(left.length).toBe(NEW_OPS.length - REGISTERED_HERE.length - W3_OPS.length - W2_OPS.length);
     for (const op of left) expect(hasOp(op), op).toBe(false);
+    for (const op of NEW_OPS) expect(hasOp(op), op).toBe(true);
   });
 
-  it('jump and catalog (W5) are registered, human-only, REST-only and absent from a plain agent’s tool list (19 tools)', async () => {
+  it('jump and catalog (W5) and digest (W4) are registered, human-only, REST-only and absent from a plain agent’s tool list (19 tools)', async () => {
     const r = await fetch(`${h.url}/api/v1/openapi.json`, { headers: { authorization: `Bearer ${u.tokens['bob-helper']}` } });
     const d = (await r.json()) as { paths: Record<string, { post?: { operationId: string } }> };
     const tools = Object.keys(d.paths).filter((k) => k.startsWith('/api/v1/ops/'));
@@ -158,7 +160,8 @@ describe('the §9.4 world, checked through 1.20 operations', () => {
       expect(getOp(op)!.requires, op).toBe('human');
       expect([...getOp(op)!.expose], op).toEqual(['rest']);
       expect(tools, op).not.toContain(`/api/v1/ops/${op}`);
-      expect((await u.client('bob-helper').raw(op, op === 'jump' ? { query: 'alpha' } : {})).body).toMatchObject({ ok: false, error: { code: 'not_found' } });
+      const input = op === 'jump' ? { query: 'alpha' } : op === 'digest' ? { tz: 'UTC' } : {};
+      expect((await u.client('bob-helper').raw(op, input)).body).toMatchObject({ ok: false, error: { code: 'not_found' } });
     }
   });
 

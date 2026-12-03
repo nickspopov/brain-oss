@@ -6,6 +6,8 @@
 // in-day order; the page byte budget; the mailbot twin; the digest cells of the §9.4 matrix (W1's `it.todo` names are
 // listed in final/W4-NOTES.md); history.summary against a fold over the newest 10,000 revisions of `history`.
 // The last test archives old-space.
+import { Client as SdkClient } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bumpAcl } from '../../src/core/access/snapshot.js';
 import { compareEvents, dayFormatter, digest, eventId, idAt, type DigestEvent, type DigestOut } from '../../src/core/digest.js';
@@ -73,6 +75,25 @@ describe('the op', () => {
     expect(op.requires).toBe('human');
     expect([...op.expose]).toEqual(['rest']);
     expect(op.isolation.kind).toBe('inputs');
+  });
+
+  it('a plain agent’s tool lists are unchanged: no digest on REST (19 tools) or MCP tools/list (18 tools)', async () => {
+    const token = u.tokens['bob-helper'];
+    const r = await fetch(`${h.url}/api/v1/openapi.json`, { headers: { authorization: `Bearer ${token}` } });
+    const rest = Object.keys(((await r.json()) as { paths: Record<string, unknown> }).paths).filter((k) => k.startsWith('/api/v1/ops/'));
+    expect(rest).toHaveLength(19);
+    expect(rest).not.toContain('/api/v1/ops/digest');
+    const transport = new StreamableHTTPClientTransport(new URL(`${h.url}/mcp/v1`), { requestInit: { headers: { authorization: `Bearer ${token}` } } });
+    const c = new SdkClient({ name: 'brain-test', version: '0.0.0' });
+    await c.connect(transport);
+    try {
+      const names = (await c.listTools()).tools.map((x) => x.name);
+      expect(names).toHaveLength(18);
+      expect(names).not.toContain('digest');
+      expect(names).toContain('history');
+    } finally {
+      await c.close();
+    }
   });
 
   it('window and time zone: tz is required, an unknown zone, since ≥ until and a window over 31 days are invalid_input', async () => {
