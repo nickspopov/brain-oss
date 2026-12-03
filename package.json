@@ -33,6 +33,7 @@
     "build:web": "npm run web:install && npm --prefix web run build",
     "ci:web": "npm run web:install && npm --prefix web run ci",
     "screenshots": "npm run web:install && { [ -f web/dist/index.html ] && [ -z \"$(find web/src web/index.html web/package-lock.json -newer web/dist/index.html -print -quit)\" ] || npm --prefix web run build; } && npm --prefix web run screenshots",
+    "screenshots:fleet": "npm run web:install && { [ -f web/dist/index.html ] && [ -z \"$(find web/src web/index.html web/package-lock.json -newer web/dist/index.html -print -quit)\" ] || npm --prefix web run build; } && npm --prefix web run screenshots:fleet",
     "ci": "npm run typecheck && npm run lint && npm run test && npm run contract-check && npm run ci:web"
   },
   "dependencies": {

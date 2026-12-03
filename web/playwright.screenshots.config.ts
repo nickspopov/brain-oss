@@ -33,6 +33,7 @@ const executablePath = chromium();
 
 export default defineConfig({
   testDir: 'screenshots',
+  testMatch: 'tour.spec.ts',
   globalSetup: './screenshots/setup.ts',
   timeout: 900_000,
   expect: { timeout: 30_000 },

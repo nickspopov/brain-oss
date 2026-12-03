@@ -34,6 +34,7 @@ Useful scripts:
 | `npm run contract-check` | compares the MCP/REST contract with `test/contract/v1.snapshot.json` |
 | `npm run test:perf` | memory and large-diff checks (slow, not part of `ci`) |
 | `npm run screenshots` | regenerates UI screenshots from a demo seed into `artifacts/screenshots/` |
+| `npm run screenshots:fleet` | the owner's main screens on the fleet seed (`scripts/fleet-server.ts`), desktop and phone @2x, light and dark, into `artifacts/screenshots-fleet/`; `npx tsx scripts/fleet-server.ts` alone serves that seed for browsing |
 | `npm --prefix web run ci` | the web part of CI on its own |
 
 ## Code layout

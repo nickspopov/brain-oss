@@ -12,7 +12,8 @@
     "ci": "npm run typecheck && npm run lint && npm run test && npm run build && npm run smoke",
     "lint": "node ../node_modules/eslint/bin/eslint.js .",
     "smoke": "playwright test",
-    "screenshots": "playwright test -c playwright.screenshots.config.ts"
+    "screenshots": "playwright test -c playwright.screenshots.config.ts",
+    "screenshots:fleet": "playwright test -c playwright.fleet.config.ts"
   },
   "dependencies": {
     "@codemirror/lang-markdown": "6.5.2",
