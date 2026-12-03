@@ -138,5 +138,6 @@ export const historyOp = defineOp({
     o.revisions
       .map((r) => `rev ${r.rev} ${r.kind} by ${r.author.name} (${r.author.trust}) ${r.created_at}${r.message ? ` message ${quoted(r.message)}` : ''}`)
       .join('\n') + (o.next_cursor ? `\nnext_cursor: ${o.next_cursor}` : ''),
-  isolation: { kind: 'inputs', build: (hidden) => ({ addressed: addressedDocRefs(hidden), broad: [] }) },
+  // Every addressed form also with `summary: true` (1.22): a hidden document's summary ≡ a missing one's.
+  isolation: { kind: 'inputs', build: (hidden) => ({ addressed: [...addressedDocRefs(hidden), ...addressedDocRefs(hidden, { summary: true })], broad: [] }) },
 });

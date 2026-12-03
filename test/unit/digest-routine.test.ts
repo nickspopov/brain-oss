@@ -5,6 +5,7 @@ import { ulid } from 'ulid';
 import { describe, expect, it } from 'vitest';
 import {
   compareEvents,
+  comparePublic,
   cutCodePoints,
   dayFormatter,
   DAY_MS,
@@ -13,6 +14,8 @@ import {
   idAt,
   isRoutineDocEvent,
   noteOf,
+  proposalLabel,
+  routineIndex,
   verbOf,
   type DigestEvent,
   type DigestVerb,
@@ -23,20 +26,29 @@ import { foldHistory, weekStart } from '../../src/ops/agent/history.js';
 import type { RevInfoOut } from '../../src/core/docview.js';
 
 const T = Date.UTC(2026, 11, 3, 12, 0, 0);
-let seq = 0;
-const row = (over: Partial<RoutineRow>): RoutineRow => ({
-  seq: ++seq,
-  docId: 'doc-a',
-  kind: 'update',
-  authorName: 'ops',
-  authorKind: 'agent',
-  at: T,
-  spaceId: 'sp1',
-  path: 'notes/backlog.md',
-  prevPath: null,
-  attention: false,
-  ...over,
-});
+let made = 0;
+/**
+ * A visible row. `seq` is only the order in which this test made the rows (the log position an import does not keep
+ * chronological); the rules must never read it — they order by public time, document id and revision.
+ */
+const row = (over: Partial<RoutineRow>): RoutineRow => {
+  made++;
+  const r = {
+    seq: made,
+    docId: 'doc-a',
+    rev: made,
+    kind: 'update' as const,
+    authorName: 'ops',
+    authorKind: 'agent' as const,
+    at: T,
+    spaceId: 'sp1',
+    path: 'notes/backlog.md',
+    prevPath: null,
+    attention: false,
+    ...over,
+  };
+  return r;
+};
 const plain = { protectedPath: false };
 
 describe('verbs', () => {
@@ -69,15 +81,23 @@ describe('routine (R1–R3) and never-routine rules', () => {
   });
 
   it('R1 does not hold without that revision: none, only a person’s, older than 7 days, or of another document', () => {
-    const edit = row({ at: T });
-    expect(isRoutineDocEvent('doc.edited', [edit], [edit], plain)).toBe(false);
+    // Each prior row is made before the edit and dated before it, so only the attribute under test disqualifies it.
+    const alone = row({ at: T });
+    expect(isRoutineDocEvent('doc.edited', [alone], [alone], plain)).toBe(false);
     const person = row({ kind: 'create', at: T - DAY_MS, authorKind: 'human', authorName: 'alice' });
-    expect(isRoutineDocEvent('doc.edited', [edit], [person, edit], plain)).toBe(false);
+    const e1 = row({ at: T });
+    expect(isRoutineDocEvent('doc.edited', [e1], [person, e1], plain)).toBe(false);
+    expect(isRoutineDocEvent('doc.edited', [e1], [{ ...person, authorKind: 'agent', authorName: 'ops' }, e1], plain)).toBe(true);
     const old = row({ kind: 'create', at: T - 8 * DAY_MS });
-    expect(isRoutineDocEvent('doc.edited', [edit], [old, edit], plain)).toBe(false);
+    const e2 = row({ at: T });
+    expect(isRoutineDocEvent('doc.edited', [e2], [old, e2], plain)).toBe(false);
+    expect(isRoutineDocEvent('doc.edited', [e2], [{ ...old, at: T - 6 * DAY_MS }, e2], plain)).toBe(true);
     const other = row({ kind: 'update', at: T - DAY_MS, docId: 'doc-b' });
-    expect(isRoutineDocEvent('doc.edited', [edit], [other, edit], plain)).toBe(false);
+    const e3 = row({ at: T });
+    expect(isRoutineDocEvent('doc.edited', [e3], [other, e3], plain)).toBe(false);
+    expect(isRoutineDocEvent('doc.edited', [e3], [{ ...other, docId: 'doc-a' }, e3], plain)).toBe(true);
     // A later revision of the same document never counts as "before".
+    const edit = row({ at: T });
     const later = row({ at: T + 1000 });
     expect(isRoutineDocEvent('doc.edited', [edit], [edit, later], plain)).toBe(false);
   });
@@ -91,15 +111,21 @@ describe('routine (R1–R3) and never-routine rules', () => {
   });
 
   it('R2 does not hold: one earlier creation, another folder, another author, another space, older than 7 days', () => {
-    const c3 = row({ kind: 'create', docId: 'r3', path: 'runs/r3.md', at: T });
+    // The prior creations are made (and dated) before the target, so each control differs only in the attribute named.
     const mk = (id: string, over: Partial<RoutineRow>) => row({ kind: 'create', docId: id, path: `runs/${id}.md`, at: T - DAY_MS, ...over });
-    expect(isRoutineDocEvent('doc.created', [c3], [mk('r1', {}), c3], plain)).toBe(false);
-    expect(isRoutineDocEvent('doc.created', [c3], [mk('r1', {}), mk('r2', { path: 'other/r2.md' }), c3], plain)).toBe(false);
-    expect(isRoutineDocEvent('doc.created', [c3], [mk('r1', {}), mk('r2', { authorName: 'coder' }), c3], plain)).toBe(false);
-    expect(isRoutineDocEvent('doc.created', [c3], [mk('r1', {}), mk('r2', { spaceId: 'sp2' }), c3], plain)).toBe(false);
-    expect(isRoutineDocEvent('doc.created', [c3], [mk('r1', {}), mk('r2', { at: T - 8 * DAY_MS }), c3], plain)).toBe(false);
+    const target = () => row({ kind: 'create', docId: 'r3', path: 'runs/r3.md', at: T });
+    const check = (priors: RoutineRow[]) => {
+      const c3 = target();
+      return isRoutineDocEvent('doc.created', [c3], [...priors, c3], plain);
+    };
+    expect(check([mk('r1', {}), mk('r2', {})])).toBe(true);
+    expect(check([mk('r1', {})])).toBe(false);
+    expect(check([mk('r1', {}), mk('r2', { path: 'other/r2.md' })])).toBe(false);
+    expect(check([mk('r1', {}), mk('r2', { authorName: 'coder' })])).toBe(false);
+    expect(check([mk('r1', {}), mk('r2', { spaceId: 'sp2' })])).toBe(false);
+    expect(check([mk('r1', {}), mk('r2', { at: T - 8 * DAY_MS })])).toBe(false);
     // Edits in the folder are not creations.
-    expect(isRoutineDocEvent('doc.created', [c3], [mk('r1', {}), mk('r2', { kind: 'update' }), c3], plain)).toBe(false);
+    expect(check([mk('r1', {}), mk('r2', { kind: 'update' })])).toBe(false);
   });
 
   it('R3: an agent move whose visible prev_path is under unsorted/ is routine; a hidden (null) or other prev_path is not', () => {
@@ -108,6 +134,60 @@ describe('routine (R1–R3) and never-routine rules', () => {
     expect(isRoutineDocEvent('doc.moved', [mv(null)], [], plain)).toBe(false);
     expect(isRoutineDocEvent('doc.moved', [mv('drafts/soup.md')], [], plain)).toBe(false);
     expect(isRoutineDocEvent('doc.moved', [mv('drafts/unsorted/soup.md')], [], plain)).toBe(false);
+  });
+
+  it('public time, not insertion order: a preceding revision or creation made later still counts as before (R1, R2)', () => {
+    // As after an import that keeps revision times: the target is inserted first, the earlier rows after it.
+    const edit = row({ at: T });
+    const prior = row({ kind: 'create', at: T - 2 * DAY_MS });
+    expect(isRoutineDocEvent('doc.edited', [edit], [edit, prior], plain)).toBe(true);
+    const c3 = row({ kind: 'create', docId: 'r3', path: 'runs/r3.md', at: T });
+    const c1 = row({ kind: 'create', docId: 'r1', path: 'runs/r1.md', at: T - 2 * DAY_MS });
+    const c2 = row({ kind: 'create', docId: 'r2', path: 'runs/r2.md', at: T - DAY_MS });
+    expect(isRoutineDocEvent('doc.created', [c3], [c3, c1, c2], plain)).toBe(true);
+  });
+
+  it('public time, not insertion order: a row made earlier but dated later is never before (R1, R2)', () => {
+    const later = row({ kind: 'create', at: T + 60_000 });
+    const edit = row({ at: T });
+    expect(isRoutineDocEvent('doc.edited', [edit], [later, edit], plain)).toBe(false);
+    const c1 = row({ kind: 'create', docId: 'r1', path: 'runs/r1.md', at: T + 1 });
+    const c2 = row({ kind: 'create', docId: 'r2', path: 'runs/r2.md', at: T + 2 });
+    const c3 = row({ kind: 'create', docId: 'r3', path: 'runs/r3.md', at: T });
+    expect(isRoutineDocEvent('doc.created', [c3], [c1, c2, c3], plain)).toBe(false);
+  });
+
+  it('equal times break on document id, then revision; the event is judged from its earliest row', () => {
+    const a = { at: T, docId: 'a', rev: 2 };
+    expect([{ at: T, docId: 'b', rev: 1 }, a, { at: T, docId: 'a', rev: 1 }, { at: T - 1, docId: 'z', rev: 9 }].sort(comparePublic)).toEqual([
+      { at: T - 1, docId: 'z', rev: 9 },
+      { at: T, docId: 'a', rev: 1 },
+      a,
+      { at: T, docId: 'b', rev: 1 },
+    ]);
+    // Two creations at the target's own time: before it only when their document id sorts first.
+    const c1 = row({ kind: 'create', docId: 'a1', path: 'runs/a1.md', at: T });
+    const c2 = row({ kind: 'create', docId: 'a2', path: 'runs/a2.md', at: T });
+    const mid = row({ kind: 'create', docId: 'm3', path: 'runs/m3.md', at: T });
+    expect(isRoutineDocEvent('doc.created', [mid], [c1, c2, mid], plain)).toBe(true);
+    const z1 = row({ kind: 'create', docId: 'z1', path: 'runs/z1.md', at: T });
+    expect(isRoutineDocEvent('doc.created', [mid], [c1, z1, mid], plain)).toBe(false);
+    // A group given newest first: the earliest row decides (here the edit at T has a prior agent row; T + 2 d alone
+    // would also have one, but the look-back starts at the earliest row of the event).
+    const prior = row({ docId: 'doc-g', kind: 'create', at: T - 6 * DAY_MS });
+    const g1 = row({ docId: 'doc-g', at: T });
+    const g2 = row({ docId: 'doc-g', at: T + 2 * DAY_MS });
+    expect(isRoutineDocEvent('doc.edited', [g2, g1], [prior, g1, g2], plain)).toBe(true);
+    const g0 = row({ docId: 'doc-g', at: T - 2 * DAY_MS });
+    expect(isRoutineDocEvent('doc.edited', [g1, g0], [g1, g0], plain)).toBe(false);
+  });
+
+  it('the index gives the same answers as the plain list', () => {
+    const rows = [row({ kind: 'create', docId: 'r1', path: 'runs/r1.md', at: T - 2 * DAY_MS }), row({ kind: 'create', docId: 'r2', path: 'runs/r2.md', at: T - DAY_MS })];
+    const c3 = row({ kind: 'create', docId: 'r3', path: 'runs/r3.md', at: T });
+    const all = [...rows, c3];
+    expect(isRoutineDocEvent('doc.created', [c3], routineIndex(all), plain)).toBe(isRoutineDocEvent('doc.created', [c3], all, plain));
+    expect(isRoutineDocEvent('doc.created', [c3], routineIndex(all), plain)).toBe(true);
   });
 
   it('never routine: by a person (or a system actor), whatever R1–R3 say', () => {
@@ -172,6 +252,12 @@ describe('event ids, order and bounds', () => {
       { date: '2026-12-03', event: ev('a', 1) },
     ];
     expect(list.sort(compareEvents).map((e) => `${e.date}/${e.event.id}`)).toEqual(['2026-12-03/b', '2026-12-03/a', '2026-12-03/c', '2026-12-02/a']);
+  });
+
+  it('a proposal object is labelled by the last segment of its public path (proposalOut has no title)', () => {
+    expect(proposalLabel('review/plan.md')).toBe('plan.md');
+    expect(proposalLabel('top.md')).toBe('top.md');
+    expect(proposalLabel('dora/report.md')).toBe('report.md');
   });
 
   it('note.args: at most 4 values of at most 120 code points, never cut inside a code point', () => {

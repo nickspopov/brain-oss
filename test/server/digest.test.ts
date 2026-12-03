@@ -12,6 +12,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { bumpAcl } from '../../src/core/access/snapshot.js';
 import { compareEvents, dayFormatter, digest, eventId, idAt, type DigestEvent, type DigestOut } from '../../src/core/digest.js';
 import { contextForRow } from '../../src/core/guard.js';
+import { pathKey } from '../../src/core/paths.js';
+import { callerOps } from '../../src/ops/orient.js';
+import { getReadMark, setReadMark } from '../../src/store/readmarks.js';
+import { getVisit, markVisit } from '../../src/store/visits.js';
 import { createPrincipal } from '../../src/core/principals.js';
 import { getOp } from '../../src/ops/registry.js';
 import type { PrincipalRow } from '../../src/store/types.js';
@@ -19,7 +23,7 @@ import type { WriteResult } from '../helpers/api.js';
 import type { Client, RawResponse } from '../helpers/clients/index.js';
 import { RANDOM_ID } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
-import { buildUiWorld, missingShape, type UiName, type UiWorld, type WMsg } from '../helpers/uiworld.js';
+import { buildUiWorld, missingShape, type UiName, type UiSpace, type UiWorld, type WMsg } from '../helpers/uiworld.js';
 
 const TZ = 'Europe/Berlin';
 const MIN = 60 * 1000;
@@ -69,6 +73,25 @@ async function write(who: UiName, space: string, path: string, content = `# ${pa
 const send = async (from: UiName, to: string, title: string, extra: Record<string, unknown> = {}): Promise<WMsg> =>
   (await u.client(from).call<{ message: WMsg }>('handoff_send', { to, title, body: `${title}.`, ...extra })).message;
 
+/** Fixture: moves a document to another space (the admin transfer path; ordinary `move` refuses other spaces). */
+function transfer(docId: string, space: UiSpace, path: string): void {
+  h.core.db.prepare('UPDATE documents SET space_id = ?, path = ?, path_key = ? WHERE id = ?').run(u.spaces[space].id, path, pathKey(path), docId);
+  bumpAcl(h.core);
+}
+/** Every page with its totals, following each cursor with the same credential. */
+async function pages(c: Client, input: Record<string, unknown>, between?: () => Promise<void> | void): Promise<DigestOut[]> {
+  const out: DigestOut[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < 200; i++) {
+    const p = await c.call<DigestOut>('digest', { tz: TZ, ...input, ...(cursor ? { cursor } : {}) });
+    out.push(p);
+    cursor = p.next_cursor;
+    if (!cursor) return out;
+    if (between) await between();
+  }
+  throw new Error('too many pages');
+}
+
 describe('the op', () => {
   it('digest is registered human-only and REST-only, with isolation inputs', () => {
     const op = getOp('digest')!;
@@ -77,12 +100,19 @@ describe('the op', () => {
     expect(op.isolation.kind).toBe('inputs');
   });
 
-  it('a plain agent’s tool lists are unchanged: no digest on REST (19 tools) or MCP tools/list (18 tools)', async () => {
+  it('a plain agent’s tool lists are unchanged as sets of names: REST (19), MCP tools/list and MCPL (18), no digest', async () => {
+    // The 1.20 lists, saved before the upgrade (CORE_TOOLS; handoff_recipients is REST only).
+    const MCP_120 = [
+      'activity', 'delete', 'edit', 'handoff_ack', 'handoff_inbox', 'handoff_send', 'handoff_wait', 'history', 'list', 'move',
+      'profile_get', 'profile_update', 'read', 'revert', 'search', 'start_here', 'whoami', 'write',
+    ];
+    const REST_120 = [...MCP_120, 'handoff_recipients'].sort();
     const token = u.tokens['bob-helper'];
     const r = await fetch(`${h.url}/api/v1/openapi.json`, { headers: { authorization: `Bearer ${token}` } });
     const rest = Object.keys(((await r.json()) as { paths: Record<string, unknown> }).paths).filter((k) => k.startsWith('/api/v1/ops/'));
     expect(rest).toHaveLength(19);
     expect(rest).not.toContain('/api/v1/ops/digest');
+    expect(rest.map((k) => k.slice('/api/v1/ops/'.length)).sort()).toEqual(REST_120);
     const transport = new StreamableHTTPClientTransport(new URL(`${h.url}/mcp/v1`), { requestInit: { headers: { authorization: `Bearer ${token}` } } });
     const c = new SdkClient({ name: 'brain-test', version: '0.0.0' });
     await c.connect(transport);
@@ -91,8 +121,14 @@ describe('the op', () => {
       expect(names).toHaveLength(18);
       expect(names).not.toContain('digest');
       expect(names).toContain('history');
+      expect([...names].sort()).toEqual(MCP_120);
     } finally {
       await c.close();
+    }
+    // MCPL has no endpoint yet: its tool set is the registry's for that adapter.
+    const base = contextForRow(h.core, u.principals['bob-helper']);
+    for (const via of ['mcp', 'mcpl'] as const) {
+      expect(callerOps({ ...base, caller: { principal: base.principal, via, ip: null } }).map((o) => o.name).sort(), via).toEqual(MCP_120);
     }
   });
 
@@ -300,6 +336,144 @@ describe('mail events', () => {
       }
     }
   });
+
+  it('sender twin: mailbot sending to bob is a kindless actor, and turning it into a person changes no byte of bob’s digest', async () => {
+    const t0 = h.clock.now();
+    // mailbot may now write into bob's folder, so 1.20 lets it send to bob.
+    u.grant('handoff', 'mailbot', 'write', { path: 'bob/' });
+    const sent = await send('mailbot', 'bob', 'Report from mailbot');
+    const window = { since: t0 - 1, until: t0 + 60 * MIN };
+    const calls = [{}, { author: 'mailbot' }, { kinds: ['mail'] }, { per_actor: 1 }, { author: 'bob', kinds: ['mail'] }];
+    const snap = async () => Promise.all(calls.map(async (c) => masked((await rawDg('bob', { ...window, ...c })).body)));
+    const before = await snap();
+    const ev = ofObject(flat(JSON.parse(before[0]!).result as DigestOut), sent.id);
+    expect(ev).toEqual([expect.objectContaining({ verb: 'mail.thread', actor: { name: 'mailbot' }, routine: false, waiting_item: sent.id })]);
+    expect(JSON.parse(before[1]!).result.totals).toMatchObject({ sent: 1, received: 0 });
+    expect(flat(JSON.parse(before[3]!).result as DigestOut).some((e) => e.actor.name === 'mailbot')).toBe(false);
+    const mailbot = u.principals.mailbot.id;
+    h.core.db.prepare("UPDATE principals SET kind = 'human' WHERE id = ?").run(mailbot);
+    bumpAcl(h.core);
+    try {
+      expect(await snap()).toEqual(before);
+    } finally {
+      h.core.db.prepare("UPDATE principals SET kind = 'agent' WHERE id = ?").run(mailbot);
+      bumpAcl(h.core);
+    }
+  });
+
+  it('mail is windowed and dated by id_at, never by the envelope time (an envelope time on the other side of the window and day)', async () => {
+    const m = await send('alice', 'bob', 'Envelope clock check');
+    const at = idAt(m.id)!;
+    // Fixture: the envelope says three days earlier (an import keeps the envelope's created_at, not its id time).
+    h.core.db.prepare('UPDATE handoff_messages SET created_at = ?, changed_at = ? WHERE doc_id = ?').run(at - 3 * DAY, at - 3 * DAY, m.id);
+    const inWindow = ofObject(flat(await dg('bob', { since: at - 1, until: at + 1, kinds: ['mail'] })), m.id);
+    expect(inWindow).toEqual([expect.objectContaining({ first_at: at, last_at: at, date: dayFormatter(TZ)(at) })]);
+    expect(ofObject(flat(await dg('bob', { since: at - 4 * DAY, until: at - 2 * DAY, kinds: ['mail'] })), m.id)).toEqual([]);
+    expect((await dg('bob', { since: at - 1, until: at + 1, author: 'alice', kinds: ['mail'] })).totals).toMatchObject({ sent: 1 });
+    expect((await dg('bob', { since: at - 4 * DAY, until: at - 2 * DAY, author: 'alice', kinds: ['mail'] })).totals).toMatchObject({ sent: 0 });
+  });
+});
+
+describe('proposals', () => {
+  it('a made and a decided proposal: actor, object (labelled by its public path), note and times from proposalOut', async () => {
+    u.grant('proj-alpha', 'bob-helper', 'propose', { path: 'team/review/' });
+    const t0 = h.clock.now();
+    await write('alice', 'proj-alpha', 'team/review/policy.md', '# Policy title\n\nv1\n');
+    const made = await u.client('bob-helper').call<WriteResult>('write', { space: 'proj-alpha', path: 'team/review/policy.md', content: '# Policy title\n\nv2\n', message: 'proposal', expected_rev: 1 });
+    expect(made.status).toBe('proposed');
+    const pid = made.proposal!.id;
+    h.clock.advance(MIN);
+    const decided = (await u.client('bob').call<{ proposal: { created_at: string; decided_at: string } }>('proposal_decide', { id: pid, decision: 'reject', note: 'Not now, zqnote.' })).proposal;
+    const r = await rawDg('bob', { since: t0 - 1, limit: 100 });
+    const evs = ofObject(flat((r.body as { ok: true; result: DigestOut }).result), pid);
+    const object = { kind: 'proposal', id: pid, title: 'policy.md', space: 'proj-alpha', path: 'team/review/policy.md' };
+    const madeAt = Date.parse(decided.created_at);
+    const decidedAt = Date.parse(decided.decided_at);
+    expect(decidedAt).toBeGreaterThan(madeAt);
+    expect(evs.map((e) => e.verb).sort()).toEqual(['proposal.decided', 'proposal.made']);
+    const madeEv = evs.find((e) => e.verb === 'proposal.made')!;
+    expect(madeEv).toMatchObject({ actor: { name: 'bob-helper', kind: 'agent', trust: 'trusted' }, objects: [object], objects_more: 0, space: 'proj-alpha', count: 1, first_at: madeAt, last_at: madeAt, routine: false, flagged: false });
+    expect('note' in madeEv || 'waiting_item' in madeEv).toBe(false);
+    expect(evs.find((e) => e.verb === 'proposal.decided')).toMatchObject({
+      actor: { name: 'bob', kind: 'human' },
+      objects: [object],
+      first_at: decidedAt,
+      last_at: decidedAt,
+      routine: false,
+      note: { code: 'proposal.rejected', args: [] },
+    });
+    // The decision note is in no output; the document's title is not a field of the proposal events (proposalOut).
+    noLeak(r.text, ['zqnote'], 'digest');
+    noLeak(JSON.stringify(evs), ['Policy title'], 'proposal events');
+  });
+
+  it('a proposal whose target moved into a space the caller sees only as a Guest leaves digest: broad, filtered, per_actor, paged', async () => {
+    const t0 = h.clock.now();
+    u.grant('studio', 'dora', 'propose', { path: 'review/' });
+    const target = await write('alice', 'studio', 'review/brief.md', '# Brief\n\nv1\n');
+    const p = await u.client('dora').call<WriteResult>('write', { space: 'studio', path: 'review/brief.md', content: '# Brief\n\nv2 by dora\n', message: 'dora proposes', expected_rev: 1 });
+    expect(p.status).toBe('proposed');
+    const pid = p.proposal!.id;
+    const dora = u.client('dora');
+    // Positive control before the transfer: her own proposal in studio is in her digest.
+    const before = ofObject(await allEvents(dora, { since: t0 - 1 }), pid);
+    expect(before).toEqual([expect.objectContaining({ verb: 'proposal.made', space: 'studio', objects: [{ kind: 'proposal', id: pid, title: 'brief.md', space: 'studio', path: 'review/brief.md' }] })]);
+    // The target goes to handoff/dora/ (where dora is a Guest); the proposal keeps its original space.
+    transfer(target, 'handoff', 'dora/brief.md');
+    // Her addressed reads still pass (own folder; her own proposal): not a discovery right in a new view.
+    expect((await dora.raw('read', { id: target })).status).toBe(200);
+    expect((await dora.raw('proposal_get', { id: pid })).status).toBe(200);
+    const inputs: Record<string, unknown>[] = [{}, { kinds: ['proposals'] }, { space: 'studio' }, { author: 'dora' }, { per_actor: 1 }, { per_actor: 1, notable_only: true }, { notable_only: true }];
+    for (const input of inputs) {
+      for (const limit of [100, 1]) {
+        const evs = (await pages(dora, { since: t0 - 1, limit, ...input })).flatMap(flat);
+        expect(ofObject(evs, pid), JSON.stringify({ input, limit })).toEqual([]);
+        expect(evs.some((e) => e.space === 'handoff' || e.objects.some((o) => o.space === 'handoff' || o.id === target))).toBe(false);
+      }
+      const raw = await rawDg('dora', { since: t0 - 1, ...input });
+      noLeak(raw.text, [pid, target, 'brief.md'], `dora digest ${JSON.stringify(input)}`);
+    }
+    expect(missingShape(await rawDg('dora', { since: t0 - 1, space: 'handoff' }))).toBe(missingShape(await rawDg('dora', { since: t0 - 1, space: 'no-such-space' })));
+    // alice (superadmin) still sees it, now in handoff.
+    expect(ofObject(await allEvents(u.client('alice'), { since: t0 - 1, kinds: ['proposals'] }), pid)).toEqual([expect.objectContaining({ space: 'handoff', objects: [expect.objectContaining({ space: 'handoff', path: 'dora/brief.md' })] })]);
+  });
+});
+
+describe('public chronology (imported times out of log order)', () => {
+  /** A zone in which [t − 3 h, t + 3 h] is one local day, so a same-day group can be built around t. */
+  const zoneAround = (t: number): string => {
+    for (const tz of ['UTC', 'Europe/Berlin', 'Asia/Tokyo', 'America/Los_Angeles', 'Pacific/Kiritimati', 'Pacific/Pago_Pago', 'Asia/Kolkata']) {
+      const day = dayFormatter(tz);
+      if (day(t - 3 * 60 * MIN) === day(t + 3 * 60 * MIN)) return tz;
+    }
+    throw new Error('no zone');
+  };
+
+  it('creations dated earlier but logged later count for R2; a same-day group is dated by its earliest and latest public times', async () => {
+    const t = h.clock.now();
+    const tz = zoneAround(t);
+    // C is logged first; A and B are logged after it with earlier times (as an import that keeps revision times).
+    const c = await write('bob-helper', 'proj-alpha', 'chrono/c.md');
+    h.clock.advance(-2 * 60 * MIN);
+    const a = await write('bob-helper', 'proj-alpha', 'chrono/a.md');
+    h.clock.advance(30 * MIN);
+    const b = await write('bob-helper', 'proj-alpha', 'chrono/b.md');
+    // Two edits of C: the one logged first is dated later than the one logged after it.
+    h.clock.advance(150 * MIN);
+    await write('bob-helper', 'proj-alpha', 'chrono/c.md', '# c\n\nlater edit\n');
+    h.clock.advance(-30 * MIN);
+    await write('bob-helper', 'proj-alpha', 'chrono/c.md', '# c\n\nearlier edit\n');
+    h.clock.advance(90 * MIN);
+    expect(h.clock.now() - t).toBeGreaterThanOrEqual(120 * MIN);
+    const evs = (await allEvents(u.client('bob'), { since: t - 3 * 60 * MIN, until: t + 3 * 60 * MIN, tz, space: 'proj-alpha' })).filter((e) => e.objects[0]!.path?.startsWith('chrono/'));
+    const created = (id: string) => ofObject(evs, id).find((e) => e.verb === 'doc.created')!;
+    expect([created(a).routine, created(b).routine, created(c).routine]).toEqual([false, false, true]);
+    const edited = ofObject(evs, c).find((e) => e.verb === 'doc.edited')!;
+    expect(edited).toMatchObject({ count: 2, routine: true });
+    expect(edited.last_at - edited.first_at).toBeGreaterThanOrEqual(30 * MIN - 1000);
+    for (const e of evs) expect(e.first_at).toBeLessThanOrEqual(e.last_at);
+    expect(edited.date).toBe(dayFormatter(tz)(edited.last_at));
+  });
 });
 
 describe('ids, order, caps, filters and paging', () => {
@@ -336,6 +510,46 @@ describe('ids, order, caps, filters and paging', () => {
     expect(other.body).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
   });
 
+  it('a cursor carries the resolved default window: a new event and a moved clock between pages change nothing in the walk, totals included', async () => {
+    const input = { author: 'bob-helper', limit: 2 };
+    const reference = await pages(u.client('bob'), input);
+    expect(reference.length).toBeGreaterThan(2);
+    let n = 0;
+    const walked = await pages(u.client('bob'), input, async () => {
+      // Between pages: a new visible event by the same author enters the default window, and time moves on.
+      await write('bob-helper', 'proj-alpha', `moving/w${n++}.md`);
+      h.clock.advance(5 * MIN);
+    });
+    expect(n).toBeGreaterThan(0);
+    expect(masked(walked)).toBe(masked(reference));
+    const ids = walked.flatMap(flat).map((e) => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    // A fresh first page sees the new events.
+    expect(flat(await dg('bob', input)).some((e) => e.objects[0]!.path?.startsWith('moving/'))).toBe(true);
+  });
+
+  it('a cursor with only since given keeps its window: resuming after the clock moved past 31 days is no error', async () => {
+    const now = h.clock.now();
+    const input = { since: now - 31 * DAY + 10 * MIN, limit: 1 };
+    const first = await dg('bob', input);
+    expect(first.next_cursor).toBeDefined();
+    h.clock.advance(20 * MIN);
+    // A new first page with that since is now over 31 days; the cursor's window is the one resolved on page one.
+    expect((await rawDg('bob', input)).body).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    const second = await rawDg('bob', { ...input, cursor: first.next_cursor });
+    expect(second.status).toBe(200);
+    const whole = (await pages(u.client('bob'), { since: input.since, until: now, limit: 100 })).flatMap(flat);
+    expect(flat((second.body as { ok: true; result: DigestOut }).result)[0]!.id).toBe(whole[1]!.id);
+    // The window part of a cursor is bound to the caller and every filter, like the offset part.
+    const [win, off] = first.next_cursor!.split('.');
+    expect(win && off).toBeTruthy();
+    for (const bad of [`${win}`, `${win}.${win}`, `${off}.${off}`, `${win}.${off}.x`]) {
+      expect((await rawDg('bob', { ...input, cursor: bad })).body, bad.slice(0, 8)).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    }
+    expect((await rawDg('bob', { since: input.since, limit: 2, cursor: first.next_cursor, kinds: ['docs'] })).body).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+    expect((await u.client('alice').raw('digest', { tz: TZ, ...input, cursor: first.next_cursor })).body).toMatchObject({ ok: false, error: { code: 'invalid_input' } });
+  });
+
   it('a page ends at the last whole event within the byte budget and the next page starts at the first one not returned', () => {
     const ctx = contextForRow(h.core, u.principals.bob);
     const until = h.clock.now();
@@ -362,6 +576,62 @@ describe('ids, order, caps, filters and paging', () => {
     expect(out).toEqual(whole);
   });
 
+  it('work follows the request: unused sources are never read, and mail is materialized only for the window', async () => {
+    // A spy on the database of one context: every statement prepared and the rows each one returned.
+    const seen: { sql: string; rows: number }[] = [];
+    const db = h.core.db;
+    const spy = Object.create(db, {
+      prepare: {
+        value: (sql: string) => {
+          const st = db.prepare(sql);
+          return Object.create(st, {
+            all: {
+              value: (...args: unknown[]) => {
+                const rows = (st.all as (...a: unknown[]) => unknown[])(...args);
+                seen.push({ sql, rows: rows.length });
+                return rows;
+              },
+            },
+            get: {
+              value: (...args: unknown[]) => {
+                const row = (st.get as (...a: unknown[]) => unknown)(...args);
+                seen.push({ sql, rows: row === undefined ? 0 : 1 });
+                return row;
+              },
+            },
+          }) as typeof st;
+        },
+      },
+    }) as typeof db;
+    const ctx = { ...contextForRow(h.core, u.principals.bob), core: { ...h.core, db: spy } };
+    const run = (input: Partial<Parameters<typeof digest>[1]>) => {
+      seen.length = 0;
+      digest(ctx, { tz: TZ, limit: 1, ...input });
+      return seen.map((s) => s.sql);
+    };
+    const proposalsSql = (sqls: string[]) => sqls.filter((s) => /FROM proposals/.test(s));
+    const mailSql = (sqls: string[]) => sqls.filter((s) => /FROM handoff_messages m\b/.test(s));
+    const revisionsSql = (sqls: string[]) => sqls.filter((s) => /FROM revisions r\b/.test(s));
+    const docs = run({ kinds: ['docs'] });
+    expect(revisionsSql(docs).length).toBeGreaterThan(0);
+    expect(proposalsSql(docs)).toEqual([]);
+    expect(mailSql(docs)).toEqual([]);
+    const proposals = run({ kinds: ['proposals'] });
+    expect(proposalsSql(proposals).length).toBeGreaterThan(0);
+    expect(revisionsSql(proposals)).toEqual([]);
+    expect(mailSql(proposals)).toEqual([]);
+    // Mail: bob can see dozens of messages, one of them new; a window of a minute materializes that one only.
+    const m = await send('alice', 'bob', 'Window of one');
+    const at = idAt(m.id)!;
+    seen.length = 0;
+    const out = digest(ctx, { tz: TZ, limit: 10, kinds: ['mail'], since: at - 1, until: at + MIN });
+    expect(flat(out).map((e) => e.objects.map((o) => o.id))).toEqual([[m.id]]);
+    const listed = seen.filter((s) => /SELECT m\.\*/.test(s.sql)).reduce((n, s) => n + s.rows, 0);
+    expect(listed).toBe(1);
+    expect(revisionsSql(seen.map((s) => s.sql))).toEqual([]);
+    expect(proposalsSql(seen.map((s) => s.sql))).toEqual([]);
+  });
+
   it('kinds, notable_only and per_actor select over the eligible set; per_actor never comes from mail', async () => {
     await write('bob-helper', 'proj-alpha', 'unsorted/keep.md');
     const all = await allEvents(u.client('bob'));
@@ -379,6 +649,19 @@ describe('ids, order, caps, filters and paging', () => {
       const newest = all.filter((e) => e.actor.name === r.actor.name && !e.routine && e.verb !== 'mail.thread').sort((a, b) => b.last_at - a.last_at)[0]!;
       expect(r.last_at).toBe(newest.last_at);
     }
+    // Exactly the reference fold: every actor with a notable doc/note/proposal event has its one row, and that row is
+    // its newest such event (last_at desc, then id), in the eligible order.
+    const reference = new Map<string, Ev>();
+    for (const e of [...all].filter((x) => !x.routine && x.verb !== 'mail.thread').sort((a, b) => b.last_at - a.last_at || (a.id < b.id ? -1 : 1))) {
+      if (!reference.has(e.actor.name)) reference.set(e.actor.name, e);
+    }
+    expect(reference.size).toBeGreaterThan(3);
+    expect(new Set(rows.map((e) => e.actor.name))).toEqual(new Set(reference.keys()));
+    const order = (evs: Ev[]) => evs.map((e) => ({ date: e.date, event: e })).sort(compareEvents).map((x) => x.event);
+    expect(rows).toEqual(order([...reference.values()]));
+    // Every proposal verb listed (not vacuous): at least one made and one decided proposal is in the list.
+    const verbs = new Set((await allEvents(u.client('bob'), { kinds: ['proposals'] })).map((e) => e.verb));
+    expect(verbs).toEqual(new Set(['proposal.made', 'proposal.decided']));
   });
 
   it('totals only with author: by_space ≤ 5 by edits then slug + by_space_more; sent and received; an unknown author is empty', async () => {
@@ -405,15 +688,33 @@ describe('ids, order, caps, filters and paging', () => {
     expect(await dg('bob', { author: 'no-such' })).toEqual({ days: [], totals: { by_space: [], by_space_more: 0, sent: 0, received: 0 } });
   });
 
-  it('no reads: a complete session read (which writes a read mark) changes nothing in the digest', async () => {
+  it('no reads: real read marks and visits (bob’s own and another person’s) change no byte of any digest walk', async () => {
     const now = h.clock.now();
     const window = { since: now - 6 * DAY, until: now + 60 * MIN };
-    const before = await dg('bob', window);
+    const inputs = [window, { ...window, limit: 2 }, { ...window, per_actor: 1, notable_only: true }, { ...window, author: 'alice' }, { ...window, author: 'bob' }];
+    const walks = async () => {
+      const out: string[] = [];
+      for (const who of ['bob', 'alice'] as const) for (const input of inputs) out.push(masked(await pages(u.client(who), input)));
+      return out;
+    };
+    const before = await walks();
     const s = await u.session('bob');
     await s.call('read', { id: u.docs.alphaReadme });
     await s.call('read', { id: u.mail.carolToBob.id });
-    expect(masked(await dg('bob', window))).toBe(masked(before));
-    expect(JSON.stringify(before)).not.toMatch(/"verb":"(read|doc\.read|reads)/);
+    // Personal rows of bob and of another principal (alice), written as the M1 writers do, and checked to exist.
+    const db = h.core.db;
+    const { alice, bob } = u.principals;
+    setReadMark(db, alice.id, u.docs.alphaReadme, 1, now);
+    setReadMark(db, alice.id, u.docs.teamPlan, 1, now);
+    setReadMark(db, bob.id, u.docs.teamPlan, 1, now);
+    markVisit(db, alice.id, now, 30 * MIN);
+    markVisit(db, bob.id, now, 30 * MIN);
+    expect(getReadMark(db, alice.id, u.docs.alphaReadme, now)).toMatchObject({ rev: 1 });
+    expect(getReadMark(db, bob.id, u.docs.teamPlan, now)).toMatchObject({ rev: 1 });
+    expect(getVisit(db, alice.id)).toMatchObject({ visit_at: now });
+    expect(getVisit(db, bob.id)).toMatchObject({ visit_at: now });
+    expect(await walks()).toEqual(before);
+    for (const text of before) expect(text).not.toMatch(/"verb":"(read|doc\.read|reads)/);
   });
 });
 

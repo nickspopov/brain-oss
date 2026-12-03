@@ -101,7 +101,14 @@ export const digestOp = defineOp({
         { input: { tz: 'UTC', space: hidden.space }, missing: { tz: 'UTC', space: 'no-such-space' } },
         { input: { tz: 'UTC', space: hidden.space, per_actor: 1 }, missing: { tz: 'UTC', space: 'no-such-space', per_actor: 1 } },
       ],
-      broad: [{ tz: 'UTC' }, { tz: 'UTC', limit: 100 }, { tz: 'UTC', per_actor: 1, notable_only: true }],
+      broad: [
+        { tz: 'UTC' },
+        { tz: 'UTC', limit: 100 },
+        { tz: 'UTC', limit: 2 },
+        { tz: 'UTC', kinds: ['proposals'], limit: 1 },
+        { tz: 'UTC', kinds: ['mail'] },
+        { tz: 'UTC', per_actor: 1, notable_only: true },
+      ],
     }),
   },
 });
