@@ -46,7 +46,8 @@ function matches(s: SpaceInfo, home: Home | undefined, q: string): boolean {
 export function SpaceList(p: SpaceListProps) {
   const [q, setQ] = useState('');
   const sortCount = new Map((p.unsorted?.spaces ?? []).map((s) => [s.space, s]));
-  const visible = p.spaces.filter((s) => matches(s, p.homes.get(s.slug), q.trim()));
+  const label = (s: SpaceInfo) => p.homes.get(s.slug)?.name ?? s.name;
+  const visible = p.spaces.filter((s) => matches(s, p.homes.get(s.slug), q.trim())).sort((a, b) => label(a).localeCompare(label(b), tx.locale));
   const archived = visible.filter((s) => s.archived);
   const live = visible.filter((s) => !s.archived);
   const homes = live.filter((s) => p.homes.has(s.slug));
@@ -65,7 +66,7 @@ export function SpaceList(p: SpaceListProps) {
       <SpaceRow
         key={s.slug}
         to={routes.space(s.slug)}
-        lead={home ? <Avatar id={home.of} name={home.name} /> : <SpaceGlyph name={s.name} />}
+        lead={home ? <Avatar id={home.of} name={home.of} /> : <SpaceGlyph name={s.name} />}
         name={home ? home.name : s.name}
         selected={s.slug === p.selected}
         muted={!!s.archived}

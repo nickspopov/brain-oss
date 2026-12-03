@@ -36,6 +36,12 @@
 .sorting .field{flex:1 1 var(--flex-min)}
 .sorting p{flex-basis:100%;min-width:0;font:var(--t-small);color:var(--text-2);overflow-wrap:anywhere}
 .lib-main .sh .note{margin-left:auto;font:var(--t-ui);color:var(--text-3);white-space:normal;text-align:right}
+/* sections of the open space: a gap between them (the SectionHeader is each section's first child, so its own top
+   margin is 0); a long name wraps the header's right-hand control onto a second line */
+.lib-main>section{margin-top:var(--s7)}
+.lib-main>.three+section{margin-top:var(--s7)}
+.lib-main .sh{flex-wrap:wrap;row-gap:var(--s2)}
+.lib-main .sh>h2{min-width:0;white-space:normal;overflow-wrap:anywhere}
 .lib-main .agents-md{margin-top:var(--s3)}
 .lib-main .upload{margin-top:var(--s4)}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}

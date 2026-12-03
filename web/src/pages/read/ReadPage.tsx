@@ -148,7 +148,15 @@ function ReadBody({
     const s = splitFrontmatter(content);
     return { frontmatter: s.frontmatter, text: s.body };
   }, [content, markdown]);
-  const rendered = useMemo(() => (markdown ? renderDocument(text, { space, docPath: doc.path }) : null), [markdown, text, space, doc.path]);
+  const rendered = useMemo(() => {
+    if (!markdown) return null;
+    const r = renderDocument(text, { space, docPath: doc.path });
+    // A body that opens with the document's own title as an h1 would show the title twice under the display title:
+    // that first h1 stays for screen readers and is hidden on screen.
+    const first = r.headings[0];
+    if (first && first.level === 1 && first.text.trim() === (doc.title || '').trim() && /^\s*<h1 /.test(r.html)) return { ...r, html: r.html.replace('<h1 ', '<h1 class="sr-only" ') };
+    return r;
+  }, [markdown, text, space, doc.path, doc.title]);
   const headings = (rendered?.headings ?? []).filter((h) => h.level === 2 || h.level === 3);
   const outline = headings.some((h) => h.level === 2) ? headings.filter((h) => h.level === 2) : headings;
   const r = data.revision;

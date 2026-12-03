@@ -48,7 +48,7 @@ export function SpaceHead({
             <>
               <span>{t.homeEyebrow}</span>
               <Link className="link" to={routes.person(home.of)}>
-                <Avatar id={home.of} name={home.name} size="s" />
+                <Avatar id={home.of} name={home.of} size="s" />
                 {home.name}
               </Link>
             </>
