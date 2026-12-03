@@ -1,6 +1,10 @@
 // Screenshot tour on the fleet seed (scripts/fleet-server.ts): the main screens as the owner, at desktop
 // 1440×900 and phone 390×844, both @2x, light and dark. Run with `npm run screenshots:fleet` from the
-// repository root; PNGs and INDEX.md land in SHOTS_OUT (default artifacts/screenshots-fleet/), one folder per project.
+// repository root; PNGs and INDEX.md land in SHOTS_OUT (default artifacts/screenshots-fleet/), one folder per project,
+// and the overflow probe's report (spec §5.3) in SHOTS_OUT/probe-report.txt.
+//   SHOTS_STATE=quiet   the quiet-state seed (nothing waits for the owner) and its short tour, folders quiet-<project>
+//   SHOTS_PROBE=report  list overflow findings without failing the run (default `fail`; `off` skips the probe)
+// The seed's state file (origin, clock, passwords) is passed in SHOTS_STATE_FILE.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,8 +12,14 @@ import { defineConfig, devices } from '@playwright/test';
 
 const PORT = Number(process.env.SHOTS_PORT ?? String(21000 + (process.pid % 20000)));
 process.env.SHOTS_PORT = String(PORT);
-const STATE = process.env.SHOTS_STATE ?? path.join(os.tmpdir(), `brain-fleet-${PORT}-${process.pid}.json`);
-process.env.SHOTS_STATE = STATE;
+const VARIANT = process.env.SHOTS_STATE ?? 'normal';
+if (VARIANT !== 'normal' && VARIANT !== 'quiet') throw new Error(`SHOTS_STATE must be normal or quiet, not ${VARIANT}`);
+process.env.SHOTS_STATE = VARIANT;
+const PROBE = process.env.SHOTS_PROBE ?? 'fail';
+if (PROBE !== 'fail' && PROBE !== 'report' && PROBE !== 'off') throw new Error(`SHOTS_PROBE must be fail, report or off, not ${PROBE}`);
+process.env.SHOTS_PROBE = PROBE;
+const STATE_FILE = process.env.SHOTS_STATE_FILE ?? path.join(os.tmpdir(), `brain-fleet-${PORT}-${process.pid}.json`);
+process.env.SHOTS_STATE_FILE = STATE_FILE;
 process.env.SHOTS_OUT ??= path.resolve(import.meta.dirname, '..', 'artifacts', 'screenshots-fleet');
 
 function chromium(): string | undefined {
@@ -31,6 +41,7 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   reporter: [['list']],
+  globalTeardown: './screenshots/fleet-report.ts',
   outputDir: 'test-results/screenshots-fleet',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
@@ -54,6 +65,6 @@ export default defineConfig({
     reuseExistingServer: false,
     stdout: 'pipe',
     stderr: 'pipe',
-    env: { SHOTS_PORT: String(PORT), SHOTS_STATE: STATE },
+    env: { SHOTS_PORT: String(PORT), SHOTS_STATE_FILE: STATE_FILE, SHOTS_STATE: VARIANT },
   },
 });
