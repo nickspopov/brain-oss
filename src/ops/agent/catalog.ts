@@ -38,6 +38,8 @@ export const catalogOp = defineOp({
   expose: ['rest'],
   featureSet: 'brain.read',
   idempotent: false,
+  // People-only UI op: no legacy handoff hint, unknown to Guest-only callers (see OpDef.peopleOnlyUi).
+  peopleOnlyUi: true,
   handler: (ctx) => {
     const ops = callerOps(ctx).map((o) => ({ name: o.name, family: familyOf(o.name), effect: o.effect }));
     const families = OP_FAMILIES.map((family) => ({ family, ops: ops.filter((o) => o.family === family).map((o) => o.name) })).filter((f) => f.ops.length > 0);

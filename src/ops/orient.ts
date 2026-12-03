@@ -1,6 +1,6 @@
 // Orientation nudges, never blocking: after a successful call over MCP, at most a soft
 // gate ("not oriented yet") once per session, and "read <space>/AGENTS.md" once per space.
-import { hasAdminCapability, highestRole, rank, readableAgentsMd, visibleSpaces } from '../core/guard.js';
+import { hasAdminCapability, hasGuestGrant, highestRole, rank, readableAgentsMd, visibleSpaces } from '../core/guard.js';
 import { guestSpacesOf, inboxSpacesOf } from '../core/inbox.js';
 import type { AnyOp, Caller, OpContext } from './define.js';
 import { orientKey } from './agent/start_here.js';
@@ -196,13 +196,27 @@ export function messageOnly(ctx: OpContext): boolean {
   return (ctx.principal.external === true || guestSpacesOf(ctx).length > 0) && visibleSpaces(ctx).length === 0;
 }
 
+/**
+ * A Guest-only caller, for the people-only UI ops (`OpDef.peopleOnlyUi`): message-only, or — with no visible space —
+ * external or holding a personal Guest membership in any space, active or archived (inbox or not any more). Unlike
+ * `messageOnly` (legacy tool hygiene, unchanged), losing the last usable Guest inbox, e.g. by archiving it, never
+ * turns a Guest into an ordinary member: the new UI ops stay unknown to it (§9.4.1 T4).
+ */
+export function guestOnly(ctx: OpContext): boolean {
+  if (messageOnly(ctx)) return true;
+  if (visibleSpaces(ctx).length > 0) return false;
+  return ctx.principal.external === true || ctx.snapshot.spaces.some((s) => hasGuestGrant(ctx.snapshot, s.id, ctx.principal.id));
+}
+
 export function usableBy(ctx: OpContext, ops: AnyOp[]): AnyOp[] {
   const canWrite = rank(highestRole(ctx)) >= rank('propose');
   const handoff = inboxSpacesOf(ctx).length > 0;
   const onlyInbox = messageOnly(ctx);
+  let guestOnlyCaller: boolean | undefined;
   return ops.filter((op) => {
     if (op.name.startsWith('handoff_')) return handoff;
     if (onlyInbox && !EXTERNAL_SURFACE.has(op.name)) return false;
+    if (op.peopleOnlyUi && (guestOnlyCaller ??= guestOnly(ctx))) return false;
     return canWrite || op.effect !== 'write' || OWN_RECORD.has(op.name);
   });
 }

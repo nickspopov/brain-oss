@@ -44,9 +44,12 @@ export function handoffNotes(ctx: OpContext, op: AnyOp, input: unknown, result: 
   return notes;
 }
 
-/** Operations without the inbox hint: the handoff tools themselves and start_here (it embeds the inbox). */
+/**
+ * Operations without the inbox hint: the handoff tools themselves, start_here (it embeds the inbox) and every
+ * people-only UI v2 operation (`peopleOnlyUi`, §9.0.2g).
+ */
 function quiet(op: AnyOp): boolean {
-  return op.name.startsWith('handoff_') || op.name === 'start_here';
+  return op.peopleOnlyUi === true || op.name.startsWith('handoff_') || op.name === 'start_here';
 }
 
 /** Hint lines for an MCP result. */

@@ -57,11 +57,13 @@ export const jumpOp = defineOp({
   expose: ['rest'],
   featureSet: 'brain.read',
   idempotent: false,
+  // Runs the search engine: it spends the search bucket, taken before the handler (W5 review).
+  rateClass: 'search',
+  // People-only UI op: no legacy handoff hint, unknown to Guest-only callers (see OpDef.peopleOnlyUi).
+  peopleOnlyUi: true,
+  // No auditDetail: the audit row records the call and its outcome only, never the query or hit counts — they are
+  // computed with the caller's permissions and would reach audit readers who may not see the matches (W5-B1).
   handler: (ctx, input) => jump(ctx, { query: input.query, limit: input.limit ?? 5 }),
-  auditDetail: (input, output) => ({
-    query: input.query,
-    results: output.docs.length + output.conversations.length + output.people.length + output.spaces.length,
-  }),
   isolation: {
     kind: 'inputs',
     build: (hidden) => ({

@@ -79,6 +79,22 @@ export interface OpDef<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.
     * throws `not_found` if the object in the response is no longer visible.
    */
   replayCheck?: (ctx: OpContext, output: unknown) => void;
+  /**
+   * A people-only UI v2 operation (contract 1.21–1.23: `jump`, `catalog`, and `today`, `recents`, `space_pin`,
+   * `conversations`, `conversation_get`, `digest` when they land). Every such op sets it — one line in its
+   * definition — and gets, centrally:
+   * - no legacy handoff hint on its answer (no REST/UI `handoff` field, no MCP inbox lines; `ops/handoff.ts`): that
+   *   hint counts the legacy mailbox population, Guest inboxes included, so it would make the envelope of a new view
+   *   depend on mail the view must treat as absent (spec §9.0.2g, §9.4.1 T1);
+   * - absence from the tool set of a Guest-only caller (`guestOnly` in `ops/orient.ts`): a person whose only
+   *   memberships are Guest — active or archived — gets the unknown-op `not_found`, also after the last Guest
+   *   space is archived (§9.4.1 T4).
+   * Requires `requires: 'human'` and `expose: ['rest']` (checked by defineOp). Existing operations do not set it and
+   * keep their 1.20 behaviour.
+   */
+  peopleOnlyUi?: true;
+  /** Request limit class when it is not the one of the effect: `search` for operations that run the search engine. */
+  rateClass?: 'search';
   /** `detail` field of the audit row of a successful call (e.g. the search query string). */
   auditDetail?: (input: z.output<I>, output: z.output<O>) => Record<string, unknown>;
   /** Document and revision of a successful read for the audit row (who read the document). */
@@ -96,6 +112,9 @@ export function defineOp<I extends z.ZodType, O extends z.ZodType>(def: OpDef<I,
   if (!NAME_RE.test(def.name)) throw new Error(`operation name must be snake_case: ${def.name}`);
   if (def.name.startsWith('admin_') && def.requires !== 'admin' && def.requires !== 'superadmin') {
     throw new Error(`admin operations require the admin capability: ${def.name}`);
+  }
+  if (def.peopleOnlyUi && (def.requires !== 'human' || def.expose.length !== 1 || def.expose[0] !== 'rest')) {
+    throw new Error(`people-only UI operations require a person and REST only: ${def.name}`);
   }
   if (def.effect === 'write' && !def.idempotent) {
     throw new Error(`write operations accept request_id: ${def.name}`);
