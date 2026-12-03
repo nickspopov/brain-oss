@@ -303,9 +303,9 @@ export function createExecutor(core: Core): Executor {
   return { execute, executeRoute, advertisedOps, instructionsFor, inboxPoll };
 }
 
-/** Limit class: search separately, other reads, writes and admin actions. */
+/** Limit class: search (and operations declaring `rateClass: 'search'`) separately, other reads, writes and admin actions. */
 function rateClassOf(op: AnyOp): RateClass {
-  if (op.name === 'search') return 'search';
+  if (op.name === 'search' || op.rateClass === 'search') return 'search';
   return op.effect === 'read' ? 'read' : 'write';
 }
 

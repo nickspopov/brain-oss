@@ -17,6 +17,7 @@ import type { WriteResult } from '../helpers/api.js';
 import { makeClient, type Client } from '../helpers/clients/index.js';
 import { buildWorld, seedBeta, type World } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
+import { cloneHarness, envelopeOf } from '../helpers/twin.js';
 
 interface JumpOut {
   docs: { id: string; space: string; path: string; title: string; updated_at: string; snippet?: string }[];
@@ -270,9 +271,14 @@ describe('jump', () => {
     const bob = await client('bob').call<JumpOut>('jump', { query: 'plan', limit: 10 });
     expect(bob.conversations.map((c) => c.title)).toEqual(['Bob plan with alphabot']);
     expect(JSON.stringify(bob)).not.toContain('Private plan');
-    const dora = await client('dora').call<JumpOut>('jump', { query: 'plan', limit: 10 });
+    // The whole HTTP envelope, not only `result` (`.call()` discards the rest): the legacy handoff hint would name
+    // the newest of the three Guest-space messages above (W3-B1).
+    const doraRes = await client('dora').raw<JumpOut>('jump', { query: 'plan', limit: 10 });
+    expect(doraRes.status).toBe(200);
+    expect(Object.keys(doraRes.body).sort()).toEqual(['ok', 'result']);
+    const dora = (doraRes.body as { ok: true; result: JumpOut }).result;
     expect(dora.conversations).toEqual([{ thread_id: back.message.id, title: 'Studio plan for dora', participants: ['alice', 'dora'], space: 'studio' }]);
-    const doraText = JSON.stringify(dora);
+    const doraText = doraRes.text;
     expect(doraText).not.toContain('Dora plan in handoff');
     expect(doraText).not.toContain('Handoff plan');
     expect(dora.docs.every((d) => d.space !== 'handoff')).toBe(true);
@@ -321,13 +327,24 @@ describe('jump', () => {
     // A sendable agent with no shared membership (a path grant only) has no public profile: no kind.
     principal('pathbot', 'agent');
     setGrant(h.core, { spaceId: w.spaces.handoff.id, scope: 'path', pathPrefix: 'pathbot/', docId: null, role: 'write', subjectType: 'principal', subjectId: ids.pathbot! }, w.principals.alice.id);
-    const recips = (await client('bob').call<{ recipients: { name: string }[] }>('handoff_recipients', {})).recipients.map((r) => r.name);
+    const recipients = (await client('bob').call<{ recipients: { name: string; external?: boolean }[] }>('handoff_recipients', {})).recipients;
+    const recips = recipients.map((r) => r.name);
+    // Both actors must be sendable, or the checks below would pass on an empty list.
+    expect(recips).toContain('pathbot');
+    expect(recips).toContain('ext-carol');
+    // The independent outcome first: profile_get gives bob no profile of pathbot, so jump must carry no kind.
+    const pathbotProfile = await client('bob').raw('profile_get', { name: 'pathbot' });
+    expect(pathbotProfile.body).toMatchObject({ ok: false, error: { code: 'not_found' } });
     const pathbot = (await client('bob').call<JumpOut>('jump', { query: 'pathbot' })).people;
-    if (recips.includes('pathbot')) expect(pathbot).toEqual([{ name: 'pathbot', display_name: 'pathbot', external: false }]);
-    else expect(pathbot).toEqual([]);
+    expect(pathbot).toEqual([{ name: 'pathbot', display_name: 'pathbot', external: false }]);
+    // Positive control: betabot shares a space with bob, profile_get answers, and jump carries its kind.
+    expect((await client('bob').raw('profile_get', { name: 'betabot' })).body).toMatchObject({ ok: true });
+    const betabot = (await client('bob').call<JumpOut>('jump', { query: 'betabot' })).people;
+    expect(betabot).toEqual([{ name: 'betabot', display_name: 'betabot', kind: 'agent', external: false }]);
     // The external agent: external from its recipients entry.
+    expect(recipients.find((r) => r.name === 'ext-carol')).toMatchObject({ external: true });
     const carol = (await client('bob').call<JumpOut>('jump', { query: 'ext-carol' })).people;
-    expect(carol.map((p) => [p.name, p.external])).toEqual(recips.includes('ext-carol') ? [['ext-carol', true]] : []);
+    expect(carol.map((p) => [p.name, p.external])).toEqual([['ext-carol', true]]);
   });
 
   it('no count, no *_more, no cursor; docs are a compact preview; one oversized public hit fits, ten stay under 64 KB', async () => {
@@ -368,11 +385,25 @@ describe('jump', () => {
   });
 
   it('isolation: bob\'s broad answers carry no hidden marker (search-like inputs of the registry factory)', async () => {
-    const beta = await seedBeta(w);
-    const markers = [w.canary.prefix, 'proj-beta', beta.secret.doc.id, beta.plain.doc.id, 'gammabot'];
-    for (const query of ['beta', 'zqbeta', 'Plan', 'notes', 'Beta project', 'launch', 'roadmap']) {
-      const r = await client('bob').raw('jump', { query, limit: 10 });
-      for (const m of markers) expect(r.text.toLowerCase(), `${query} ${m}`).not.toContain(m.toLowerCase());
+    // The twin without the hidden content: a copy of this world before proj-beta is seeded (same ids).
+    const twin = await cloneHarness(h);
+    try {
+      const beta = await seedBeta(w);
+      await write(client('gammabot'), 'proj-beta', 'gamma-plan.md', '# Gamma plan notes\n\nlaunch roadmap of gammabot\n');
+      const markers = [w.canary.prefix, 'proj-beta', beta.secret.doc.id, beta.plain.doc.id, 'gammabot'];
+      const bobTwin = makeClient('rest', twin, tokens.bob!);
+      for (const query of ['beta', 'zqbeta', 'Plan', 'notes', 'Beta project', 'launch', 'roadmap', 'gamma', w.canary.prefix]) {
+        for (const limit of [1, 10]) {
+          const r = await client('bob').raw('jump', { query, limit });
+          for (const m of markers) expect(r.text.toLowerCase(), `${query} ${m}`).not.toContain(m.toLowerCase());
+          // The same result sets (and the whole envelope) as in the world without the hidden content.
+          expect(envelopeOf(r), `${query} ${limit}`).toEqual(envelopeOf(await bobTwin.raw('jump', { query, limit })));
+        }
+      }
+      // Positive control: alice sees the hidden content, so the twins really differ.
+      expect(JSON.stringify(await w.client('alice').call('jump', { query: 'gamma', limit: 10 }))).toContain('gamma-plan.md');
+    } finally {
+      await twin.close();
     }
   });
 });
