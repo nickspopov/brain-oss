@@ -76,8 +76,9 @@ export function ProposalHistory() {
   const set = (patch: Partial<typeof f>) => {
     const n = { ...f, ...patch };
     setF(n);
-    const p = new URLSearchParams({ kind: 'proposals' });
-    if (n.status !== 'open') p.set('status', n.status);
+    // `status` always stays in the address (also `open`): App.tsx shows this list for kind=proposals with a status, and
+    // All activity's own Proposals filter without one (W9).
+    const p = new URLSearchParams({ kind: 'proposals', status: n.status });
     if (n.space) p.set('space', n.space);
     if (n.mine) p.set('mine', '1');
     setParams(p, { replace: true });

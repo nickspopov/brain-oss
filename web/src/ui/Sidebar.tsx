@@ -67,12 +67,10 @@ export function Sidebar({ principal, waiting }: { principal: SessionPrincipal; w
           <Icon name="library" />
           <span className="lbl">{tx.shell.library}</span>
         </NavLink>
-        {principal.admin && (
-          <NavLink to={routes.people()} className={() => item(place === 'people')}>
-            <Icon name="people" />
-            <span className="lbl">{tx.shell.people}</span>
-          </NavLink>
-        )}
+        <NavLink to={routes.people()} className={() => item(place === 'people')}>
+          <Icon name="people" />
+          <span className="lbl">{tx.shell.people}</span>
+        </NavLink>
       </nav>
       <h2 className="sect">{tx.shell.spaces}</h2>
       <ul className="nav">

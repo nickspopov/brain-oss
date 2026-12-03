@@ -9,7 +9,6 @@ import { AccountPage } from './pages/AccountPage';
 import { DocPage } from './pages/DocPage';
 import { EditPage, NewDocPage } from './pages/EditPage';
 import { ExportPage } from './pages/ExportPage';
-import { FeedPage } from './pages/FeedPage';
 import { HistoryPage } from './pages/HistoryPage';
 import { InboxPage } from './pages/InboxPage';
 import { LoginPage } from './pages/LoginPage';
@@ -20,6 +19,11 @@ import { SpacesPage } from './pages/SpacesPage';
 import { TrashPage } from './pages/TrashPage';
 import { ProposalHistory, ProposalPage } from './pages/today/ProposalReview';
 import { TodayPage } from './pages/today/TodayPage';
+import { ActivityPage } from './pages/activity/ActivityPage';
+import { PeoplePage } from './pages/people/PeoplePage';
+import { PersonConversationsPage } from './pages/people/PersonConversationsPage';
+import { PersonPage } from './pages/people/PersonPage';
+import { ThreadPage } from './pages/thread/ThreadPage';
 import { ExplainRedirect, GroupsAdminPage } from './pages/admin/AccessAdmin';
 import { AuditAdminPage } from './pages/admin/AuditAdmin';
 import { ConnectAgentPage } from './pages/admin/ConnectAgent';
@@ -61,13 +65,13 @@ export function App() {
       <Route element={<AppShell principal={principal} />}>
         {/* Today: the waiting list (W7, spec §6). */}
         <Route index element={<TodayPage principal={principal} />} />
-        <Route path="activity" element={<ActivityInterim />} />
+        <Route path="activity" element={<ActivityRoute principal={principal} />} />
         <Route path="library" element={<SpacesPage />} />
         <Route path="library/homes" element={<SpacesPage />} />
         <Route path="library/archived" element={<SpacesPage />} />
         <Route path="search" element={<SearchPage />} />
         <Route path="inbox" element={<InboxPage />} />
-        <Route path="c/:thread" element={<InboxPage />} />
+        <Route path="c/:thread" element={<ThreadPage principal={principal} />} />
         <Route path="export" element={<ExportPage />} />
         <Route path="account" element={<AccountPage principal={principal} />} />
         <Route path="s/:space" element={<SpacePage />} />
@@ -79,11 +83,10 @@ export function App() {
         <Route path="s/:space/history/*" element={<HistoryPage />} />
         <Route path="s/:space/new" element={<NewDocPage />} />
         <Route path="s/:space/trash" element={<TrashPage />} />
-        {/* People & agents (W9). Until then the administrators' list and page, so only for admins. */}
-        <Route path="people" element={adminOnly}>
-          <Route index element={<PrincipalsAdminPage />} />
-          <Route path=":name" element={<PrincipalAdminPage />} />
-        </Route>
+        {/* People & agents, the agent / person page and its conversations (W9), for everyone. */}
+        <Route path="people" element={<PeoplePage principal={principal} />} />
+        <Route path="people/:name" element={<PersonPage principal={principal} />} />
+        <Route path="people/:name/conversations" element={<PersonConversationsPage principal={principal} />} />
         <Route path="manage" element={adminOnly}>
           <Route index element={<ManageInterim />} />
           <Route path="connect" element={<ConnectAgentPage />} />
@@ -105,6 +108,10 @@ export function App() {
         <Route path="new-space" element={<LegacyRedirect />} />
         <Route path="admin" element={adminOnly}>
           <Route index element={<LegacyRedirect />} />
+          {/* Pending W10 (lib/redirects.ts): the administrators' list and overview stay at their old addresses until
+              Manage has them; /people and /people/:name are People & agents (W9). */}
+          <Route path="agents" element={<PrincipalsAdminPage />} />
+          <Route path="agents/:name" element={<PrincipalAdminPage />} />
           <Route path="*" element={<LegacyRedirect />} />
         </Route>
         <Route path="*" element={<NotFound />} />
@@ -131,22 +138,14 @@ export function ProposalRedirect() {
 }
 
 /**
- * All activity until W9: the v0.4.1 feed, and the proposals by status for `kind=proposals`. `kind=flagged` is the feed's `attention=1`; the feed reads it from the
- * address it is given, and its own filter changes write `attention=1` (accepted here as the same thing).
+ * All activity (W9). The old /proposals?status=… lands on `/activity?kind=proposals&status=…` (spec §2.2): with a
+ * `status` that is the proposals by status from Today's proposal page (W7), whose tabs keep `status` in the address;
+ * `kind=proposals` without a status is All activity's own Proposals filter.
  */
-function ActivityInterim() {
-  const location = useLocation();
-  const params = new URLSearchParams(location.search);
-  // The old /proposals?status=… (spec §2.2): the proposals by status, from Today's proposal page (W7), until W9.
-  if (params.get('kind') === 'proposals') return <ProposalHistory />;
-  if (params.get('kind') !== 'flagged') return <FeedPage />;
-  params.delete('kind');
-  params.set('attention', '1');
-  return (
-    <Routes location={{ ...location, search: `?${params.toString()}` }}>
-      <Route path="*" element={<FeedPage />} />
-    </Routes>
-  );
+function ActivityRoute({ principal }: { principal: SessionPrincipal }) {
+  const params = new URLSearchParams(useLocation().search);
+  if (params.get('kind') === 'proposals' && params.has('status')) return <ProposalHistory />;
+  return <ActivityPage principal={principal} />;
 }
 
 /** Manage until W10: the task list. Each task opens the existing administration screen. */

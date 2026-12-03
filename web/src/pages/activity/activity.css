@@ -1,0 +1,15 @@
+/* All activity (W9). Tokens only. */
+.act-filters{display:flex;flex-direction:column;gap:var(--s3);margin-top:var(--s5);min-width:0}
+.act-filters .filters{margin:0}
+.act-row{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;min-width:0}
+.act-who{flex:0 1 var(--toolbar-field-w);min-width:var(--flex-min);height:var(--find-h)}
+.act-days{margin-top:var(--s5);max-width:var(--lib-main-w)}
+.act-card{padding:var(--s2) var(--s4)}
+.act-hint{font:var(--t-small);color:var(--text-3);margin-bottom:var(--s3)}
+.act-empty{font:var(--t-body);color:var(--text-2)}
+.act-more{margin-top:var(--s3)}
+@media (max-width:45em){
+  .act-filters .filters{margin:0 calc(-1*var(--s4));padding:var(--s0) var(--s4)}
+  .act-who{flex:1 1 100%;min-width:0}
+  .act-card{padding:var(--s2) var(--s3)}
+}

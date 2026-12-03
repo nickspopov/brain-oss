@@ -107,8 +107,11 @@ function renderAt(path: string, ui = <App />) {
 afterEach(() => cleanup());
 
 describe('the app follows the table', () => {
-  // Every row of the table is live (W7 switched /proposals on); /proposals/:id (pending W8) has no ROWS entry.
-  const live = ROWS;
+  // Every other row of the table is live (W7 switched /proposals on); /proposals/:id (pending W8) has no ROWS entry.
+  // /admin/agents and /admin/agents/:name (pending W10: the administrators' list and overview, until Manage has them)
+  // keep rendering the old pages; see the test below.
+  const PENDING_W10 = ['/admin/agents', '/admin/agents/coder'];
+  const live = ROWS.filter(([old]) => !PENDING_W10.includes(old));
   it.each(live)('as an admin: %s lands on %s', async (old, next) => {
     server(ADMIN);
     renderAt(old);
@@ -124,6 +127,23 @@ describe('the app follows the table', () => {
       expect(s.calls.filter((c) => c.startsWith('admin_')), p).toEqual([]);
       cleanup();
     }
+  });
+
+  it('/admin/agents and /admin/agents/:name keep the administrators\' list and overview (pending W10); /people is People & agents (W9)', async () => {
+    server(ADMIN, {
+      admin_principal_list: () => ({ principals: [] }),
+      handoff_recipients: () => ({ recipients: [] }),
+      spaces: () => ({ spaces: [] }),
+      whoami: () => ({ contract_version: '1.20', server_version: 'x', principal: { id: 'p', name: 'alice', kind: 'human', trust: 'admin' }, spaces: [] }),
+    });
+    renderAt('/admin/agents');
+    await screen.findByRole('navigation', { name: 'People & agents sections' });
+    expect(where()).toBe('/admin/agents');
+    cleanup();
+    renderAt('/people');
+    await screen.findByRole('heading', { level: 1, name: 'People & agents' });
+    expect(screen.queryByRole('navigation', { name: 'People & agents sections' })).toBeNull();
+    expect(where()).toBe('/people');
   });
 
   it('/proposals lands on Today filtered to proposals (W7); /proposals/:id still shows the proposal (until Read shows ?proposal=, W8)', async () => {

@@ -9,5 +9,4 @@ web/src/pages/admin/AuditAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
 web/src/pages/admin/ConnectAgent.tsx:* legacy screen, rebuilt on the tokens by W10
 web/src/pages/admin/PrincipalsAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
 web/src/pages/admin/SettingsAdmin.tsx:* legacy screen, rebuilt on the tokens by W10
-web/src/pages/FeedPage.tsx:* legacy screen, rebuilt on the tokens by W9
 web/src/styles.css:106 dark-theme contrast fix for the legacy screens' text-zinc-500; removed with the last legacy screen

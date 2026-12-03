@@ -13,7 +13,7 @@ export interface RedirectRow {
    * The new screen does not exist yet: the old route keeps rendering a page that can show it until the named item
    * switches the row on (App.tsx), so no link lands on a screen that cannot show it.
    */
-  pending?: 'W8';
+  pending?: 'W8' | 'W10';
 }
 
 export const REDIRECTS: RedirectRow[] = [
@@ -25,8 +25,10 @@ export const REDIRECTS: RedirectRow[] = [
   { from: '/proposals/:id', to: '/s/:space/d/:path?proposal=:id (resolved with proposal_get)', pending: 'W8' },
   { from: '/s/:space/messages', to: '/s/:space/conversations' },
   { from: '/admin', to: '/manage', admin: true },
-  { from: '/admin/agents', to: '/people', admin: true },
-  { from: '/admin/agents/:name', to: '/people/:name', admin: true },
+  // People & agents and the agent page are W9's screens; the administrators' list and overview they replaced stay at
+  // these two old addresses until W10 moves them into Manage (App.tsx renders them there meanwhile).
+  { from: '/admin/agents', to: '/people', admin: true, pending: 'W10' },
+  { from: '/admin/agents/:name', to: '/people/:name', admin: true, pending: 'W10' },
   { from: '/admin/agents/:name/:tab', to: '/manage/agents/:name/:tab', admin: true },
   { from: '/admin/connect-agent', to: '/manage/connect', admin: true },
   { from: '/admin/audit', to: '/manage/audit', admin: true },

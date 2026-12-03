@@ -1,62 +1,9 @@
-// Feed helpers: feed filters in the URL, "needs attention", proposals (statuses, stale ones),
-// audit filters, export labels.
+// Proposal and audit helpers: proposal statuses and refusals, stale heads, audit filters in the URL. The feed part of
+// this file (filters in the URL, "needs attention") moved to pages/activity/filter.ts with All activity (W9); the rest
+// goes with its screens (W7 proposals, W10 audit), and then the file is removed (spec §10.1).
 import { ApiError } from '../api/client';
-import type { AuditEntry, AuditFilter, ChangeItem, ConflictCurrent, Proposal } from '../api/types';
+import type { AuditEntry, AuditFilter, ConflictCurrent, Proposal } from '../api/types';
 import { tx } from '../i18n';
-
-// ---------------------------------------------------------------- feed (activity)
-
-export interface FeedFilter {
-  space?: string;
-  author?: string;
-  /** "Needs attention": edits by non-admins in executable spaces. */
-  attention: boolean;
-}
-
-export function feedFilterFromParams(p: URLSearchParams): FeedFilter {
-  const space = p.get('space')?.trim();
-  const author = p.get('author')?.trim();
-  return { ...(space ? { space } : {}), ...(author ? { author } : {}), attention: p.get('attention') === '1' };
-}
-
-export function feedParams(f: FeedFilter): URLSearchParams {
-  const p = new URLSearchParams();
-  if (f.space) p.set('space', f.space);
-  if (f.author) p.set('author', f.author);
-  if (f.attention) p.set('attention', '1');
-  return p;
-}
-
-/** `activity` input for a filter. The server doesn't filter "needs attention" in `activity`; the client does. */
-export function activityInput(f: FeedFilter, before?: string, limit = 50): { space?: string; author?: string; before?: string; limit: number } {
-  return { ...(f.space ? { space: f.space } : {}), ...(f.author ? { author: f.author } : {}), ...(before ? { before } : {}), limit };
-}
-
-export function visibleItems(items: ChangeItem[], f: FeedFilter): ChangeItem[] {
-  return f.attention ? items.filter((i) => i.attention) : items;
-}
-
-/**
- * Whether to read the next page on its own: with the "needs attention" filter a page may contain
- * no matching edits at all. We keep reading while there are fewer matches than `want` and the
- * per-click page budget isn't exhausted (so as not to silently download the whole history).
- */
-export function shouldAutoLoad(s: { attention: boolean; shown: number; want: number; hasNext: boolean; fetching: boolean; pagesThisRound: number; budget: number }): boolean {
-  return s.attention && s.hasNext && !s.fetching && s.shown < s.want && s.pagesThisRound < s.budget;
-}
-
-/** Groups the feed by day (local time) for reading on a phone. */
-export function groupByDay(items: ChangeItem[], fmt: (d: Date) => string = (d) => d.toLocaleDateString(tx.locale, { day: 'numeric', month: 'long', year: 'numeric' })): { day: string; items: ChangeItem[] }[] {
-  const out: { day: string; items: ChangeItem[] }[] = [];
-  for (const it of items) {
-    const d = new Date(it.created_at);
-    const day = Number.isNaN(d.getTime()) ? it.created_at.slice(0, 10) : fmt(d);
-    const last = out[out.length - 1];
-    if (last && last.day === day) last.items.push(it);
-    else out.push({ day, items: [it] });
-  }
-  return out;
-}
 
 // ---------------------------------------------------------------- proposals
 
