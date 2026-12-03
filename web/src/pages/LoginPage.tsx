@@ -39,13 +39,14 @@ export function LoginPage() {
   };
 
   return (
-    <main className="flex min-h-dvh items-center justify-center p-4">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-lg border border-zinc-200 p-6 shadow-sm dark:border-zinc-800" aria-labelledby="login-title">
-        <h1 id="login-title" className="text-xl font-semibold">
+    <main className="flex min-h-dvh items-center justify-center bg-canvas p-s4">
+      <form onSubmit={submit} className="card flex w-full max-w-sm flex-col gap-s4 p-s5" aria-labelledby="login-title">
+        <h1 id="login-title" className="brand" style={{ height: 'auto', padding: 0 }}>
+          <span className="mark" aria-hidden="true" />
           Brain
         </h1>
-        <div className="space-y-1">
-          <label htmlFor="login-name" className="block text-sm font-medium">
+        <div className="flex flex-col gap-s1">
+          <label htmlFor="login-name" className="text-text-2" style={{ font: 'var(--t-head)' }}>
             {tx.login.name}
           </label>
           <input
@@ -56,11 +57,11 @@ export function LoginPage() {
             maxLength={63}
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30 dark:border-zinc-700 dark:bg-zinc-900"
+            className="inp"
           />
         </div>
-        <div className="space-y-1">
-          <label htmlFor="login-password" className="block text-sm font-medium">
+        <div className="flex flex-col gap-s1">
+          <label htmlFor="login-password" className="text-text-2" style={{ font: 'var(--t-head)' }}>
             {tx.login.password}
           </label>
           <input
@@ -71,18 +72,18 @@ export function LoginPage() {
             maxLength={1024}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="w-full rounded-md border border-zinc-300 bg-white px-3 py-2 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30 dark:border-zinc-700 dark:bg-zinc-900"
+            className="inp"
           />
         </div>
         {error && (
-          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          <p role="alert" className="text-err">
             {error}
           </p>
         )}
         <button
           type="submit"
           disabled={busy}
-          className="w-full rounded-md bg-sky-700 px-3 py-2 font-medium text-white hover:bg-sky-800 disabled:opacity-60 dark:bg-sky-600 dark:hover:bg-sky-500"
+          className="btn primary lg w-full"
         >
           {busy ? tx.login.signingIn : tx.login.signIn}
         </button>

@@ -28,4 +28,4 @@ web/src/pages/TrashPage.tsx:* legacy screen, rebuilt on the tokens by W8
 web/src/pages/space/SpaceMembers.tsx:* legacy screen, rebuilt on the tokens by W8
 web/src/pages/space/SpaceSettings.tsx:* legacy screen, rebuilt on the tokens by W8
 web/src/pages/FeedPage.tsx:* legacy screen, rebuilt on the tokens by W9
-web/src/styles.css:105 dark-theme contrast fix for the legacy screens' text-zinc-500; removed with the last legacy screen
+web/src/styles.css:106 dark-theme contrast fix for the legacy screens' text-zinc-500; removed with the last legacy screen

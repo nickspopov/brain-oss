@@ -35,6 +35,7 @@
   --color-ok-fill: var(--fill-ok);
   --color-warn-fill: var(--fill-warn);
   --color-err-fill: var(--fill-err);
+  --spacing-s0: var(--s0);
   --spacing-s1: var(--s1);
   --spacing-s2: var(--s2);
   --spacing-s3: var(--s3);

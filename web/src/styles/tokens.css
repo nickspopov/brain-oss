@@ -60,7 +60,7 @@
   --t-brand:600 15px/20px var(--font-sans);     /* the brand line and the phone's short title (= --t-title, 20 line) */
   --t-tab:500 10.5px/13px var(--font-sans);     /* phone tab labels (§8) */
   /* spacing 4-pt */
-  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--s8:64px;
+  --s0:2px;--s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--s8:64px;
   /* the mock's two off-scale gaps, named (spec §10.3): icon-to-label inside a control, a row's inner gap */
   --gap-inline:6px;--gap-row:10px;
   /* radii */
@@ -69,6 +69,10 @@
   --row:30px;--ctl:28px;--bar:52px;--tap:44px;
   --sidebar-w:236px;--rail-w:312px;--measure:720px;--page-w:1180px;
   --ctl-lg:36px;--field-h:36px;--find-h:32px;--seg-h:24px;--tag-h:18px;--tabbar-h:64px;
+  --ctl-xl:40px;--tabbar-clear:96px;--flex-min:220px;--menu-w:400px;--form-w:560px;--sum-w:340px;--seen-w:96px;
+  --grp-count-w:60px;--grp-when-w:110px;--grant-role-w:148px;--grant-role-w-phone:104px;--cell-min:150px;
+  --lib-list-w-md:264px;--tasks-w-md:224px;--toolbar-field-w:320px;--lib-main-w:900px;--fade-w:40px;--blur:10px;
+  --list-w:960px;--sel-min:120px;--sel-max:280px;--menu-min:176px;--menu-max-h:288px;--sheet-w:320px;
   --icon:16px;--icon-sm:14px;--icon-lg:20px;--dot:6px;--mark:20px;
   --av-s:20px;--av-m:24px;--av:28px;--av-l:36px;--av-xl:56px;
   --toc-w:232px;--panel-w:380px;--lib-list-w:340px;--tasks-w:260px;--lede-w:640px;--reply-min:66px;
