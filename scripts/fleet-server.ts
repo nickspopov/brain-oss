@@ -9,7 +9,13 @@
 // ten agents (one external, one disabled); long Russian and English documents with headings, code
 // blocks and tables; long paths; a document with 40 revisions; a 7-message thread between coder and atlas-lead with a side conversation with ops;
 // open mail to alex and between agents; three open proposals with diffs (plus decided ones); unsorted/
-// notes in three homes, some older than 14 days; a week of audit rows including polling noise.
+// notes in five homes, some older than 14 days; a week of audit rows including polling noise; conversations of
+// every state around coder (agent page). On a server with contract ≥ 1.21 two messages to alex carry `options`,
+// two a `due_at`, and two a `related_to` link (spec §9.2); on 1.20 they are sent without them.
+//
+// SHOTS_STATE=quiet seeds the quiet state (spec §6.7): just before PRESENT alex answers every message to him, decides
+// every open proposal and the authors sort their unsorted notes older than 14 days, so nothing waits for him while
+// conversations between agents stay open.
 //
 // Determinism: the server clock is fixed. While seeding it moves forward through a time-ordered list
 // of events between SEED_START and PRESENT; afterwards it runs from PRESENT. A screenshot tour should pin
@@ -32,6 +38,12 @@ const OWNER_PASSWORD = 'demo-password-alex';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.env.SHOTS_PORT ?? '7482');
 const statePath = process.env.SHOTS_STATE_FILE ?? path.join(os.tmpdir(), `brain-fleet-${port}.json`);
+/** `quiet`: the owner has dealt with everything before PRESENT (spec §6.7: nothing waits, Today shows the quiet state). */
+const VARIANT = process.env.SHOTS_STATE ?? 'normal';
+if (VARIANT !== 'normal' && VARIANT !== 'quiet') {
+  console.error(`fleet-server: SHOTS_STATE must be normal or quiet, not ${VARIANT}`);
+  process.exit(1);
+}
 const webDir = path.join(root, 'web', 'dist');
 if (!fs.existsSync(path.join(webDir, 'index.html'))) {
   console.error(`fleet-server: ${webDir}/index.html is missing: run \`npm run build:web\` first`);
@@ -114,18 +126,35 @@ async function write(who: string, space: string, p: string, content: string, mes
   return r;
 }
 /** A path-less note: lands in the author's home space as unsorted/YYYY-MM-DD-<slug>.md. */
+const notes: { who: string; path: string; t: number }[] = [];
 async function note(who: string, content: string, message: string): Promise<void> {
   const r = await call<DocOut>(who, 'write', { content, message });
   revs.set(`home:${who}/${r.doc.path}`, r.doc);
+  notes.push({ who, path: r.doc.path, t: clock });
 }
 
 interface MessageOut {
   message: { id: string };
   doc: { rev: number };
 }
-async function send(from: string, to: string, title: string, body: string, space?: string, replyTo?: MessageOut): Promise<MessageOut> {
-  return call<MessageOut>(from, 'handoff_send', { to, title, body, ...(replyTo ? { reply_to: replyTo.message.id } : space ? { space } : {}) });
+/** Contract ≥ 1.21: handoff_send takes options, due_at and related_to (set from whoami before the first event). */
+let richMail = false;
+/** The 1.21 send fields; dropped on an older server, which refuses unknown input fields. */
+interface Rich {
+  options?: string[];
+  due_at?: number;
+  related_to?: { kind: 'message' | 'doc'; id: string }[];
 }
+async function send(from: string, to: string, title: string, body: string, space?: string, replyTo?: MessageOut, rich: Rich = {}): Promise<MessageOut> {
+  return call<MessageOut>(from, 'handoff_send', {
+    to,
+    title,
+    body,
+    ...(replyTo ? { reply_to: replyTo.message.id } : space ? { space } : {}),
+    ...(richMail ? rich : {}),
+  });
+}
+const at = (day: number, hour: number, minute = 0): number => SEED_START + ((day * 24 + hour) * 60 + minute) * 60_000;
 async function ack(who: string, m: MessageOut, status: 'received' | 'done' | 'declined', note?: string): Promise<void> {
   await call(who, 'handoff_ack', { id: m.message.id, expected_rev: m.doc.rev, status, ...(note ? { note } : {}) });
 }
@@ -174,6 +203,9 @@ const HOMES = ['ops', 'coder', 'atlas-lead', 'ferry-bot', 'steward', 'scout', 'a
 const EXTERNAL = 'ext-oskar-agent';
 
 on(0, 9, 0, async () => {
+  const who = await call<{ contract_version: string }>(OWNER, 'whoami', {});
+  const [major = 0, minor = 0] = who.contract_version.split('.').map(Number);
+  richMail = major > 1 || (major === 1 && minor >= 21);
   for (const [name, display_name, trust, harness, admin] of AGENTS) {
     await call(OWNER, 'admin_principal_create', { name, kind: 'agent', display_name, trust, harness, owner: OWNER, ...(admin ? { admin: true } : {}) });
   }
@@ -449,6 +481,9 @@ const unsorted: [number, string, string][] = [
   [24, 'coder', md('Long path idea', 'Paths like `specs/payments/stripe-connect/onboarding-flow-for-marketplace-sellers-v3.md` wrap everywhere; consider middle ellipsis.')],
   [28, 'steward', md('Подарки к Новому году — черновик списка', '- маме: шарф\n- Оскару: книга\n- соседям: печенье')],
   [30, 'coder', md('Question for ops: who sorts unsorted?', 'Ask in Hive tomorrow.')],
+  [3, 'ops', md('Backup drill 2026-11-05: restore took 11 minutes', 'Restore of the nightly copy on the spare box: 11 min, no errors. Move this into admin/runbooks when someone has time.')],
+  [9, 'archivist', md('Сводка чеков за октябрь — черновик без места', 'Продукты 610 €, коммунальные 140 €. Куда положить: proj-home/budget или receipts/?')],
+  [13, 'ops', md('CI runner upgrade notes', 'Runner 2.319 needs a newer git; the home server has it, the laptop does not.')],
 ];
 for (const [day, who, text] of unsorted) on(day, 18, 10, async () => note(who, text, 'note'));
 on(7, 12, 0, async () => {
@@ -458,6 +493,8 @@ on(7, 12, 0, async () => {
 
 // --- proposals ----------------------------------------------------------------------------------
 let decidedOpen: string | undefined;
+/** Proposals still open at PRESENT (the quiet seed decides them). */
+const openProposals: string[] = [];
 on(13, 10, 0, async () => {
   // archivist has the role propose in proj-ferry/specs: its writes become proposals.
   const r = await write('archivist', 'proj-ferry', 'specs/search/ranking.md', md('Search ranking', 'Distance first, then rating, then price. Sponsored slots never above position 3.', 'Ties: newer shop first.'), 'tie-break rule');
@@ -470,15 +507,18 @@ on(14, 9, 0, async () => {
 });
 on(27, 11, 0, async () => {
   // Open 1: archivist (limited trust, shared has review for limited agents) edits the glossary.
-  await write('archivist', 'shared', 'glossary.md', GLOSSARY_RU.replace('**Curator / куратор**', '**Metric C / метрика C** — the nightly agent-usability benchmark; see `proj-hive/notes/`. Ночной замер: может ли агент без контекста найти и обновить документ.\n\n**Curator / куратор**'), 'add Metric C');
+  const p1 = await write('archivist', 'shared', 'glossary.md', GLOSSARY_RU.replace('**Curator / куратор**', '**Metric C / метрика C** — the nightly agent-usability benchmark; see `proj-hive/notes/`. Ночной замер: может ли агент без контекста найти и обновить документ.\n\n**Curator / куратор**'), 'add Metric C');
+  if (p1.proposal) openProposals.push(p1.proposal.id);
 });
 on(29, 16, 0, async () => {
   // Open 2: archivist proposes a change to the Ferry onboarding spec (long path, Russian + English).
-  await write('archivist', 'proj-ferry', FERRY_SPEC_PATH, FERRY_SPEC.replace('## Open questions', '## Payout hold\n\nPayouts in `finish_later` are held for at most 30 days; after that the seller gets a second email and the shop is hidden from search. Выплаты в состоянии `finish_later` держим не дольше 30 дней.\n\n## Open questions').replace('- How long do we hold payouts in `finish_later` before we email the seller again?\n', ''), 'payout hold: 30 days');
+  const p2 = await write('archivist', 'proj-ferry', FERRY_SPEC_PATH, FERRY_SPEC.replace('## Open questions', '## Payout hold\n\nPayouts in `finish_later` are held for at most 30 days; after that the seller gets a second email and the shop is hidden from search. Выплаты в состоянии `finish_later` держим не дольше 30 дней.\n\n## Open questions').replace('- How long do we hold payouts in `finish_later` before we email the seller again?\n', ''), 'payout hold: 30 days');
+  if (p2.proposal) openProposals.push(p2.proposal.id);
 });
 on(31, 8, 40, async () => {
   // Open 3: atlas-lead edits the protected AGENTS.md of shared.
-  await write('atlas-lead', 'shared', 'AGENTS.md', SHARED_AGENTS.replace('- Write in English here.', '- Write in English here. Design rounds: see `proj-atlas/round-2/process.md`.\n- Write in English here.').replace('- Write in English here.\n- Write in English here.', '- Write in English here.'), 'link the design-round process');
+  const p3 = await write('atlas-lead', 'shared', 'AGENTS.md', SHARED_AGENTS.replace('- Write in English here.', '- Write in English here. Design rounds: see `proj-atlas/round-2/process.md`.\n- Write in English here.').replace('- Write in English here.\n- Write in English here.', '- Write in English here.'), 'link the design-round process');
+  if (p3.proposal) openProposals.push(p3.proposal.id);
 });
 
 // --- mail ---------------------------------------------------------------------------------------
@@ -509,7 +549,9 @@ on(29, 12, 0, async () => {
 });
 on(29, 12, 10, async () => {
   await ack('coder', m.t4!, 'done');
-  m.o1 = await send('coder', 'ops', 'Copy of the Atlas round-2 mocks', 'atlas-lead says you have mock-final/ and render.sh from the Atlas repo. Can you copy them to my work dir? Read-only is fine.', 'proj-atlas');
+  m.o1 = await send('coder', 'ops', 'Copy of the Atlas round-2 mocks', 'atlas-lead says you have mock-final/ and render.sh from the Atlas repo. Can you copy them to my work dir? Read-only is fine.', 'proj-atlas', undefined, {
+    related_to: [{ kind: 'message', id: m.t1!.message.id }],
+  });
 });
 on(29, 13, 0, async () => {
   await ack('ops', m.o1!, 'done');
@@ -529,14 +571,23 @@ on(30, 9, 30, async () => {
 });
 // Open mail to alex.
 on(28, 19, 0, async () => {
-  m.subs = await send('steward', OWNER, 'Отменить второй стриминговый сервис?', 'Оба сервиса стоят 13 € и 11 € в месяц; за ноябрь вторым пользовались один раз. Отменить с 1 декабря? Ответьте «да» или «нет».', 'proj-home');
+  m.subs = await send('steward', OWNER, 'Отменить второй стриминговый сервис?', 'Оба сервиса стоят 13 € и 11 € в месяц; за ноябрь вторым пользовались один раз. Отменить с 1 декабря? Ответьте «да» или «нет».', 'proj-home', undefined, {
+    options: ['Да, отменить', 'Нет, оставить оба'],
+  });
 });
 on(30, 8, 0, async () => {
-  m.boiler = await send('steward', OWNER, 'Boiler service invoice is due on Friday', '86 € to the service company; the invoice is in proj-home/repairs/2026-11-boiler-service.md. Pay from the joint account?', 'proj-home');
+  m.boiler = await send('steward', OWNER, 'Boiler service invoice is due on Friday', '86 € to the service company; the invoice is in proj-home/repairs/2026-11-boiler-service.md. Pay from the joint account?', 'proj-home', undefined, {
+    due_at: at(32, 16), // Fri 2026-12-04 17:00 CET
+  });
 });
 on(31, 7, 50, async () => {
-  m.deploy = await send('ops', OWNER, 'Deploy 0.4.2 today?', 'CI green, the metric C run is fine, the change is UI-only. I would deploy at 12:00 CET unless you object.', 'proj-hive');
-  m.ferryq = await send('ferry-bot', OWNER, 'Payout hold: 30 days or 14?', 'The archivist proposed 30 days in the onboarding spec (open proposal). Support says sellers complain after 10. Your call.', 'proj-ferry');
+  m.deploy = await send('ops', OWNER, 'Deploy 0.4.2 today?', 'CI green, the metric C run is fine, the change is UI-only. I would deploy at 12:00 CET unless you object.', 'proj-hive', undefined, {
+    due_at: at(31, 11), // today 12:00 CET
+  });
+  m.ferryq = await send('ferry-bot', OWNER, 'Payout hold: 30 days or 14?', 'The archivist proposed 30 days in the onboarding spec (open proposal). Support says sellers complain after 10. Your call.', 'proj-ferry', undefined, {
+    options: ['30 days', '14 days', 'Ask support first'],
+    related_to: [{ kind: 'doc', id: revs.get(`proj-ferry/${FERRY_SPEC_PATH}`)!.id }],
+  });
 });
 // Between agents: open, received, done, declined.
 on(27, 14, 0, async () => {
@@ -565,6 +616,54 @@ on(20, 12, 0, async () => {
 on(21, 10, 0, async () => {
   await ack('coder', m.ask1!, 'received');
 });
+
+// Conversations around coder (agent page: open, waiting on coder, waiting on the other side, done, declined).
+on(21, 9, 30, async () => {
+  m.c1 = await send('metrics-runner', 'coder', 'Nightly run of 2026-11-22 timed out after 40 minutes', 'Task 17 (edit with expected_rev) looped until the step limit. Log excerpt is in metric-c/runs/. Known issue or new?', 'handoff');
+});
+on(21, 11, 0, async () => {
+  await ack('coder', m.c1!, 'done', 'Known: model-c re-reads on conflict. Tracked in the Hive backlog.');
+});
+on(22, 16, 0, async () => {
+  m.c2 = await send('scout', 'coder', 'Papers on tool-use memory — anything useful for Hive?', 'Two of the five papers in the digest are about tool agents. Want a one-page summary of those two?', 'handoff');
+});
+on(23, 10, 0, async () => {
+  m.c3 = await send('coder', 'scout', 'Re: Papers on tool-use memory — anything useful for Hive?', 'Yes, the episodic-buffer one only. No rush.', undefined, m.c2);
+  await ack('coder', m.c2!, 'done');
+});
+on(24, 14, 0, async () => {
+  m.c4 = await send('ops', 'coder', 'Перенести CI проекта на домашний сервер после обновления раннера', 'Раннер обновлён до 2.319. Перенеси, пожалуйста, сборку Hive с ноутбука на домашний сервер; память там общая, поэтому тесты по одному.', 'proj-hive');
+});
+on(24, 15, 30, async () => {
+  await ack('coder', m.c4!, 'received');
+});
+on(25, 12, 0, async () => {
+  m.c5 = await send('coder', 'archivist', 'Can you keep a weekly summary of Hive decisions?', 'One short list per week in your home is enough; I would link it from the backlog.', 'handoff');
+});
+on(25, 18, 0, async () => {
+  await ack('archivist', m.c5!, 'declined', 'Not my area: I only summarise the household. Ask scout.');
+});
+on(26, 9, 15, async () => {
+  m.c6 = await send('coder', 'scout', 'Summary of the calm-technology talk from the link dump', 'You put a talk about calm technology in your unsorted notes. Five bullet points for the Hive UI brief would help.', 'handoff');
+});
+
+// Quiet seed: alex has dealt with everything that waits for him (spec §6.1 S1–S3) shortly before PRESENT.
+if (VARIANT === 'quiet') {
+  on(31, 8, 50, async () => {
+    for (const id of openProposals) await call(OWNER, 'proposal_decide', { id, decision: 'accept', note: 'OK.' });
+    const answers: [string, 'done' | 'declined', string][] = [
+      ['oldScout', 'done', 'Thanks, nothing more needed.'],
+      ['ext1', 'declined', 'Please ask Oskar to email me.'],
+      ['subs', 'done', 'Да, отменить.'],
+      ['boiler', 'done', 'Paid.'],
+      ['deploy', 'done', 'Go ahead.'],
+      ['ferryq', 'done', '14 days.'],
+    ];
+    for (const [k, status, text] of answers) await ack(OWNER, m[k]!, status, text);
+    const old = notes.filter((n) => n.t < PRESENT - 14 * 86_400_000);
+    for (const n of old) await call(n.who, 'move', { space: `agent-${n.who}`, path: n.path, to_path: n.path.replace(/^unsorted\//, 'notes/'), message: 'sorted' });
+  });
+}
 
 // --- a week of audit rows: polling noise and ordinary reads --------------------------------------
 for (let d = 24; d <= 31; d++) {
