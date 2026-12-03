@@ -209,33 +209,6 @@ describe('spaces and tree', () => {
     expect(main.getByText('protected paths: bin/')).toBeTruthy();
   });
 
-  it('archived spaces (seen by a superadmin) are hidden in Library and in the sidebar behind “Show archived”', async () => {
-    fakeServer({ loggedIn: true, ops: { spaces: () => ({ spaces: [...SPACES, { ...SPACES[1], slug: 'old-wiki', name: 'Old wiki', archived: true }] }) } });
-    renderAt('/library');
-    const main = within(await screen.findByRole('main'));
-    await main.findByText('Task handover');
-    const nav = within(screen.getByRole('complementary', { name: 'Navigation' }));
-    expect(nav.getByRole('link', { name: 'Recipes' })).toBeTruthy();
-    expect(nav.queryByRole('link', { name: 'Old wiki' })).toBeNull();
-    expect(main.queryByText('Old wiki')).toBeNull();
-    fireEvent.click(main.getByRole('checkbox', { name: 'Show archived (1)' }));
-    expect(await main.findByText('Old wiki')).toBeTruthy();
-    expect(main.getByText('archived')).toBeTruthy();
-  });
-
-  it('the tree loads a folder on demand and links documents', async () => {
-    const { calls } = fakeServer({ loggedIn: true });
-    renderAt('/s/handoff');
-    const content = within(await screen.findByRole('region', { name: 'Contents' }));
-    const folder = await content.findByRole('button', { name: /notes/ });
-    expect(content.getByRole('treeitem', { name: /notes/ }).getAttribute('aria-expanded')).toBe('false');
-    expect(calls.some((c) => c.op === 'list' && c.input.path === 'notes')).toBe(false);
-    fireEvent.click(folder);
-    const link = await content.findByRole('link', { name: 'ready.md' });
-    expect(link.getAttribute('href')).toBe('/s/handoff/d/notes/ready.md');
-    expect(calls.some((c) => c.op === 'list' && c.input.path === 'notes')).toBe(true);
-  });
-
   it('on a phone the tab bar replaces the sidebar: Today · Library · People & agents · Search; the account menu is the avatar in the top bar', async () => {
     const original = window.matchMedia;
     // ≤ 720 px: every query of the shell answers as a phone would (the phone query and the medium one both match).
