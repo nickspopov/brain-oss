@@ -85,8 +85,9 @@ test('the built bundle and a page without user data have no Cyrillic', async ({ 
 
 test('login, spaces, tree, read, search', async ({ page }, info) => {
   await login(page);
-  // UI v2 shell: `/` is Today (the Inbox until W7); the spaces list moved to Library (`/library`).
-  await expect(page.getByRole('heading', { name: 'Inbox', level: 1 })).toBeVisible();
+  // UI v2: `/` is Today (W7: the greeting and the waiting list); the spaces list moved to Library (`/library`).
+  await expect(page.getByRole('heading', { name: /^Good (morning|afternoon|evening), /, level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Waiting for you', level: 2 })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Spaces', level: 1 })).toHaveCount(0);
   await a11y(page, 'today');
 
@@ -214,8 +215,11 @@ test('feed with the attention filter', async ({ page }) => {
 
 test('proposal queue: diff and accept', async ({ page }, info) => {
   await login(page, '/proposals');
-  const card = page.getByRole('link', { name: new RegExp(`plan-${info.project.name}\\.md`) });
+  // W7: /proposals is Today's proposals (`/?only=proposals`); the proposal opens from its row's “Open document”.
+  await expect(page).toHaveURL(/\/\?only=proposals$/);
+  const card = page.locator('main li.w').filter({ hasText: `Plan ${info.project.name}` }).getByRole('link', { name: 'Open document' });
   await card.click();
+  await expect(page).toHaveURL(/\/proposals\/[^/?]+$/);
   await expect(page.getByLabel('Difference between the current and the proposed version')).toContainText('+step 2');
   await a11y(page, 'proposal');
   const accept = page.getByRole('region', { name: 'Decision' }).getByRole('button', { name: 'Accept' });

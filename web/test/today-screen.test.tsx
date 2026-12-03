@@ -222,7 +222,8 @@ describe('Today on the 1.20 ops (fallback)', () => {
     expect(within(rowOf(l, 'Notes for agents')).getByRole('link', { name: 'Open document' }).getAttribute('href')).toBe('/proposals/P1');
     const head = screen.getByRole('heading', { level: 2, name: 'Waiting for you' }).parentElement!;
     expect(head.textContent).toContain('6');
-    expect(head.textContent).toContain('4 messages · 1 proposal · 3 to sort');
+    // The unsorted row counts as one, as in the total (spec §6.3: “6 messages · 2 proposals · 1 to sort” = 9).
+    expect(head.textContent).toContain('4 messages · 1 proposal · 1 to sort');
     // (inbox successor) a row shows who, the subject, the start of the text and the age.
     const r = rowOf(l, 'Newer question');
     expect(r.textContent).toContain('ops');
