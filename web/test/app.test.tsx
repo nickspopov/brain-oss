@@ -128,6 +128,8 @@ describe('login', () => {
     expect(side.getByRole('link', { name: 'Library' }).getAttribute('href')).toBe('/library');
     expect(side.getByRole('link', { name: 'People & agents' }).getAttribute('href')).toBe('/people');
     expect(side.getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/manage');
+    // Footer: Inbox (all mail, the 0.4.1 list; spec §2.3) before Manage.
+    expect(side.getByRole('link', { name: 'Inbox' }).getAttribute('href')).toBe('/inbox');
     // The top bar (banner) carries the breadcrumb; neither it nor the sidebar shows a role or a Theme button.
     const header = within((await screen.findAllByRole('banner'))[0]!);
     expect(header.getByRole('navigation', { name: 'Breadcrumb' })).toBeTruthy();
@@ -249,6 +251,7 @@ describe('spaces and tree', () => {
       fireEvent.click(header.getByRole('button', { name: /^Account menu/ }));
       const menu = within(screen.getByRole('menu', { name: 'Account menu' }));
       expect(menu.getByRole('menuitem', { name: 'Manage' }).getAttribute('href')).toBe('/manage');
+      expect(menu.getByRole('menuitem', { name: 'Inbox' }).getAttribute('href')).toBe('/inbox');
       expect(menu.getByRole('menuitem', { name: 'Account' }).getAttribute('href')).toBe('/account');
       // A tab opens its place; the spaces list reaches a space.
       fireEvent.click(tabs.getByRole('link', { name: 'Today' }));

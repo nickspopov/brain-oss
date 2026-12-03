@@ -8,7 +8,7 @@ import { placeOf } from './Sidebar';
 import { WaitingCount } from './WaitingCount';
 import type { Waiting } from './useWaiting';
 
-/** Phone tab bar (≤ 720 px): Today (count) · Library · People & agents · Search. Manage and Account are in the avatar menu. */
+/** Phone tab bar (≤ 720 px): Today (count) · Library · People & agents · Search. Inbox, Manage and Account are in the avatar menu. */
 export function TabBar({ principal, waiting }: { principal: SessionPrincipal; waiting: Waiting }) {
   const { pathname } = useLocation();
   const place = placeOf(pathname);

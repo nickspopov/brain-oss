@@ -11,18 +11,19 @@ import { WaitingCount } from './WaitingCount';
 import type { Waiting } from './useWaiting';
 
 /** Which top-level place a pathname belongs to (sidebar selection, tab bar). */
-export function placeOf(pathname: string): 'today' | 'library' | 'people' | 'search' | 'manage' | null {
+export function placeOf(pathname: string): 'today' | 'library' | 'people' | 'search' | 'inbox' | 'manage' | null {
   if (pathname === '/' || pathname.startsWith('/activity') || pathname.startsWith('/c/')) return 'today';
   if (pathname.startsWith('/library') || pathname.startsWith('/s/')) return 'library';
   if (pathname.startsWith('/people')) return 'people';
   if (pathname.startsWith('/search')) return 'search';
+  if (pathname.startsWith('/inbox')) return 'inbox';
   if (pathname.startsWith('/manage')) return 'manage';
   return null;
 }
 
 /**
  * Sidebar (desktop and medium, 236 px): brand · Find (⌘K) · Today (waiting count) · Library · People & agents ·
- * spaces · footer: Manage (admins) and the account. Until pins exist (`space_pin`, contract 1.21) the spaces section
+ * spaces · footer: Inbox (all mail, the 0.4.1 list), Manage (admins) and the account. Until pins exist (`space_pin`, contract 1.21) the spaces section
  * lists every active space; Recently read appears with `recents`.
  */
 export function Sidebar({ principal, waiting }: { principal: SessionPrincipal; waiting: Waiting }) {
@@ -101,6 +102,10 @@ export function Sidebar({ principal, waiting }: { principal: SessionPrincipal; w
         )}
       </ul>
       <div className="side-foot">
+        <NavLink to={routes.inbox()} className={() => item(place === 'inbox')}>
+          <Icon name="mail" />
+          <span className="lbl">{tx.shell.inbox}</span>
+        </NavLink>
         {principal.admin && (
           <NavLink to={routes.manage.home()} className={() => item(place === 'manage')}>
             <Icon name="manage" />

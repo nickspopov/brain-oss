@@ -17,8 +17,8 @@ export interface RedirectRow {
 }
 
 export const REDIRECTS: RedirectRow[] = [
-  { from: '/inbox', to: '/' },
-  { from: '/handoff', to: '/' },
+  // /inbox itself stays (the 0.4.1 Inbox, spec §2.1 round 3); only the older /handoff leads there.
+  { from: '/handoff', to: '/inbox' },
   { from: '/feed', to: '/activity?space=&author=&kind=flagged (attention=1 → kind=flagged)' },
   { from: '/proposals', to: '/?only=proposals (status=open or none); /activity?kind=proposals&status=… otherwise', pending: 'W7' },
   { from: '/proposals/:id', to: '/s/:space/d/:path?proposal=:id (resolved with proposal_get)', pending: 'W7' },
@@ -68,9 +68,8 @@ export function redirectTarget(pathname: string, search = ''): string | null {
   const seg = segments(pathname.replace(/\/+$/, '') || '/');
   const path = `/${seg.join('/')}`;
   switch (path) {
-    case '/inbox':
     case '/handoff':
-      return withQuery('/', q);
+      return withQuery('/inbox', q);
     case '/feed': {
       // attention=1 → kind=flagged; space and author stay.
       const out = new URLSearchParams();

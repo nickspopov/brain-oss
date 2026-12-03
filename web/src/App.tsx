@@ -67,6 +67,7 @@ export function App() {
         <Route path="library/homes" element={<SpacesPage />} />
         <Route path="library/archived" element={<SpacesPage />} />
         <Route path="search" element={<SearchPage />} />
+        <Route path="inbox" element={<InboxPage />} />
         <Route path="c/:thread" element={<InboxPage />} />
         <Route path="export" element={<ExportPage />} />
         <Route path="account" element={<AccountPage principal={principal} />} />
@@ -97,7 +98,6 @@ export function App() {
           <Route path="*" element={<NotFound />} />
         </Route>
         {/* v0.4.1 addresses (spec §2.2, lib/redirects.ts). */}
-        <Route path="inbox" element={<LegacyRedirect />} />
         <Route path="handoff" element={<LegacyRedirect />} />
         <Route path="feed" element={<LegacyRedirect />} />
         <Route path="proposals" element={PROPOSAL_REDIRECTS ? <LegacyRedirect /> : <ProposalsPage />} />

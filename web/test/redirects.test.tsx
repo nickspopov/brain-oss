@@ -10,9 +10,8 @@ import { proposalTarget, REDIRECTS, redirectTarget } from '../src/lib/redirects'
 
 /** Every row of spec §2.2: old address (with a query where the row speaks about it) → new address. */
 const ROWS: [string, string][] = [
-  ['/inbox', '/'],
-  ['/handoff', '/'],
-  ['/inbox?x=1', '/?x=1'],
+  ['/handoff', '/inbox'],
+  ['/handoff?x=1', '/inbox?x=1'],
   ['/feed', '/activity'],
   ['/feed?space=hive&author=ops&attention=1', '/activity?space=hive&author=ops&kind=flagged'],
   ['/feed?space=hive', '/activity?space=hive'],
@@ -56,7 +55,7 @@ describe('redirect table (lib/redirects.ts)', () => {
   });
 
   it('new addresses and the old spaces list are not redirected', () => {
-    for (const p of ['/', '/library', '/activity', '/people', '/people/coder', '/manage', '/manage/audit', '/s/x', '/s/x/d/a.md', '/search', '/account']) expect(redirectTarget(p, ''), p).toBeNull();
+    for (const p of ['/', '/inbox', '/library', '/activity', '/people', '/people/coder', '/manage', '/manage/audit', '/s/x', '/s/x/d/a.md', '/search', '/account']) expect(redirectTarget(p, ''), p).toBeNull();
   });
 
   it('/proposals/:id → the document with the proposal over it', () => {

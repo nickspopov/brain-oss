@@ -11,7 +11,7 @@ import { Avatar } from './Avatar';
 import { Menu, MENU_ITEM } from './Menu';
 
 /**
- * The account menu: name, Account, Manage (on a phone, for admins), Theme, Log out. In the sidebar footer on desktop,
+ * The account menu: name, Account, Inbox and Manage (on a phone; Manage for admins), Theme, Log out. In the sidebar footer on desktop,
  * as the avatar at the top right on a phone; exactly one is rendered. No role badge.
  */
 export function AccountMenu({ principal, compact = false }: { principal: SessionPrincipal; compact?: boolean }) {
@@ -54,6 +54,11 @@ export function AccountMenu({ principal, compact = false }: { principal: Session
           <Link role="menuitem" to={routes.account()} className={MENU_ITEM} onClick={close}>
             {tx.shell.account}
           </Link>
+          {compact && (
+            <Link role="menuitem" to={routes.inbox()} className={MENU_ITEM} onClick={close}>
+              {tx.shell.inbox}
+            </Link>
+          )}
           {compact && principal.admin && (
             <Link role="menuitem" to={routes.manage.home()} className={MENU_ITEM} onClick={close}>
               {tx.shell.manage}

@@ -142,6 +142,7 @@ export const en = {
     people: 'People & agents',
     search: 'Search',
     manage: 'Manage',
+    inbox: 'Inbox',
     activity: 'All activity',
     allActivity: 'All activity →',
     waitingCount: (n: number) => `waiting for you: ${n}`,
