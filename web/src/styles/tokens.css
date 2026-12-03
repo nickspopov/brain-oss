@@ -1,0 +1,87 @@
+/* Brain UI v2 design tokens (spec §3). The ONLY place in web/src with literal colours and lengths;
+   everything else uses var(--…) (scripts/ui-lint.mjs). Names are roles, not hues. Light and dark come from
+   light-dark() and color-scheme; the theme choice sets data-theme on <html> (lib/theme.ts).
+   Source: mock-final/brain.css:3-65, with the §3.2 contrast amendments (light --ok/--warn/--err). */
+:root{
+  color-scheme:light dark;
+  /* surfaces (role, not hue) */
+  --bg-canvas:light-dark(#fbfaf7,#19191c);    /* pages, the reading surface (light = warm paper) */
+  --bg-chrome:light-dark(#f3f1ec,#141416);    /* sidebar, tab bar, side rails */
+  --bg-raised:light-dark(#ffffff,#222226);    /* cards, lists that hold actions, composer */
+  --bg-sunken:light-dark(#f2f0ea,#131315);    /* code, wells, table head, inputs at rest */
+  --bg-overlay:light-dark(#ffffff,#27272c);   /* menus, pickers, palette, sheets */
+  --fill-hover:light-dark(rgba(40,30,20,.05),rgba(255,255,255,.055));
+  --fill-active:light-dark(rgba(40,30,20,.085),rgba(255,255,255,.09));
+  --fill-accent:light-dark(rgba(52,84,200,.09),rgba(142,162,255,.15));
+  --scrim:light-dark(rgba(24,22,18,.28),rgba(0,0,0,.55));
+  /* text */
+  --text:light-dark(#1c1b19,#ececef);
+  --text-2:light-dark(#5c5952,#a5a5ae);
+  --text-3:light-dark(#716d65,#8f8f98);    /* meta, ages, labels: AA (>= 4.5) on every surface */
+  --text-disabled:light-dark(#b7b3ab,#55555d);  /* exempt from contrast (WCAG 1.4.3); never carries information */
+  /* lines */
+  --line:light-dark(rgba(40,30,20,.10),rgba(255,255,255,.08));
+  --line-strong:light-dark(rgba(40,30,20,.18),rgba(255,255,255,.15));
+  /* signal — meaning only, never decoration */
+  --accent:light-dark(#3454c8,#93a5ff);        /* links, focus, selection, "new since you read" */
+  --accent-solid:light-dark(#3454c8,#4f67d8);  /* primary button fill */
+  --on-accent:#ffffff;
+  --on-hue:#ffffff;                            /* initials on an avatar hue */
+  --ok:light-dark(#1d7339,#62c58e);            /* accepted, added, connected (§3.2: light #1f7a3d -> #1d7339) */
+  --warn:light-dark(#8d5a09,#e0aa58);          /* getting old, flagged, external (§3.2: light #96600a -> #8d5a09) */
+  --err:light-dark(#be2f2a,#ff7d70);           /* removed, rejected, destructive (§3.2: light #c4302b -> #be2f2a) */
+  --fill-ok:light-dark(rgba(31,122,61,.10),rgba(98,197,142,.13));
+  --fill-warn:light-dark(rgba(150,96,10,.10),rgba(224,170,88,.13));
+  --fill-err:light-dark(rgba(196,48,43,.08),rgba(255,125,112,.11));
+  /* identity: 8 hues for avatars only (never text, never state); white initials >= 4.6 : 1 on each */
+  --hue-1:#7165cd; --hue-2:#387f7b; --hue-3:#a36731; --hue-4:#3f73cc;
+  --hue-5:#b55381; --hue-6:#617d33; --hue-7:#7d7360; --hue-8:#a0603f;
+  /* elevation: exactly two shadows */
+  --shadow-card:0 0 0 1px var(--line),0 1px 2px light-dark(rgba(40,30,20,.04),rgba(0,0,0,.3));
+  --shadow-pop:0 0 0 1px light-dark(rgba(0,0,0,.10),rgba(255,255,255,.10)),0 10px 30px light-dark(rgba(40,30,20,.16),rgba(0,0,0,.5));
+  /* type: 10 styles, no others */
+  --font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","Nimbus Sans","Liberation Sans",sans-serif;
+  --font-serif:ui-serif,"New York","Iowan Old Style","C059",Georgia,serif;
+  --font-mono:ui-monospace,"SF Mono",Menlo,"Noto Sans Mono","DejaVu Sans Mono",monospace;
+  --font-read:var(--font-sans);                /* THE reading face: documents, messages, the lede. One token; serif = var(--font-serif) */
+  --t-caption:600 11px/14px var(--font-sans);   /* section labels, counters */
+  --t-small:400 12px/16px var(--font-sans);     /* meta lines, ages */
+  --t-ui:400 13px/18px var(--font-sans);        /* navigation, controls, dense rows */
+  --t-head:600 13px/18px var(--font-sans);      /* names, row titles in dense lists */
+  --t-body:400 14px/21px var(--font-sans);      /* cards, messages previews */
+  --t-title:600 15px/21px var(--font-sans);     /* item titles (waiting, conversations) */
+  --t-read:400 16px/26px var(--font-read);      /* document and message text */
+  --t-h2:600 20px/28px var(--font-sans);        /* headings inside a document */
+  --t-display:500 30px/37px var(--font-serif);  /* one per page: the page or document title */
+  --t-code:400 12.5px/19px var(--font-mono);
+  /* weight variants of the scale (spec §3.3: .btn = 500 13/18 as --t-button; not new styles) */
+  --t-button:500 13px/18px var(--font-sans);
+  --t-button-lg:500 14px/18px var(--font-sans);
+  --t-brand:600 15px/20px var(--font-sans);     /* the brand line and the phone's short title (= --t-title, 20 line) */
+  --t-tab:500 10.5px/13px var(--font-sans);     /* phone tab labels (§8) */
+  /* spacing 4-pt */
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--s8:64px;
+  /* the mock's two off-scale gaps, named (spec §10.3): icon-to-label inside a control, a row's inner gap */
+  --gap-inline:6px;--gap-row:10px;
+  /* radii */
+  --r-xs:4px;--r-sm:6px;--r-md:8px;--r-lg:12px;--r-full:999px;
+  /* metrics */
+  --row:30px;--ctl:28px;--bar:52px;--tap:44px;
+  --sidebar-w:236px;--rail-w:312px;--measure:720px;--page-w:1180px;
+  --ctl-lg:36px;--field-h:36px;--find-h:32px;--seg-h:24px;--tag-h:18px;--tabbar-h:64px;
+  --icon:16px;--icon-sm:14px;--icon-lg:20px;--dot:6px;--mark:20px;
+  --av-s:20px;--av-m:24px;--av:28px;--av-l:36px;--av-xl:56px;
+  --toc-w:232px;--panel-w:380px;--lib-list-w:340px;--tasks-w:260px;--lede-w:640px;--reply-min:66px;
+  --focus:0 0 0 2px var(--bg-canvas),0 0 0 4px var(--accent);
+  /* breakpoints, for JS (CSS uses the two media queries: max-width 720px and max-width 1099px) */
+  --bp-phone:720px;--bp-wide:1100px;
+  /* motion (§3.5) */
+  --dur-1:120ms;--dur-2:200ms;--ease:cubic-bezier(.2,0,0,1);
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+@media (prefers-reduced-motion:reduce){ :root{ --dur-1:0ms; --dur-2:0ms; } }
+/* phone (<= 720 px) token overrides (§8) */
+@media (max-width:720px){
+  :root{--bar:48px;--ctl:36px;--t-display:500 25px/31px var(--font-serif);--t-read:400 16px/25px var(--font-read);--av-xl:44px}
+}
