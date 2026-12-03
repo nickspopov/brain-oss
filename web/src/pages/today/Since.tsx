@@ -6,7 +6,7 @@ import type { DigestEvent, DigestObject, DigestOut } from '../../api/today';
 import { tx } from '../../i18n';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
-import { DigestDay, DigestEvent as Ev, DigestFolded } from '../../ui/Digest';
+import { DigestDay, DigestEvent as Ev } from '../../ui/Digest';
 import { Icon } from '../../ui/Icon';
 import { openMessage } from './rows';
 import { clock, dayLabel, iso } from './words';
@@ -58,8 +58,11 @@ function phrase(e: DigestEvent): string {
   return `${e.actor.name} ${t.verb[e.verb] ?? e.verb} ${e.objects[0]?.title ?? ''}${e.verb === 'doc.edited' ? t.times(e.count) : ''}`.trim();
 }
 
-/** A folded line that is not "routine": "3 already above · …". Same look as DigestFolded. */
-function AboveFolded({ events, spaceName, now }: { events: DigestEvent[]; spaceName: (s: string) => string; now: number }) {
+/**
+ * A folded line (`.ev.folded`, the look of DigestFolded): "3 already above · …" or "4 routine events · …"; a click
+ * expands the events in place. Own component because DigestFolded's fixed label does not take the singular.
+ */
+function Folded({ label, summary, events, spaceName, now }: { label: string; summary: string; events: DigestEvent[]; spaceName: (s: string) => string; now: number }) {
   const [open, setOpen] = useState(false);
   return (
     <li>
@@ -69,7 +72,7 @@ function AboveFolded({ events, spaceName, now }: { events: DigestEvent[]; spaceN
           <Icon name="right" size="sm" />
         </span>
         <p className="t1">
-          <b>{t.alreadyAbove(events.length)}</b> · {events.slice(0, 2).map(phrase).join('; ')}
+          <b>{label}</b> · {summary}
         </p>
       </button>
       {open && <ul>{events.map((e) => row(e, spaceName, now))}</ul>}
@@ -107,12 +110,10 @@ export function SinceDays({ data, now, spaceName, waitingIds }: { data: DigestOu
         const groups = [...routine].sort((a, b) => b.count - a.count).slice(0, 2).map(phrase);
         return (
           <DigestDay key={d.date} label={dayLabel(d.date, now)}>
-            {above.length > 0 && <AboveFolded events={above} spaceName={spaceName} now={now} />}
+            {above.length > 0 && <Folded label={t.alreadyAbove(above.length)} summary={above.slice(0, 2).map(phrase).join('; ')} events={above} spaceName={spaceName} now={now} />}
             {take.map((e) => row(e, spaceName, now))}
             {routine.length > 0 && (
-              <DigestFolded count={routine.reduce((n, e) => n + e.count, 0)} summary={groups.join(' · ')}>
-                {routine.map((e) => row(e, spaceName, now))}
-              </DigestFolded>
+              <Folded label={t.routineEvents(routine.reduce((n, e) => n + e.count, 0))} summary={groups.join(' · ')} events={routine} spaceName={spaceName} now={now} />
             )}
           </DigestDay>
         );

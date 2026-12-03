@@ -47,7 +47,8 @@ export interface RowActs {
   retryAck: () => void;
 }
 
-const diffOf = (lines: string[]): DiffLine[] => lines.map((l) => ({ op: l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : 'ctx', text: l.slice(1) }));
+// An empty changed line keeps a line's height (a no-break space), so the row does not collapse around the +/− mark.
+const diffOf = (lines: string[]): DiffLine[] => lines.map((l) => ({ op: l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : 'ctx', text: l.slice(1) || '\u00a0' }));
 
 function Due({ it, now }: { it: TodayItem; now: number }) {
   if (it.due_at === undefined) return null;

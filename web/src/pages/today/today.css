@@ -18,6 +18,8 @@
 .today-first p{flex:1 1 var(--flex-min);min-width:0;font:var(--t-body);color:var(--text-2)}
 @media (max-width:45em){
   .today-block{margin-top:var(--s6)}
+  /* The mock's phone rule for compact rows (brain.css:476), missing from ui.css: title and kicker one line each. For W6. */
+  .today-list>.w.compact .w-title,.today-list>.w.compact .w-kicker{display:block}
   .today-rows{padding:0 var(--s4)}
   .today-first{margin-left:calc(-1*var(--s4));margin-right:calc(-1*var(--s4));border-radius:0}
 }
