@@ -348,9 +348,14 @@ describe('access to the admin section', () => {
     adminServer();
     renderAt('/');
     const nav = await screen.findByRole('complementary', { name: 'Navigation' });
-    expect(within(nav).getByRole('link', { name: 'People & agents' }).getAttribute('href')).toBe('/admin/agents');
+    // UI v2 shell (W6): People & agents is a place of its own; the administration tasks are under Manage (sidebar footer).
+    expect(within(nav).getByRole('link', { name: 'People & agents' }).getAttribute('href')).toBe('/people');
+    expect(within(nav).getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/manage');
     // One navigation: no tab bar duplicating the sidebar.
     expect(screen.queryByRole('navigation', { name: 'Administration' })).toBeNull();
+    // The link reaches the People & agents list.
+    fireEvent.click(within(nav).getByRole('link', { name: 'People & agents' }));
+    expect(await screen.findByRole('navigation', { name: 'People & agents sections' })).toBeTruthy();
   });
 });
 
@@ -1004,7 +1009,14 @@ describe('settings: the start_here guide', () => {
     settingsServer();
     renderAt('/');
     const nav = await screen.findByRole('complementary', { name: 'Navigation' });
-    expect(within(nav).getByRole('link', { name: 'Settings' }).getAttribute('href')).toBe('/admin/settings');
+    // UI v2 shell (W6): Settings is a Manage task; Manage is in the sidebar footer.
+    const manage = within(nav).getByRole('link', { name: 'Manage' });
+    expect(manage.getAttribute('href')).toBe('/manage');
+    fireEvent.click(manage);
+    const settings = await within(await screen.findByRole('navigation', { name: 'Manage' })).findByRole('link', { name: /^Settings/ });
+    expect(settings.getAttribute('href')).toBe('/manage/settings');
+    fireEvent.click(settings);
+    expect(await screen.findByLabelText(/What this is/)).toBeTruthy();
   });
 });
 

@@ -118,13 +118,26 @@ describe('login', () => {
     expect(await screen.findByLabelText('Password')).toBeTruthy();
   });
 
-  it('header is logo · search · avatar menu (name, Account, Theme, Log out); no role badge', async () => {
+  it('sidebar is brand · Find · Today · Library · People & agents · spaces · Manage · account menu (name, Account, Theme, Log out); no role badge', async () => {
     fakeServer({ loggedIn: true });
     renderAt('/');
+    const side = within(await screen.findByRole('complementary', { name: 'Navigation' }));
+    expect(side.getByRole('link', { name: 'Brain' }).getAttribute('href')).toBe('/');
+    expect(side.getByRole('button', { name: /^Search or jump to/ })).toBeTruthy();
+    expect(side.getByRole('link', { name: 'Today' }).getAttribute('href')).toBe('/');
+    expect(side.getByRole('link', { name: 'Library' }).getAttribute('href')).toBe('/library');
+    expect(side.getByRole('link', { name: 'People & agents' }).getAttribute('href')).toBe('/people');
+    expect(side.getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/manage');
+    // Footer: Inbox (all mail, the 0.4.1 list; spec §2.3) before Manage.
+    expect(side.getByRole('link', { name: 'Inbox' }).getAttribute('href')).toBe('/inbox');
+    // The top bar (banner) carries the breadcrumb; neither it nor the sidebar shows a role or a Theme button.
     const header = within((await screen.findAllByRole('banner'))[0]!);
-    expect(header.queryByText(/role/)).toBeNull();
-    expect(header.queryByRole('button', { name: /Theme/ })).toBeNull();
-    fireEvent.click(header.getByRole('button', { name: /^Account menu/ }));
+    expect(header.getByRole('navigation', { name: 'Breadcrumb' })).toBeTruthy();
+    for (const area of [header, side]) {
+      expect(area.queryByText(/role/)).toBeNull();
+      expect(area.queryByRole('button', { name: /Theme/ })).toBeNull();
+    }
+    fireEvent.click(side.getByRole('button', { name: /^Account menu/ }));
     const menu = within(screen.getByRole('menu', { name: 'Account menu' }));
     expect(menu.getByText('alice')).toBeTruthy();
     expect(menu.getByRole('menuitem', { name: 'Account' }).getAttribute('href')).toBe('/account');
@@ -132,6 +145,20 @@ describe('login', () => {
     fireEvent.click(theme);
     expect(menu.getByRole('menuitem', { name: 'Theme: light' })).toBeTruthy();
     expect(menu.getByRole('menuitem', { name: 'Log out' })).toBeTruthy();
+    // One account menu in the page.
+    expect(screen.getAllByRole('button', { name: /^Account menu/ })).toHaveLength(1);
+  });
+
+  it('“/” is Today (the waiting list; Inbox until W7), with the way to All activity; Spaces moved to /library', async () => {
+    fakeServer({ loggedIn: true, ops: { handoff_inbox: () => ({ messages: [], counts: { new: 0, updated: 0 } }) } });
+    renderAt('/');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Spaces' })).toBeNull();
+    const side = within(screen.getByRole('complementary', { name: 'Navigation' }));
+    expect(side.getByRole('link', { name: 'Today' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('link', { name: /All activity/ }).getAttribute('href')).toBe('/activity');
+    fireEvent.click(side.getByRole('link', { name: 'Library' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Spaces' })).toBeTruthy();
   });
 });
 
@@ -167,7 +194,7 @@ describe('account', () => {
 describe('spaces and tree', () => {
   it('spaces show only exceptional rules, never defaults or the viewer’s role', async () => {
     fakeServer({ loggedIn: true });
-    renderAt('/');
+    renderAt('/library');
     const main = within(await screen.findByRole('main'));
     await main.findByText('Task handover');
     for (const dflt of [/review: off/i, 'protected paths: none', 'TTL: none', /executable/, /^role:/]) expect(main.queryByText(dflt)).toBeNull();
@@ -177,9 +204,9 @@ describe('spaces and tree', () => {
     expect(main.getByText('protected paths: bin/')).toBeTruthy();
   });
 
-  it('archived spaces (seen by a superadmin) are hidden on home and in the sidebar behind “Show archived”', async () => {
+  it('archived spaces (seen by a superadmin) are hidden in Library and in the sidebar behind “Show archived”', async () => {
     fakeServer({ loggedIn: true, ops: { spaces: () => ({ spaces: [...SPACES, { ...SPACES[1], slug: 'old-wiki', name: 'Old wiki', archived: true }] }) } });
-    renderAt('/');
+    renderAt('/library');
     const main = within(await screen.findByRole('main'));
     await main.findByText('Task handover');
     const nav = within(screen.getByRole('complementary', { name: 'Navigation' }));
@@ -204,14 +231,39 @@ describe('spaces and tree', () => {
     expect(calls.some((c) => c.op === 'list' && c.input.path === 'notes')).toBe(true);
   });
 
-  it('the menu button opens the drawer on a phone', async () => {
-    fakeServer({ loggedIn: true });
-    renderAt('/');
-    const menu = await screen.findByRole('button', { name: 'Menu' });
-    expect(menu.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(menu);
-    expect(menu.getAttribute('aria-expanded')).toBe('true');
-    expect(document.getElementById('sidebar')?.className).toContain('translate-x-0');
+  it('on a phone the tab bar replaces the sidebar: Today · Library · People & agents · Search; the account menu is the avatar in the top bar', async () => {
+    const original = window.matchMedia;
+    // ≤ 720 px: every query of the shell answers as a phone would (the phone query and the medium one both match).
+    window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+    try {
+      fakeServer({ loggedIn: true });
+      renderAt('/library');
+      const tabs = within(await screen.findByRole('navigation', { name: 'Sections' }));
+      expect(tabs.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+        ['Today', '/'],
+        ['Library', '/library'],
+        ['People & agents', '/people'],
+        ['Search', '/search'],
+      ]);
+      expect(tabs.getByRole('link', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
+      expect(screen.queryByRole('complementary', { name: 'Navigation' })).toBeNull();
+      const header = within(screen.getAllByRole('banner')[0]!);
+      fireEvent.click(header.getByRole('button', { name: /^Account menu/ }));
+      const menu = within(screen.getByRole('menu', { name: 'Account menu' }));
+      expect(menu.getByRole('menuitem', { name: 'Manage' }).getAttribute('href')).toBe('/manage');
+      expect(menu.getByRole('menuitem', { name: 'Inbox' }).getAttribute('href')).toBe('/inbox');
+      expect(menu.getByRole('menuitem', { name: 'Account' }).getAttribute('href')).toBe('/account');
+      // A tab opens its place; the spaces list reaches a space.
+      fireEvent.click(tabs.getByRole('link', { name: 'Today' }));
+      expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' })).toBeTruthy();
+      fireEvent.click(tabs.getByRole('link', { name: 'Library' }));
+      fireEvent.click(await within(screen.getByRole('main')).findByRole('link', { name: /^Handoff/ }));
+      expect(await screen.findByRole('heading', { level: 1, name: 'Handoff' })).toBeTruthy();
+      // Not a tab root: the top bar has a back button to Library.
+      expect(within(screen.getAllByRole('banner')[0]!).getByRole('link', { name: 'Back' }).getAttribute('href')).toBe('/library');
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });
 

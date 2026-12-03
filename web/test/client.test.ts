@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, ApiError, rawUrl, setFetch, setUnauthenticatedHandler } from '../src/api/client';
+import { api, ApiError, call, isReachable, onReachability, rawUrl, setFetch, setUnauthenticatedHandler } from '../src/api/client';
 
 function respond(status: number, body: unknown) {
   return vi.fn(async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
@@ -50,5 +50,36 @@ describe('REST client', () => {
   it('raw download URL', () => {
     expect(rawUrl('01ABC')).toBe('/api/v1/docs/01ABC/raw');
     expect(rawUrl('01ABC', 4)).toBe('/api/v1/docs/01ABC/raw?rev=4');
+  });
+
+  it('call() is the one entry for area clients: same envelope, same errors', async () => {
+    const f = respond(200, { ok: true, result: { items: [] } });
+    setFetch(f as unknown as typeof fetch);
+    await expect(call<{ items: unknown[] }>('today', { limit: 5 })).resolves.toEqual({ items: [] });
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('/api/v1/ops/today');
+    expect(init.body).toBe('{"limit":5}');
+  });
+
+  it('reachability: a network failure or a 5xx marks Brain unreachable, the next answer reachable again', async () => {
+    const seen: boolean[] = [];
+    const off = onReachability((ok) => seen.push(ok));
+    setFetch(respond(200, { ok: true, result: { spaces: [] } }) as unknown as typeof fetch);
+    await api.spaces();
+    expect(isReachable()).toBe(true);
+    setFetch((async () => {
+      throw new TypeError('fetch failed');
+    }) as unknown as typeof fetch);
+    await api.spaces().catch(() => undefined);
+    expect(isReachable()).toBe(false);
+    setFetch((async () => new Response('<html>bad gateway</html>', { status: 502 })) as unknown as typeof fetch);
+    await api.spaces().catch(() => undefined);
+    expect(isReachable()).toBe(false);
+    // A 4xx is an answer from Brain: reachable.
+    setFetch(respond(404, { ok: false, error: { code: 'not_found', message: 'x', retryable: false } }) as unknown as typeof fetch);
+    await api.spaces().catch(() => undefined);
+    expect(isReachable()).toBe(true);
+    expect(seen).toEqual([false, true]);
+    off();
   });
 });

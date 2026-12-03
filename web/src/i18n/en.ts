@@ -1,6 +1,11 @@
 // All user-visible UI text (interfaces are always in English). A plain dictionary without
 // an i18n library: another locale is another object of type `Strings`, chosen in `index.ts`.
 
+import { library } from './en/library';
+import { manage } from './en/manage';
+import { people } from './en/people';
+import { today } from './en/today';
+
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 export const en = {
@@ -47,8 +52,45 @@ export const en = {
     kind: { human: 'human', agent: 'agent', system: 'system' } as Record<string, string>,
   },
 
+  /** Fixed words of the shared components (web/src/ui). */
   ui: {
     trustTitle: (trust: string) => `trust level: ${trust}`,
+    send: 'Send',
+    sendDone: 'Send and mark done',
+    sending: 'Sending…',
+    cancel: 'Cancel',
+    retry: 'Retry',
+    reply: 'Reply',
+    sendFailed: 'Could not send. Your text is kept.',
+    ackFailed: 'Reply sent; marking done failed',
+    composerHint: (to: string, thread: string) => `To ${to} · ${thread} · ⌘↵ sends`,
+    composerLabel: (to: string) => `Reply to ${to}`,
+    suggestions: 'Suggested answers',
+    diffLabel: 'Proposed change',
+    diffTooLong: (n: number) => `${n} changed lines: too long to show here.`,
+    openDocument: 'Open document',
+    open: 'Open',
+    routine: (n: number) => `${n} routine events`,
+    allClear: 'Nothing is waiting for you',
+    showHandled: 'Show handled',
+    copyPath: 'Copy path',
+    scrollHint: (n: number) => `${n} columns · scroll →`,
+    onThisPage: 'On this page',
+    mentionedIn: 'Mentioned in',
+    history: 'History',
+    observer: 'You are reading a conversation between two agents. You can write to either of them.',
+    messageTo: (name: string) => `Message ${name}`,
+    sameSubject: (a: string, b: string, n: number) => `Same subject: ${a} ↔ ${b} · ${n === 1 ? '1 message' : `${n} messages`}`,
+    seeVersion: 'See this version',
+    restoreIt: 'Restore it…',
+    willBeAble: (name: string) => `${name} will be able to`,
+    otherSpaces: (n: number) => `${n === 1 ? '1 other space' : `${n} other spaces`}: no access`,
+    fix: 'Fix',
+    hidePolling: 'Hide polling and page loads',
+    stepDone: 'Done',
+    expand: 'Show',
+    collapse: 'Hide',
+    loading: 'Loading…',
   },
 
   errors: {
@@ -88,26 +130,61 @@ export const en = {
     segments: 'Segments “.”, “..” and empty segments are not allowed.',
   },
 
-  layout: {
-    theme: { system: 'Theme: system', light: 'Theme: light', dark: 'Theme: dark' },
+  /** The app shell (W6): sidebar, phone tab bar, top bar, account menu, Manage's task list, shared states. */
+  shell: {
+    brand: 'Brain',
     navigation: 'Navigation',
-    menu: 'Menu',
+    tabs: 'Sections',
+    find: 'Search or jump to…',
+    findKeys: '⌘K',
+    today: 'Today',
+    library: 'Library',
+    people: 'People & agents',
     search: 'Search',
-    searchPlaceholder: 'Search…',
-    accountMenu: 'Account menu',
-    logout: 'Log out',
-    account: 'Account',
-    openCount: (n: number) => `open: ${n}`,
-    feed: 'Activity feed',
-    proposals: 'Proposals',
-    handoff: 'Inbox',
+    manage: 'Manage',
+    inbox: 'Inbox',
+    activity: 'All activity',
+    allActivity: 'All activity →',
     waitingCount: (n: number) => `waiting for you: ${n}`,
-    administration: 'Administration',
+    waitingParts: (messages: number, proposals: string) => `messages: ${messages} · open proposals: ${proposals}`,
     spaces: 'Spaces',
+    allSpaces: 'All spaces',
+    places: 'Places',
     noSpaces: 'No spaces available.',
     newSpace: '+ New space',
-    tree: 'Tree',
-    adminLinks: { principals: 'People & agents', audit: 'Audit', settings: 'Settings' },
+    theme: { system: 'Theme: system', light: 'Theme: light', dark: 'Theme: dark' },
+    accountMenu: 'Account menu',
+    account: 'Account',
+    logout: 'Log out',
+    back: 'Back',
+    conversation: 'Conversation',
+    conversations: 'Conversations',
+    proposals: 'Proposals',
+    proposal: 'Proposal',
+    export: 'Export',
+    spaceTabs: { conversations: 'Conversations', members: 'Members', settings: 'Settings', trash: 'Trash', new: 'New document' },
+    edit: 'Edit',
+    history: 'History',
+    breadcrumb: 'Breadcrumb',
+    offline: (s: number) => `Brain is not reachable · retrying in ${s} s`,
+    offlineNow: 'Brain is not reachable · retrying…',
+    retryNow: 'Retry now',
+    notFoundHint: 'It does not exist, or you cannot see it.',
+    backToToday: 'Back to Today',
+    findSomething: 'Find something',
+    manageTitle: 'Manage',
+    manageLede: 'Tasks for administrators of this Brain.',
+    manageGroups: { people: 'People and agents', access: 'Access', brain: 'This Brain' },
+    tasks: {
+      connect: { name: 'Connect an agent', description: 'Create an agent, its access and its config in one go.' },
+      people: { name: 'People & agents', description: 'Everyone in this Brain; pause, remove, tokens.' },
+      groups: { name: 'Groups', description: 'Named sets of agents and people for sharing spaces.' },
+      access: { name: 'Who can see…', description: 'Explain what someone can read or change, and why.' },
+      audit: { name: 'What did … do?', description: 'Every call to Brain, by person, agent, space and time.' },
+      newSpace: { name: 'New space', description: 'A place for documents with its own members.' },
+      spaces: { name: 'Spaces', description: 'All spaces, their members and settings.' },
+      settings: { name: 'Settings', description: 'The guide for agents and archived spaces.' },
+    },
   },
 
   spaceBadges: {
@@ -948,6 +1025,12 @@ export const en = {
     disableAgent: (agent: boolean) => (agent ? 'Disable agent' : 'Disable person'),
     enable: 'Enable',
   },
+
+  // The UI v2 areas (spec §10.1): one file each, owned by the item that builds the screen.
+  today,
+  library,
+  people,
+  manage,
 };
 
 export type Strings = typeof en;

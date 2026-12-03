@@ -1,50 +1,108 @@
 @import "tailwindcss";
+/* Design tokens (spec §3): the only place with literal colours and lengths. Unlayered, so they win over Tailwind's
+   theme variables of the same name (--font-sans, --font-serif, --font-mono). */
+@import "./styles/tokens.css";
+/* Component styles of web/src/ui (spec §4): token-only, one block per component. */
+@import "./ui/ui.css" layer(components);
 
-/* Theme: the .dark class on <html> (user's choice or the system's). */
+/* Theme. The choice sets data-theme on <html> (tokens.css turns it into color-scheme, light-dark() follows). Screens
+   not yet rebuilt on the tokens still use Tailwind's dark: variant, driven by the .dark class that lib/theme.ts keeps
+   in step with the resolved theme. */
 @custom-variant dark (&:where(.dark, .dark *));
 
-html {
-  -webkit-text-size-adjust: 100%;
+/* Tailwind utilities backed by tokens only (spec §10.3): text-text-2, bg-raised, p-s4, rounded-md, … */
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-chrome: var(--bg-chrome);
+  --color-raised: var(--bg-raised);
+  --color-sunken: var(--bg-sunken);
+  --color-overlay: var(--bg-overlay);
+  --color-hover: var(--fill-hover);
+  --color-active: var(--fill-active);
+  --color-accent-fill: var(--fill-accent);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-text-3: var(--text-3);
+  --color-text-disabled: var(--text-disabled);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-accent: var(--accent);
+  --color-accent-solid: var(--accent-solid);
+  --color-on-accent: var(--on-accent);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-err: var(--err);
+  --color-ok-fill: var(--fill-ok);
+  --color-warn-fill: var(--fill-warn);
+  --color-err-fill: var(--fill-err);
+  --spacing-s0: var(--s0);
+  --spacing-s1: var(--s1);
+  --spacing-s2: var(--s2);
+  --spacing-s3: var(--s3);
+  --spacing-s4: var(--s4);
+  --spacing-s5: var(--s5);
+  --spacing-s6: var(--s6);
+  --spacing-s7: var(--s7);
+  --spacing-s8: var(--s8);
+  --radius-xs: var(--r-xs);
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-full: var(--r-full);
 }
 
-body {
-  @apply bg-white text-zinc-900 antialiased dark:bg-zinc-950 dark:text-zinc-100;
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    font: var(--t-ui);
+    color: var(--text);
+    background: var(--bg-canvas);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* The one focus ring (spec §3.4): on every focusable element, never removed. */
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: none;
+    box-shadow: var(--focus);
+  }
+  mark {
+    border-radius: var(--r-xs);
+    padding: 0 1px;
+    color: inherit;
+    background: var(--fill-warn);
+  }
 }
 
-mark {
-  @apply rounded-sm bg-yellow-200 px-0.5 text-inherit dark:bg-yellow-500/40;
-}
-
-/* Markdown preview: no typography plugin, minimal and readable. */
+/* Rendered markdown (web/src/components/Markdown.tsx) in the reading face, until Read (W8) uses ui/Prose. */
 .md {
-  @apply leading-relaxed break-words;
+  font: var(--t-read);
+  overflow-wrap: break-word;
 }
-.md > * + * {
-  @apply mt-3;
-}
-.md h1 { @apply mt-6 text-2xl font-semibold; }
-.md h2 { @apply mt-6 border-b border-zinc-200 pb-1 text-xl font-semibold dark:border-zinc-800; }
-.md h3 { @apply mt-5 text-lg font-semibold; }
-.md h4, .md h5, .md h6 { @apply mt-4 font-semibold; }
-.md > :first-child { @apply mt-0; }
-.md a { @apply text-sky-700 underline underline-offset-2 hover:text-sky-900 dark:text-sky-400 dark:hover:text-sky-300; }
-.md ul { @apply list-disc pl-6; }
-.md ol { @apply list-decimal pl-6; }
-.md li + li { @apply mt-1; }
-.md blockquote { @apply border-l-4 border-zinc-300 pl-4 text-zinc-600 dark:border-zinc-700 dark:text-zinc-400; }
-.md code { @apply rounded bg-zinc-100 px-1 py-0.5 font-mono text-[0.9em] dark:bg-zinc-800; }
-.md pre { @apply overflow-x-auto rounded-md bg-zinc-100 p-3 text-sm dark:bg-zinc-900; }
-.md pre code { @apply bg-transparent p-0; }
-.md table { @apply block overflow-x-auto border-collapse text-sm; }
-.md th, .md td { @apply border border-zinc-300 px-2 py-1 dark:border-zinc-700; }
-.md th { @apply bg-zinc-50 font-semibold dark:bg-zinc-900; }
-.md hr { @apply border-zinc-200 dark:border-zinc-800; }
-.md img { @apply max-w-full; }
-.md .md-image-link { @apply text-zinc-500 italic; }
+.md > * + * { margin-top: var(--s3); }
+.md > :first-child { margin-top: 0; }
+.md h1, .md h2 { margin-top: var(--s6); font: var(--t-h2); }
+.md h3 { margin-top: var(--s5); font: var(--t-title); }
+.md h4, .md h5, .md h6 { margin-top: var(--s4); font: var(--t-head); }
+.md a { color: var(--accent); text-decoration: underline; text-underline-offset: var(--s1); }
+.md ul { list-style: disc; padding-left: var(--s5); }
+.md ol { list-style: decimal; padding-left: var(--s5); }
+.md li + li { margin-top: var(--s1); }
+.md li::marker { color: var(--text-3); }
+.md blockquote { border-left: var(--s1) solid var(--line-strong); padding-left: var(--s4); color: var(--text-2); }
+.md code { font: var(--t-code); background: var(--bg-sunken); padding: 0 var(--s1); border-radius: var(--r-xs); overflow-wrap: anywhere; }
+.md pre { overflow-x: auto; border-radius: var(--r-md); background: var(--bg-sunken); padding: var(--s3) var(--s4); font: var(--t-code); }
+.md pre code { background: transparent; padding: 0; overflow-wrap: normal; }
+.md table { display: block; overflow-x: auto; border-collapse: collapse; font: var(--t-body); }
+.md th, .md td { border: 1px solid var(--line); padding: var(--s1) var(--s2); vertical-align: top; }
+.md th { background: var(--bg-sunken); font: var(--t-head); text-align: left; }
+.md hr { border: 0; border-top: 1px solid var(--line); }
+.md img { max-width: 100%; }
+.md .md-image-link { color: var(--text-3); font-style: italic; }
 
-/* Secondary grey text (`text-zinc-500`) is lighter in the dark theme: on zinc-950 the original grey
-   falls short of the 4.5:1 contrast (WCAG AA, checked by axe in the smoke). One rule instead of editing
-   a hundred places; the light theme keeps its colour. */
+/* Screens not yet rebuilt (W7–W10): their secondary grey is lighter in the dark theme, where the original grey falls
+   short of 4.5:1 (axe in the smoke). Goes away with the last legacy screen. */
 .dark .text-zinc-500 {
   color: var(--color-zinc-400);
 }

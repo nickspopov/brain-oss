@@ -52,6 +52,39 @@ export const routes = {
     principal: (name: string, tab?: 'access' | 'connection' | 'advanced') => `/admin/agents/${encodeURIComponent(name)}${tab ? `/${tab}` : ''}`,
     groups: () => '/admin/groups',
   },
+  // UI v2 (spec §2.1). The builders above keep their v0.4.1 addresses (old links redirect, lib/redirects.ts); each
+  // screen owner switches its links to these when it rebuilds the screen.
+  today: (f: { only?: 'proposals' } = {}) => (f.only ? `/?only=${f.only}` : '/'),
+  activity: (f: { space?: string; author?: string; kind?: string; before?: string } = {}) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
+    const s = p.toString();
+    return s ? `/activity?${s}` : '/activity';
+  },
+  library: () => '/library',
+  libraryHomes: () => '/library/homes',
+  libraryArchived: () => '/library/archived',
+  spaceConversations: (space: string) => `/s/${encodeURIComponent(space)}/conversations`,
+  people: () => '/people',
+  person: (name: string, tab?: 'work') => `/people/${encodeURIComponent(name)}${tab ? `?tab=${tab}` : ''}`,
+  personConversations: (name: string) => `/people/${encodeURIComponent(name)}/conversations`,
+  thread: (id: string) => `/c/${encodeURIComponent(id)}`,
+  manage: {
+    home: () => '/manage',
+    connect: () => '/manage/connect',
+    audit: (f: Record<string, string | undefined> = {}) => {
+      const p = new URLSearchParams();
+      for (const [k, v] of Object.entries(f)) if (v) p.set(k, v);
+      const s = p.toString();
+      return s ? `/manage/audit?${s}` : '/manage/audit';
+    },
+    access: () => '/manage/access',
+    agent: (name: string, tab: 'access' | 'connection' | 'advanced') => `/manage/agents/${encodeURIComponent(name)}/${tab}`,
+    groups: () => '/manage/groups',
+    spaces: () => '/manage/spaces',
+    newSpace: () => '/manage/spaces/new',
+    settings: () => '/manage/settings',
+  },
   search: (q?: string, space?: string) => {
     const p = new URLSearchParams();
     if (q) p.set('q', q);
