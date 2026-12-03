@@ -1,6 +1,7 @@
 // today: the ranked waiting list, its counts and the visit marker (spec §6.1–6.4, §9.3.1; contract 1.21). People only.
 import { z } from 'zod';
-import { today, TODAY_LIMIT_DEFAULT } from '../../core/today.js';
+import { OpError } from '../../core/errors.js';
+import { today, TODAY_LIMIT_DEFAULT, type TodayItem } from '../../core/today.js';
 import { defineOp } from '../define.js';
 import { callerOps } from '../orient.js';
 import { CursorSchema } from '../types.js';
@@ -85,6 +86,10 @@ const Output = z.object({
   }),
 });
 
+/** UTF-8 bytes of the body excerpts of one item: its snippet and its diff lines. */
+const excerptBytes = (i: TodayItem): number =>
+  (i.snippet !== undefined ? Buffer.byteLength(i.snippet, 'utf8') : 0) + (i.proposal?.diff_lines ?? []).reduce((n, l) => n + Buffer.byteLength(l, 'utf8'), 0);
+
 export const todayOp = defineOp({
   name: 'today',
   summary: 'People: what waits for you, ranked, with counts and your visit marker.',
@@ -108,14 +113,23 @@ export const todayOp = defineOp({
   expose: ['rest'],
   featureSet: 'brain.read',
   idempotent: false,
-  handler: (ctx, input) =>
-    today(ctx, {
+  handler: (ctx, input) => {
+    // Body excerpts (snippets, diff lines) are charged to the same per-principal byte budget as `read` (§9.0.2f):
+    // a caller whose `read` is byte-limited does not get excerpts here either.
+    const limiter = ctx.core.limiter;
+    const wait = limiter.blocked('read_bytes', ctx.principal.id);
+    if (wait > 0) throw new OpError('rate_limited', { retry_after_ms: wait });
+    const out = today(ctx, {
       markVisit: input.mark_visit ?? false,
       tz: input.tz,
       limit: input.limit ?? TODAY_LIMIT_DEFAULT,
       cursor: input.cursor,
       curator: callerOps(ctx).some((op) => op.name === 'curation_unsorted_list'),
-    }),
+    });
+    const excerpts = out.items.reduce((n, i) => n + excerptBytes(i), 0);
+    if (excerpts > 0) limiter.charge('read_bytes', ctx.principal.id, excerpts);
+    return out;
+  },
   // No auditDetail: the audit row carries no visit or list payload (§10.8).
   isolation: { kind: 'inputs', build: () => ({ addressed: [], broad: [{}, { limit: 200 }] }) },
 });

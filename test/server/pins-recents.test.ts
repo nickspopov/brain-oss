@@ -5,9 +5,12 @@
 import { Client as SdkClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { removeGrant, setGrant } from '../../src/core/grants.js';
-import { contextFor, visibleDocsIn, visibleSpaces, type AccessContext, type DocumentView } from '../../src/core/guard.js';
+import { createGroup, setGroupMembers } from '../../src/core/groups.js';
+import { contextFor, visibleDocsIn, visibleProtectedPaths, visibleSpaces, type AccessContext, type DocumentView } from '../../src/core/guard.js';
 import { newId } from '../../src/core/ids.js';
+import { agentsMdOf } from '../../src/core/revisions.js';
 import { allPrincipals, createPrincipal } from '../../src/core/principals.js';
 import { createSpace, setArchived } from '../../src/core/spaces.js';
 import { issueToken, toAuthenticated, withCuratorFlag } from '../../src/core/tokens.js';
@@ -52,6 +55,47 @@ interface TodayOut {
   counts: { messages: number; proposals: number; unsorted: number; total: number; new_since_visit: number };
   items: { id: string; kind: string; age_ms: number; related?: unknown[] }[];
   next_cursor?: string;
+}
+
+/** The 1.20 `spaces` output schema (src/ops/agent/spaces.ts at 72b3c29); dev/test servers emit outputs through it. */
+const Spaces120 = z.object({
+  spaces: z.array(
+    z.object({
+      slug: z.string(),
+      name: z.string(),
+      description: z.string(),
+      role: z.string(),
+      review_mode: z.enum(['off', 'limited', 'all']),
+      executable: z.boolean(),
+      inbox: z.boolean(),
+      ttl_days: z.number().int().optional(),
+      protected_paths: z.array(z.string()),
+      archived: z.literal(true).optional(),
+      agents_md: z.object({ rev: z.number().int(), content: z.string(), truncated: z.boolean() }).optional(),
+    }),
+  ),
+});
+
+/** The 1.20 `spaces` handler (src/ops/agent/spaces.ts at 72b3c29), verbatim apart from its context, through its schema. */
+function spaces120(ctx: AccessContext) {
+  return Spaces120.parse({
+    spaces: visibleSpaces(ctx).map(({ space: s, role }) => {
+      const agentsMd = agentsMdOf(ctx, s);
+      return {
+        slug: s.slug,
+        name: s.name,
+        description: s.description,
+        role,
+        review_mode: s.review_mode,
+        executable: s.executable === 1,
+        inbox: s.inbox === 1,
+        ...(s.ttl_days !== null ? { ttl_days: s.ttl_days } : {}),
+        protected_paths: visibleProtectedPaths(ctx, s),
+        ...(agentsMd ? { agents_md: agentsMd } : {}),
+        ...(s.archived_at !== null ? { archived: true as const } : {}),
+      };
+    }),
+  });
 }
 
 const errorOf = (r: RawResponse): { code: string; message: string } => (r.body as { ok: false; error: { code: string; message: string } }).error;
@@ -172,6 +216,14 @@ describe('space_pin (§9.3.2)', () => {
     // The visible neighbour works.
     await s.b.call('space_pin', { space: 'proj-alpha', pinned: true, before: 'shared' });
     expect(pinsOf(await s.spaces())).toEqual([['proj-alpha', 1], ['shared', 2]]);
+    // An unpin with a refused `before` is the same invalid_input and removes nothing; a valid anchor is accepted.
+    for (const before of ['proj-beta', 'no-such-space', 'handoff', 'proj-alpha']) {
+      const r = await s.b.raw('space_pin', { space: 'proj-alpha', pinned: false, before });
+      expect(missingShape(r), before).toBe(shapes[0]);
+    }
+    expect(pinsOf(await s.spaces())).toEqual([['proj-alpha', 1], ['shared', 2]]);
+    expect(await s.b.call('space_pin', { space: 'proj-alpha', pinned: false, before: 'shared' })).toEqual({ space: 'proj-alpha', pinned: false });
+    expect(pinsOf(await s.spaces())).toEqual([['shared', 1]]);
   });
 
   it('archiving a pinned space hides the pin (kept in storage) and the others stay dense; the superadmin still sees her archived pin', async () => {
@@ -326,6 +378,66 @@ describe('recents (§9.3.3)', () => {
     expect((await s.b.call<RecentsOut>('recents', {})).items.map((i) => i.doc.id)).toEqual([b.id, a.id]);
     // alice never sees bob's marks.
     expect((await s.w.client('alice').call<RecentsOut>('recents', {})).items.map((i) => i.doc.id)).toEqual([a.id]);
+  });
+});
+
+describe('recents and pins: T2-style revocation (live cursors, group revocation)', () => {
+  it('a live recents cursor resumed after a revocation continues over the new eligible list: the revoked document is absent', async () => {
+    const s = await smallWorld();
+    const db = s.h.core.db;
+    const now = () => s.h.clock.now();
+    const docs: string[] = [];
+    for (let i = 0; i < 5; i++) {
+      docs.push((await s.w.client('alice').call<{ doc: { id: string } }>('write', { space: 'proj-alpha', path: `r/d${i}.md`, content: `# D${i}\n`, message: 'm' })).doc.id);
+      setReadMark(db, s.bob.id, docs[i]!, 1, now() - (10 - i) * MIN);
+    }
+    // Newest read first: d4, d3 | d2, d1 | d0.
+    const p1 = await s.b.call<RecentsOut>('recents', { limit: 2 });
+    expect(p1.items.map((i) => i.doc.id)).toEqual([docs[4], docs[3]]);
+    const p2 = await s.b.call<RecentsOut>('recents', { limit: 2, cursor: p1.next_cursor });
+    expect(p2.items.map((i) => i.doc.id)).toEqual([docs[2], docs[1]]);
+    // A document not yet returned is denied: page 2's cursor resumes without it.
+    s.grant(s.w.spaces['proj-alpha'], s.bob, 'none', { docId: docs[0]! });
+    const p3 = await s.b.call<RecentsOut>('recents', { limit: 2, cursor: p2.next_cursor });
+    expect(p3.items).toEqual([]);
+    expect(p3.next_cursor).toBeUndefined();
+    // A document already returned is denied: page 1's cursor resumes at offset 2 of d4, d2, d1.
+    s.grant(s.w.spaces['proj-alpha'], s.bob, 'none', { docId: docs[3]! });
+    const again = await s.b.call<RecentsOut>('recents', { limit: 2, cursor: p1.next_cursor });
+    expect(again.items.map((i) => i.doc.id)).toEqual([docs[1]]);
+    expect(again.next_cursor).toBeUndefined();
+    expect(JSON.stringify([p3, again])).not.toContain(docs[0]!);
+    expect(JSON.stringify(again)).not.toContain(docs[3]!);
+  });
+
+  it('group revocation: marks and pins of a space granted through a group are no longer listed; the pin is kept in storage, the others stay dense', async () => {
+    const s = await smallWorld();
+    const core = s.h.core;
+    const alice = s.w.principals.alice;
+    const lab = createSpace(core, { slug: 'lab', name: 'Lab' }, alice.id);
+    const group = createGroup(core, 'lab-readers', 'Lab readers', alice.id);
+    setGroupMembers(core, group, [s.bob.id], alice.id);
+    setGrant(core, { spaceId: lab.id, scope: 'space', pathPrefix: null, docId: null, role: 'read', subjectType: 'group', subjectId: group.id }, alice.id);
+    const inLab = (await s.w.client('alice').call<{ doc: { id: string } }>('write', { space: 'lab', path: 'x.md', content: '# Lab doc\n', message: 'm' })).doc.id;
+    const inShared = (await s.w.client('alice').call<{ doc: { id: string } }>('write', { space: 'shared', path: 'y.md', content: '# Shared doc\n', message: 'm' })).doc.id;
+    setReadMark(core.db, s.bob.id, inShared, 1, s.h.clock.now() - MIN);
+    setReadMark(core.db, s.bob.id, inLab, 1, s.h.clock.now());
+    for (const space of ['shared', 'lab', 'handoff']) await s.b.call('space_pin', { space, pinned: true });
+    expect((await s.b.call<RecentsOut>('recents', {})).items.map((i) => i.doc.id)).toEqual([inLab, inShared]);
+    expect(pinsOf(await s.spaces())).toEqual([['shared', 1], ['lab', 2], ['handoff', 3]]);
+    setGroupMembers(core, group, [], alice.id);
+    const r = await s.b.raw('recents', {});
+    expect((r.body as { ok: true; result: RecentsOut }).result.items.map((i) => i.doc.id)).toEqual([inShared]);
+    expect(r.text).not.toContain(inLab);
+    expect(r.text).not.toContain('Lab doc');
+    expect(pinsOf(await s.spaces())).toEqual([['shared', 1], ['handoff', 2]]);
+    expect(listPins(core.db, s.bob.id).map((p) => p.space_id)).toContain(lab.id);
+    // The hidden pin is not an anchor either.
+    expect(errorOf(await s.b.raw('space_pin', { space: 'shared', pinned: true, before: 'lab' })).code).toBe('invalid_input');
+    // Restored membership: both come back.
+    setGroupMembers(core, group, [s.bob.id], alice.id);
+    expect((await s.b.call<RecentsOut>('recents', {})).items.map((i) => i.doc.id)).toEqual([inLab, inShared]);
+    expect(pinsOf(await s.spaces())).toEqual([['shared', 1], ['lab', 2], ['handoff', 3]]);
   });
 });
 
@@ -504,11 +616,16 @@ describe('matrix on the W1 world: today, space_pin, recents, spaces fields', () 
     u.grant('proj-beta', 'bob', 'read');
     await bob.call('space_pin', { space: 'proj-beta', pinned: true });
     removeGrant(h.core, { spaceId: u.spaces['proj-beta'].id, scope: 'space', subjectType: 'principal', subjectId: u.principals.bob.id });
-    expect(missingShape(await bob.raw('space_pin', { space: 'recipes', pinned: true, before: 'proj-beta' }))).toBe(
-      missingShape(await bob.raw('space_pin', { space: 'recipes', pinned: true, before: 'no-such-x' })),
-    );
+    // The primary target is a space bob reads and has pinned (proj-alpha), so the call reaches the anchor check.
+    expect(pinsOf((await bob.call<{ spaces: SpaceOut[] }>('spaces', {})).spaces)).toContainEqual(['proj-alpha', 1]);
+    const viaBeta = await bob.raw('space_pin', { space: 'proj-alpha', pinned: true, before: 'proj-beta' });
+    expect(viaBeta.status).toBe(400);
+    expect(errorOf(viaBeta).code).toBe('invalid_input');
+    expect(viaBeta.text).toContain('not one of your pinned spaces');
+    expect(missingShape(viaBeta)).toBe(missingShape(await bob.raw('space_pin', { space: 'proj-alpha', pinned: true, before: 'no-such-x' })));
     const spaces = await bob.raw('spaces', {});
     noLeak(spaces, 'spaces');
+    // The refused anchors changed nothing.
     expect(pinsOf((spaces.body as { ok: true; result: { spaces: SpaceOut[] } }).result.spaces)).toEqual([['proj-alpha', 1], ['old-space', 2], ['handoff', 3]]);
   });
 
@@ -555,6 +672,11 @@ describe('matrix on the W1 world: today, space_pin, recents, spaces fields', () 
     const after = await u.client('ops-admin').raw('spaces', {});
     expect(after.text).toBe(before.text);
     for (const f of NEW_FIELDS) expect(after.text).not.toContain(`"${f}"`);
+    // Against the 1.20 reference projection (not only another 1.21 response): the same bytes, with a home and a pin.
+    const fresh = h.core.db.prepare('SELECT * FROM principals WHERE id = ?').get(u.principals['ops-admin'].id) as PrincipalRow;
+    const reference = spaces120(contextFor(h.core, withCuratorFlag(h.core, toAuthenticated(fresh))));
+    expect(reference.spaces.length).toBeGreaterThan(0);
+    expect(JSON.stringify((after.body as { ok: true; result: unknown }).result)).toBe(JSON.stringify(reference));
     h.core.db.prepare('UPDATE principals SET home_space_id = NULL WHERE id = ?').run(u.principals['ops-admin'].id);
     // bob-helper (plain agent): spaces stays an unknown op.
     expect((await u.client('bob-helper').raw('spaces', {})).status).toBe(404);

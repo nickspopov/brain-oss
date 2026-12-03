@@ -23,14 +23,17 @@ export const NOT_PINNED_TEXT = 'not one of your pinned spaces';
 
 /**
  * `space_pin`: pin (before a visible pinned neighbour, else last) or unpin a space the caller can see. The space is
- * checked first (`requireSpace` read: invisible ≡ missing); `before` only among the caller's currently visible pins
- * other than the space itself — missing, invisible, unpinned and stored-but-hidden all give the same `invalid_input`.
+ * checked first (`requireSpace` read: invisible ≡ missing); a supplied `before` only among the caller's currently
+ * visible pins other than the space itself — missing, invisible, unpinned and stored-but-hidden all give the same
+ * `invalid_input`, before any mutation (also on an unpin, where a valid anchor has no further effect).
  * The audit row carries neither the space nor the pin state (pins are personal data, §10.8).
  */
 export function pinSpace(ctx: WriteContext, slug: string, pinned: boolean, before: string | undefined): { space: string; pinned: boolean } {
   const { space } = requireSpace(ctx, slug, 'read');
   let beforeId: string | null = null;
-  if (pinned && before !== undefined) {
+  // A supplied anchor is validated before anything is written, when pinning and when unpinning alike (an unpin with
+  // a refused `before` is the same invalid_input and removes nothing).
+  if (before !== undefined) {
     const anchor = ctx.snapshot.spaceBySlug.get(before);
     if (!anchor || anchor.id === space.id || !visiblePinOrder(ctx).has(anchor.id)) throw invalidInput('before', NOT_PINNED_TEXT);
     beforeId = anchor.id;

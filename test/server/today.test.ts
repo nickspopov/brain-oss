@@ -2,10 +2,12 @@
 // leave/stay table, handled_week and the visit marker. Worlds are small and built per test (fixtures.ts + a person
 // bob); ages are set by moving the rows' own times (changed_at, created_at) directly, as the clock cannot run backwards.
 import { afterEach, describe, expect, it } from 'vitest';
-import { addGroupMember } from '../../src/core/groups.js';
+import { addGroupMember, createGroup, setGroupMembers } from '../../src/core/groups.js';
+import { contextFor } from '../../src/core/guard.js';
 import { createPrincipal } from '../../src/core/principals.js';
-import { createSpace, setArchived } from '../../src/core/spaces.js';
-import { issueToken } from '../../src/core/tokens.js';
+import { createSpace, setArchived, updateSpaceSettings } from '../../src/core/spaces.js';
+import { relatedOf } from '../../src/core/today.js';
+import { issueToken, toAuthenticated } from '../../src/core/tokens.js';
 import { insertItemLinks } from '../../src/store/itemlinks.js';
 import { setMessageMeta } from '../../src/store/messagemeta.js';
 import { getVisit } from '../../src/store/visits.js';
@@ -76,8 +78,8 @@ afterEach(async () => {
   open = undefined;
 });
 
-async function setup(opts: { curator?: boolean } = {}): Promise<Ctx> {
-  const h = await startHarness();
+async function setup(opts: { curator?: boolean; env?: Record<string, string> } = {}): Promise<Ctx> {
+  const h = await startHarness(opts.env ? { env: opts.env } : {});
   open = h;
   const w = buildWorld(h);
   const core = h.core;
@@ -218,6 +220,7 @@ describe('§6.1 S1: messages to you', () => {
     c.grant(studio, c.w.principals.alphabot, 'write');
     const readable = await c.write('proj-alpha', 'readme.md', '# Alpha readme\n');
     const hidden = await c.write('proj-alpha', 'private/x.md', '# Private x\n');
+    const trashed = await c.write('proj-alpha', 'trash-me.md', '# Trashed target\n');
     c.grant(c.w.spaces['proj-alpha'], c.bob, 'none', { path: 'private/' });
     // An envelope-less document in bob's handoff folder, committed while bob was not a recipient there: as a Guest he
     // can read it by id, never list it.
@@ -235,10 +238,16 @@ describe('§6.1 S1: messages to you', () => {
     const src2 = await c.send('alphabot', 'bob', 'With good links', { space: 'studio' });
     insertItemLinks(core.db, src2.id, [
       { kind: 'doc', id: readable.id },
+      { kind: 'doc', id: trashed.id },
       { kind: 'doc', id: studioPeer.id },
     ]);
     expect((await c.b.raw('read', { id: report.id })).status).toBe(200);
+    // Before it is trashed the target is resolved (positive control), then it is dropped with no remnant.
+    expect((await c.today()).items.find((i) => i.id === src2.id)!.related!.map((r) => r.id)).toEqual([readable.id, trashed.id, studioPeer.id]);
+    await c.as('alice').call('delete', { id: trashed.id });
     const t = await c.today();
+    expect(JSON.stringify(t)).not.toContain(trashed.id);
+    expect(JSON.stringify(t)).not.toContain('Trashed target');
     const bad = t.items.find((i) => i.id === src.id)!;
     expect(bad.related).toBeUndefined();
     expect(JSON.stringify(t)).not.toContain(handoffMsg.id);
@@ -580,7 +589,11 @@ describe('§6.4 leave and stay', () => {
     const archive = createSpace(core, { slug: 'inbox-two', name: 'Inbox two', inbox: true }, alice.id);
     c.grant(archive, c.bob, 'write');
     c.grant(archive, c.w.principals.alphabot, 'write');
+    c.grant(archive, alice, 'write');
     const archived = await c.send('alphabot', 'bob', 'In an archived space', { space: 'inbox-two' });
+    // The superadmin's own message in the space that will be archived: listed for her before, gone after.
+    const toAliceArchived = await c.send('alphabot', 'alice', 'To alice, archived later', { space: 'inbox-two' });
+    expect(ids(await c.as('alice').call<TodayOut>('today', {}))).toContain(toAliceArchived.id);
     expect((await c.today()).counts.messages).toBe(5);
     await c.as('alice').call('delete', { id: deleted.id });
     c.grant(c.w.spaces.handoff, c.bob, 'none', { docId: denied.id });
@@ -590,9 +603,11 @@ describe('§6.4 leave and stay', () => {
     expect(t.counts.messages).toBe(2);
     expect(archived.id).toBeTruthy();
     // The superadmin still sees archived spaces, but archived mail is not on her Today either.
+    expect((await c.as('alice').call<{ spaces: { slug: string }[] }>('spaces', {})).spaces.map((x) => x.slug)).toContain('inbox-two');
     const m = await c.send('alphabot', 'alice', 'To alice');
     const at = await c.as('alice').call<TodayOut>('today', {});
     expect(ids(at)).toEqual([m.id]);
+    expect(JSON.stringify(at)).not.toContain(toAliceArchived.id);
   });
 
   it('a done message reopened by a new revision waits again', async () => {
@@ -683,5 +698,255 @@ describe('visit marker (§6.5, §9.3.1 mark_visit)', () => {
     const none = await c.as('alphabot').raw('no_such_op', {});
     expect(agent.status).toBe(404);
     expect((agent.body as { ok: false; error: { code: string; message: string } }).error).toEqual((none.body as { ok: false; error: unknown }).error);
+  });
+});
+
+describe('handled_week: each candidate projected to an eligible row first; counts and last from that set', () => {
+  /** A proposal by alphabot on a new document under team/, decided by bob after `advance` ms. */
+  async function decided(c: Ctx, path: string, title: string, decision: 'accept' | 'reject'): Promise<{ id: string; docId: string }> {
+    const doc = await c.write('proj-alpha', path, `# ${title}\n`);
+    const id = await c.propose(path, `# ${title}\n\nv2\n`, { base_rev: doc.rev });
+    c.h.clock.advance(1000);
+    await c.b.call('proposal_decide', { id, decision });
+    return { id, docId: doc.id };
+  }
+
+  it('a decision whose document is trashed is neither counted nor last, whether newer or older than a good last; restored, it counts again', async () => {
+    const c = await setup();
+    const older = await decided(c, 'team/older.md', 'Older bad', 'reject');
+    const good = await decided(c, 'team/good.md', 'Good one', 'accept');
+    const newer = await decided(c, 'team/newer.md', 'Newer bad', 'reject');
+    let t = await c.today();
+    expect(t.handled_week).toMatchObject({ proposals: 3, last: { kind: 'proposal', id: newer.id, title: 'Newer bad', decision: 'rejected' } });
+    await c.as('alice').call('delete', { id: newer.docId });
+    await c.as('alice').call('delete', { id: older.docId });
+    t = await c.today();
+    expect(t.handled_week).toEqual({ messages: 0, proposals: 1, last: { kind: 'proposal', id: good.id, title: 'Good one', decision: 'accepted', at: t.handled_week.last!.at } });
+    expect(JSON.stringify(t)).not.toContain('Newer bad');
+    expect(JSON.stringify(t)).not.toContain('Older bad');
+    // Restored: both are readable again and count again; the newest is last again.
+    await c.as('alice').call('restore', { id: newer.docId });
+    await c.as('alice').call('restore', { id: older.docId });
+    t = await c.today();
+    expect(t.handled_week).toMatchObject({ proposals: 3, last: { id: newer.id, title: 'Newer bad' } });
+  });
+
+  it('a rejected creation (no document) is named by its path; a decision whose document is gone is never named by its path', async () => {
+    const c = await setup();
+    const creation = await c.propose('team/never-made.md', '# Never made\n');
+    await c.b.call('proposal_decide', { id: creation, decision: 'reject' });
+    c.h.clock.advance(1000);
+    const onDoc = await decided(c, 'team/on-doc.md', 'On doc', 'reject');
+    await c.as('alice').call('delete', { id: onDoc.docId });
+    const t = await c.today();
+    expect(t.handled_week).toMatchObject({ proposals: 1, last: { kind: 'proposal', id: creation, title: 'never-made', decision: 'rejected' } });
+    expect(JSON.stringify(t.handled_week)).not.toMatch(/on-doc|On doc/);
+  });
+
+  it('target transfer: a self-rejected proposal whose document moves into bob’s Guest folder stops counting (newer and older than last); moved back, it counts', async () => {
+    const c = await setup();
+    const core = c.h.core;
+    const alice = c.w.principals.alice;
+    const desk = createSpace(core, { slug: 'desk', name: 'Desk', inbox: true }, alice.id);
+    c.grant(desk, c.bob, 'guest');
+    // bob's own proposals on documents under team/ (he is admin there), rejected by himself.
+    const own = async (path: string, title: string) => {
+      const doc = await c.write('proj-alpha', path, `# ${title}\n`);
+      const r = await c.b.call<{ proposal: { id: string } }>('propose', { space: 'proj-alpha', path, content: `# ${title}\n\nmine\n`, message: 'mine', base_rev: doc.rev });
+      c.h.clock.advance(1000);
+      await c.b.call('proposal_decide', { id: r.proposal.id, decision: 'reject' });
+      return { id: r.proposal.id, docId: doc.id, path };
+    };
+    const older = await own('team/own-older.md', 'Own older');
+    const good = await decided(c, 'team/kept.md', 'Kept decision', 'accept');
+    const newer = await own('team/own-newer.md', 'Own newer');
+    expect((await c.today()).handled_week).toMatchObject({ proposals: 3, last: { id: newer.id } });
+    // The transfer (a fixture: ordinary `move` refuses other spaces): into desk, bob's folder there.
+    const transfer = (docId: string, spaceId: string, path: string) =>
+      void core.db.prepare('UPDATE documents SET space_id = ?, path = ?, path_key = ? WHERE id = ?').run(spaceId, path, path.toLowerCase(), docId);
+    transfer(newer.docId, desk.id, 'bob/own-newer.md');
+    transfer(older.docId, desk.id, 'bob/own-older.md');
+    // bob can still read them by id there (an addressed read of his own folder), and the proposals stay visible to him as their author.
+    expect((await c.b.raw('read', { id: newer.docId })).status).toBe(200);
+    expect((await c.b.raw('proposal_get', { id: newer.id })).status).toBe(200);
+    let t = await c.today();
+    expect(t.handled_week).toEqual({ messages: 0, proposals: 1, last: { kind: 'proposal', id: good.id, title: 'Kept decision', decision: 'accepted', at: t.handled_week.last!.at } });
+    expect(JSON.stringify(t)).not.toContain('Own newer');
+    transfer(newer.docId, c.w.spaces['proj-alpha'].id, newer.path);
+    transfer(older.docId, c.w.spaces['proj-alpha'].id, older.path);
+    t = await c.today();
+    expect(t.handled_week).toMatchObject({ proposals: 3, last: { id: newer.id, title: 'Own newer' } });
+  });
+});
+
+describe('related: the exact source first (the local §9.2 resolver)', () => {
+  it('never traverses the links of a source the caller cannot see; the same source resolves for its recipient', async () => {
+    const c = await setup();
+    const core = c.h.core;
+    // A plain document both bob and alice-helper can read (both write in handoff).
+    const readable = await c.write('handoff', 'notes/plain.md', '# Plain note\n', 'alice');
+    const peer = await c.send('alphabot', 'bob', 'Visible peer');
+    // A message between two others, linking targets bob could read on their own.
+    const foreign = await c.send('alphabot', 'alice-helper', 'Between two others');
+    insertItemLinks(core.db, foreign.id, [
+      { kind: 'doc', id: readable.id },
+      { kind: 'message', id: peer.id },
+    ]);
+    const fresh = (id: string) => core.db.prepare('SELECT * FROM principals WHERE id = ?').get(id) as PrincipalRow;
+    const ctxOf = (id: string) => contextFor(core, toAuthenticated(fresh(id)));
+    expect(relatedOf(ctxOf(c.bob.id), foreign.id)).toBeUndefined();
+    // Its recipient gets the document (the message to bob is not hers to see).
+    expect(relatedOf(ctxOf(c.w.principals['alice-helper'].id), foreign.id)).toEqual([{ kind: 'doc', id: readable.id, title: 'Plain note' }]);
+    // A source bob may see, with the same links: resolved for him.
+    const mine = await c.send('alphabot', 'bob', 'To bob with links');
+    insertItemLinks(core.db, mine.id, [
+      { kind: 'doc', id: readable.id },
+      { kind: 'message', id: peer.id },
+    ]);
+    expect(relatedOf(ctxOf(c.bob.id), mine.id)).toEqual([
+      { kind: 'doc', id: readable.id, title: 'Plain note' },
+      { kind: 'message', id: peer.id, title: 'Visible peer' },
+    ]);
+  });
+});
+
+describe('body excerpts and the read budget (§9.0.2f)', () => {
+  it('snippets and diff lines are charged to bob’s read_bytes budget; with the budget spent, today is rate_limited', async () => {
+    // 1 MB per minute: the bucket refills about 17 bytes per ms, far less than one page of excerpts.
+    const c = await setup({ env: { BRAIN_RATE_READ_MB: '1' } });
+    const limiter = c.h.core.limiter;
+    const capacity = c.h.core.config.limits.readBytesPerMinute;
+    for (let i = 0; i < 40; i++) await c.send('alphabot', 'bob', `Long body ${i}`, { body: '😀'.repeat(400) });
+    // Leave 1,000 bytes in bob's bucket.
+    expect(limiter.blocked('read_bytes', c.bob.id)).toBe(0);
+    limiter.charge('read_bytes', c.bob.id, capacity - 1000);
+    const t = await c.today();
+    expect(t.items).toHaveLength(40);
+    expect(t.items.every((i) => i.snippet === '😀'.repeat(300))).toBe(true);
+    // 40 × 1,200 bytes were charged: the budget is spent, so the next call (like a `read`) is refused.
+    expect(limiter.blocked('read_bytes', c.bob.id)).toBeGreaterThan(0);
+    const again = await c.b.raw('today', {});
+    expect(again.status).toBe(429);
+    expect((again.body as { ok: false; error: { code: string } }).error.code).toBe('rate_limited');
+    expect((await c.b.raw('read', { id: t.items[0]!.id })).status).toBe(429);
+  });
+
+  it('a page without excerpts charges nothing', async () => {
+    const c = await setup();
+    const limiter = c.h.core.limiter;
+    const capacity = c.h.core.config.limits.readBytesPerMinute;
+    expect(limiter.blocked('read_bytes', c.bob.id)).toBe(0);
+    limiter.charge('read_bytes', c.bob.id, capacity - 1);
+    for (let i = 0; i < 3; i++) expect((await c.today()).items).toEqual([]);
+  });
+});
+
+describe('T2-style revocation for today (handled decisions, inbox off, group revocation, live cursors)', () => {
+  it('handled decisions: revoking target admin, denying the document or its path removes the row from counts and last', async () => {
+    const c = await setup();
+    const doc1 = await c.write('proj-alpha', 'team/r1.md', '# R one\n');
+    const p1 = await c.propose('team/r1.md', '# R one\n\nv2\n', { base_rev: doc1.rev });
+    await c.b.call('proposal_decide', { id: p1, decision: 'reject' });
+    c.h.clock.advance(1000);
+    const doc2 = await c.write('proj-alpha', 'team/sub/r2.md', '# R two\n');
+    const p2 = await c.propose('team/sub/r2.md', '# R two\n\nv2\n', { base_rev: doc2.rev });
+    await c.b.call('proposal_decide', { id: p2, decision: 'accept' });
+    c.h.clock.advance(1000);
+    const doc3 = await c.write('proj-alpha', 'team/r3.md', '# R three\n');
+    const p3 = await c.propose('team/r3.md', '# R three\n\nv2\n', { base_rev: doc3.rev });
+    await c.b.call('proposal_decide', { id: p3, decision: 'reject' });
+    expect((await c.today()).handled_week).toMatchObject({ proposals: 3, last: { id: p3 } });
+    // Deny the newest one's document: gone from the count and from last.
+    c.grant(c.w.spaces['proj-alpha'], c.bob, 'none', { docId: doc3.id });
+    let t = await c.today();
+    expect(t.handled_week).toMatchObject({ proposals: 2, last: { id: p2, title: 'R two' } });
+    expect(JSON.stringify(t)).not.toContain('R three');
+    // Revoke target admin only (bob keeps read on team/sub/): he is not the author, so the proposal is not his to see.
+    c.grant(c.w.spaces['proj-alpha'], c.bob, 'read', { path: 'team/sub/' });
+    t = await c.today();
+    expect(t.handled_week).toMatchObject({ proposals: 1, last: { id: p1, title: 'R one' } });
+    // Deny the path of the last one: nothing left.
+    c.grant(c.w.spaces['proj-alpha'], c.bob, 'none', { path: 'team/' });
+    t = await c.today();
+    expect(t.handled_week).toEqual({ messages: 0, proposals: 0 });
+  });
+
+  it('inbox turned off after resolution: the handled message leaves handled_week and last', async () => {
+    const c = await setup();
+    const core = c.h.core;
+    const alice = c.w.principals.alice;
+    const desk = createSpace(core, { slug: 'desk', name: 'Desk', inbox: true }, alice.id);
+    c.grant(desk, c.bob, 'write');
+    c.grant(desk, c.w.principals.alphabot, 'write');
+    const kept = await c.send('alphabot', 'bob', 'Kept in handoff');
+    await c.b.call('handoff_ack', { id: kept.id, expected_rev: kept.rev, status: 'done' });
+    c.h.clock.advance(1000);
+    const inDesk = await c.send('alphabot', 'bob', 'Answered in desk', { space: 'desk' });
+    await c.b.call('handoff_ack', { id: inDesk.id, expected_rev: inDesk.rev, status: 'done' });
+    expect((await c.today()).handled_week).toMatchObject({ messages: 2, last: { id: inDesk.id } });
+    updateSpaceSettings(core, desk, { inbox: false });
+    const t = await c.today();
+    expect(t.handled_week).toMatchObject({ messages: 1, proposals: 0, last: { kind: 'message', id: kept.id, title: 'Kept in handoff' } });
+    expect(JSON.stringify(t)).not.toContain(inDesk.id);
+  });
+
+  it('group revocation: open and handled items granted through a group leave items, counts and handled_week', async () => {
+    const c = await setup();
+    const core = c.h.core;
+    const alice = c.w.principals.alice;
+    const lab = createSpace(core, { slug: 'lab', name: 'Lab', inbox: true }, alice.id);
+    const group = createGroup(core, 'lab-admins', 'Lab admins', alice.id);
+    setGroupMembers(core, group, [c.bob.id], alice.id);
+    setGrant(core, { spaceId: lab.id, scope: 'space', pathPrefix: null, docId: null, role: 'admin', subjectType: 'group', subjectId: group.id }, alice.id);
+    c.grant(lab, c.w.principals.alphabot, 'write');
+    // A recipient needs a personal grant in the inbox space when the mail is sent; it is removed right after, so
+    // from then on bob reads lab only through the group.
+    c.grant(lab, c.bob, 'write');
+    const open = await c.send('alphabot', 'bob', 'Open in lab', { space: 'lab' });
+    const handled = await c.send('alphabot', 'bob', 'Handled in lab', { space: 'lab' });
+    removeGrant(core, { spaceId: lab.id, scope: 'space', subjectType: 'principal', subjectId: c.bob.id });
+    await c.b.call('handoff_ack', { id: handled.id, expected_rev: handled.rev, status: 'done' });
+    const openProp = await c.propose('open.md', '# Open lab proposal\n', { space: 'lab' });
+    const decidedProp = await c.propose('decided.md', '# Decided lab proposal\n', { space: 'lab' });
+    await c.b.call('proposal_decide', { id: decidedProp, decision: 'reject' });
+    const kept = await c.send('alphabot', 'bob', 'Still in handoff');
+    let t = await c.today();
+    expect(new Set(ids(t))).toEqual(new Set([open.id, openProp, kept.id]));
+    expect(t.handled_week).toMatchObject({ messages: 1, proposals: 1 });
+    setGroupMembers(core, group, [], alice.id);
+    t = await c.today();
+    expect(ids(t)).toEqual([kept.id]);
+    expect(t.counts).toMatchObject({ messages: 1, proposals: 0, total: 1 });
+    expect(t.handled_week).toEqual({ messages: 0, proposals: 0 });
+    for (const gone of [open.id, handled.id, openProp, decidedProp, 'lab']) expect(JSON.stringify(t)).not.toContain(gone);
+  });
+
+  it('a live cursor resumed after a revocation continues over the new eligible list: the revoked item is absent and nothing repeats', async () => {
+    const c = await setup();
+    const sent: Msg[] = [];
+    for (let i = 0; i < 6; i++) {
+      sent.push(await c.send('alphabot', 'bob', `Paged ${i}`));
+      c.h.clock.advance(1000);
+    }
+    // Newest first: page 1 = Paged 5, 4; page 2 = Paged 3, 2; page 3 = Paged 1, 0.
+    const p1 = await c.today({ limit: 2 });
+    expect(ids(p1)).toEqual([sent[5]!.id, sent[4]!.id]);
+    const p2 = await c.today({ limit: 2, cursor: p1.next_cursor });
+    expect(ids(p2)).toEqual([sent[3]!.id, sent[2]!.id]);
+    // Revoke an item not yet returned (on page 3), then resume page 2's cursor: it continues over the new list.
+    c.grant(c.w.spaces.handoff, c.bob, 'none', { docId: sent[1]!.id });
+    const p3 = await c.today({ limit: 2, cursor: p2.next_cursor });
+    expect(ids(p3)).toEqual([sent[0]!.id]);
+    expect(p3.next_cursor).toBeUndefined();
+    expect(p3.counts).toMatchObject({ messages: 5, total: 5 });
+    // Revoke an item already returned (on page 1), then resume page 1's cursor: offset 2 into Paged 4, 3, 2, 0.
+    c.grant(c.w.spaces.handoff, c.bob, 'none', { docId: sent[5]!.id });
+    const again = await c.today({ limit: 2, cursor: p1.next_cursor });
+    expect(ids(again)).toEqual([sent[2]!.id, sent[0]!.id]);
+    expect(again.next_cursor).toBeUndefined();
+    expect(again.counts).toMatchObject({ messages: 4, total: 4 });
+    expect(JSON.stringify(p3)).not.toContain(sent[1]!.id);
+    expect(JSON.stringify(again)).not.toContain(sent[5]!.id);
+    expect(JSON.stringify(again)).not.toContain(sent[1]!.id);
   });
 });

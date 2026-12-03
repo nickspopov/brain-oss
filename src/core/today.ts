@@ -6,7 +6,8 @@
 import { linksFrom, type ItemLink } from '../store/itemlinks.js';
 import { messageMetaOf, type MessageMeta } from '../store/messagemeta.js';
 import { readMarksOf } from '../store/readmarks.js';
-import { getDocView } from '../store/documents.js';
+import { getDocLocation } from '../store/documents.js';
+import type { SpaceRow } from '../store/types.js';
 import { openCursor, sealCursor } from './cursor.js';
 import { bodyText } from './documents.js';
 import {
@@ -15,7 +16,6 @@ import {
   isMessageOnly,
   readableDocViews,
   requireDoc,
-  requireProposal,
   revisionsOf,
   visibleProposals,
   type AccessContext,
@@ -25,6 +25,7 @@ import {
 import { boxMessages, getMessage, statusOf, visibleMessage, type MessageListRow, type MessageStatus } from './inbox.js';
 import { homeOwners } from './pins.js';
 import { getProposal } from './proposals.js';
+import { proposalOut } from './proposalview.js';
 import { unsortedRows } from './unsorted.js';
 import { todayVisit, type Visit } from './visits.js';
 
@@ -111,10 +112,35 @@ const codePoints = (s: string): number => {
   return n;
 };
 
-/** One line from the start of a message body (the `# title` heading left out), ≤ 300 code points. */
+const WHITESPACE = /\s/;
+
+/**
+ * One line from the start of a message body (the `# title` heading left out), ≤ 300 code points: whitespace runs fold
+ * to one space, leading and trailing whitespace is dropped. Equal to `body.replace(/\s+/g, ' ').trim()` cut at 300 code
+ * points, but it stops as soon as the snippet is full, so a long body is never normalized as a whole.
+ */
 export function todaySnippet(text: string): string {
-  const body = text.replace(/^\uFEFF?#[^\n]*\n/, '');
-  return cutCodePoints(body.replace(/\s+/g, ' ').trim(), SNIPPET_MAX_CP);
+  const heading = /^\uFEFF?#[^\n]*\n/.exec(text);
+  let i = heading ? heading[0].length : 0;
+  let out = '';
+  let n = 0;
+  let space = false;
+  while (i < text.length && n < SNIPPET_MAX_CP) {
+    const ch = String.fromCodePoint(text.codePointAt(i)!);
+    i += ch.length;
+    if (WHITESPACE.test(ch)) {
+      space = out.length > 0;
+      continue;
+    }
+    if (space) {
+      out += ' ';
+      space = false;
+      if (++n >= SNIPPET_MAX_CP) break;
+    }
+    out += ch;
+    n++;
+  }
+  return out;
 }
 
 /**
@@ -140,31 +166,67 @@ const baseName = (path: string): string => {
 
 // --- sources --------------------------------------------------------------------------------------------------------
 
+/** A space where the caller's mail can be on Today: not archived and not message-only (§6.1 S1, §6.4, §9.0.2g). */
+function spaceEligible(ctx: AccessContext, space: SpaceRow | undefined): space is SpaceRow {
+  return space !== undefined && space.archived_at === null && !isMessageOnly(ctx, space);
+}
+
 /** Mail of a space that is message-only for the caller, or archived, is not on Today (§6.1 S1, §6.4, §9.0.2g). */
 function mailSpaceEligible(ctx: AccessContext, spaceId: string): boolean {
-  const space = ctx.snapshot.spaceById.get(spaceId);
-  return space !== undefined && space.archived_at === null && !isMessageOnly(ctx, space);
+  return spaceEligible(ctx, ctx.snapshot.spaceById.get(spaceId));
+}
+
+/**
+ * The space a document is in now, from its location only (no title, body or other content is fetched): the
+ * preliminary message-only exclusion runs on this before any exact-row check reads the document (§9.2, §9.3.3).
+ */
+function spaceOfDoc(ctx: AccessContext, docId: string): SpaceRow | undefined {
+  const loc = getDocLocation(ctx.core.db, docId);
+  return loc ? ctx.snapshot.spaceById.get(loc.space_id) : undefined;
+}
+
+/** The exact source document of a message, read live through `requireDoc` (§9.0.2a), or undefined. */
+function exactDoc(ctx: AccessContext, docId: string): DocumentView | undefined {
+  try {
+    return requireDoc(ctx, { id: docId }, 'read').doc;
+  } catch {
+    return undefined;
+  }
+}
+
+export interface WaitingMessage {
+  row: MessageListRow;
+  /** The message's own document, already checked as that exact row (`requireDoc` read, live). */
+  doc: DocumentView;
 }
 
 /**
  * S1: `boxMessages(ctx, 'in', false)` — the caller's unresolved inbound mail through the 1.20 mail predicate — minus
- * every row in a space that is message-only for the caller (and archived spaces), before anything is counted.
+ * every row in a space that is message-only for the caller (and archived spaces), and every row whose own document
+ * fails the exact-row check, before anything is counted.
  */
-export function waitingMessages(ctx: AccessContext): MessageListRow[] {
-  return boxMessages(ctx, 'in', false).filter((r) => mailSpaceEligible(ctx, r.space_id));
+export function waitingMessages(ctx: AccessContext): WaitingMessage[] {
+  const out: WaitingMessage[] = [];
+  for (const row of boxMessages(ctx, 'in', false)) {
+    if (!mailSpaceEligible(ctx, row.space_id)) continue;
+    const doc = exactDoc(ctx, row.doc_id);
+    if (doc) out.push({ row, doc });
+  }
+  return out;
 }
 
 /**
  * S2: open proposals the caller can decide, from the authorized proposal scan consumed to exhaustion (the scan
- * positions stay internal): role ≥ admin on the target, author ≠ caller, target space not archived, target document
- * live when the proposal has one (a creation has none).
+ * positions stay internal): role ≥ admin on the target (the `requireProposal(…, 'admin')` check of each exact row),
+ * author ≠ caller, target space not archived and not message-only, target document live when the proposal has one
+ * (a creation has none).
  */
 export function decidableProposals(ctx: AccessContext): ProposalAccess[] {
   return allVisibleProposals(ctx, 'open').filter(
     (a) =>
       atLeast(a.role, 'admin') &&
       a.proposal.author_id !== ctx.principal.id &&
-      a.space.archived_at === null &&
+      spaceEligible(ctx, a.space) &&
       (a.proposal.doc_id === null || (a.doc !== undefined && a.doc.deleted_at === null)),
   );
 }
@@ -188,29 +250,34 @@ export interface RelatedOut {
 }
 
 /**
- * The related resolver for a reader (§9.2), local to Today until W3's `src/core/related.ts` lands (integration
- * point: replace with that resolver). First the target's space: any target in a space that is message-only for the
- * caller is dropped; then a message (or a document backed by a message) through `visibleMessage`, a plain document
- * through `requireDoc(…, 'read')`, live only. Failed targets are dropped silently, in stored order, with no count.
+ * The related resolver for a reader (§9.2), local to Today until W3's `src/core/related.ts` lands (swap point: this
+ * function and `resolveTargets`; one call site, `messageItem`). The exact source comes first: unless the source
+ * message is visible to the caller (`visibleMessage`) in a space where its mail may be shown, its links are never
+ * read and the answer is `undefined`. Then each target: its space from the location only — any target in a space
+ * that is message-only for the caller is dropped before anything else is read; then a message (or a document backed
+ * by a message) through `visibleMessage`, a plain document through `requireDoc(…, 'read')`, live only. Failed
+ * targets are dropped silently, in stored order, with no count.
  */
-export function resolveRelated(ctx: AccessContext, links: readonly ItemLink[]): RelatedOut[] {
+export function relatedOf(ctx: AccessContext, sourceId: string): RelatedOut[] | undefined {
+  const source = visibleMessage(ctx, sourceId);
+  if (!source || !mailSpaceEligible(ctx, source.space_id)) return undefined;
+  return resolveTargets(ctx, linksFrom(ctx.core.db, sourceId));
+}
+
+function resolveTargets(ctx: AccessContext, links: readonly ItemLink[]): RelatedOut[] {
   const out: RelatedOut[] = [];
   for (const l of links) {
-    const d = getDocView(ctx.core.db, l.id);
-    const space = d ? ctx.snapshot.spaceById.get(d.space_id) : undefined;
-    if (!d || !space || isMessageOnly(ctx, space)) continue;
+    const space = spaceOfDoc(ctx, l.id);
+    if (!space || isMessageOnly(ctx, space)) continue;
     if (getMessage(ctx.core.db, l.id)) {
       const m = visibleMessage(ctx, l.id);
       if (m) out.push({ kind: 'message', id: l.id, title: m.title });
       continue;
     }
     if (l.kind === 'message') continue;
-    try {
-      const { doc } = requireDoc(ctx, { id: l.id }, 'read');
-      out.push({ kind: 'doc', id: l.id, title: doc.title });
-    } catch {
-      // Hidden, trashed or missing: dropped with no remnant.
-    }
+    const doc = exactDoc(ctx, l.id);
+    // Hidden, trashed or missing: dropped with no remnant.
+    if (doc) out.push({ kind: 'doc', id: l.id, title: doc.title });
   }
   return out;
 }
@@ -268,7 +335,7 @@ export interface TodayInput {
 }
 
 type Candidate = Rankable &
-  ({ src: 'message'; row: MessageListRow; meta: MessageMeta | undefined } | { src: 'proposal'; a: ProposalAccess } | { src: 'unsorted'; item: TodayItem });
+  ({ src: 'message'; m: WaitingMessage; meta: MessageMeta | undefined } | { src: 'proposal'; a: ProposalAccess } | { src: 'unsorted'; item: TodayItem });
 
 function unsortedCandidate(ctx: AccessContext, now: number): Candidate | undefined {
   const rows = unsortedRows(ctx, { olderThanDays: UNSORTED_DAYS, now });
@@ -303,17 +370,12 @@ function unsortedCandidate(ctx: AccessContext, now: number): Candidate | undefin
   return { kind: 'unsorted', id: 'unsorted', t: oldest, src: 'unsorted', item };
 }
 
+/** A waiting message on the page. Its source was checked as that exact row before it was counted (`waitingMessages`). */
 function messageItem(ctx: AccessContext, c: Candidate & { src: 'message' }, bucket: Bucket, now: number): TodayItem {
-  const r = c.row;
-  let snippet: string | undefined;
-  try {
-    const { doc } = requireDoc(ctx, { id: r.doc_id }, 'read');
-    const text = doc.kind === 'text' ? bodyText(ctx, doc.content_hash) : undefined;
-    if (text !== undefined) snippet = todaySnippet(text);
-  } catch {
-    snippet = undefined;
-  }
-  const related = resolveRelated(ctx, linksFrom(ctx.core.db, r.doc_id));
+  const { row: r, doc } = c.m;
+  const text = doc.kind === 'text' ? bodyText(ctx, doc.content_hash) : undefined;
+  const snippet = text !== undefined ? todaySnippet(text) : undefined;
+  const related = relatedOf(ctx, r.doc_id) ?? [];
   return {
     kind: 'message',
     id: r.doc_id,
@@ -333,90 +395,122 @@ function messageItem(ctx: AccessContext, c: Candidate & { src: 'message' }, buck
   };
 }
 
-function proposalItem(ctx: AccessContext, a: ProposalAccess, bucket: Bucket, now: number): TodayItem {
+interface ProposalPreview {
+  stale: boolean;
+  diff_lines?: string[];
+}
+
+/**
+ * `stale` and `diff_lines` of `proposal_get` (`getProposal`) for an open proposal, cached by everything they depend
+ * on (the proposal's content and base, the target document's content, head and state), so a repeated Today load
+ * does not compute the same diffs again. Looked up only after the row passed S2's exact checks; the value is a
+ * function of content the caller may read, never of who asks.
+ */
+const PREVIEW_CACHE_MAX = 1000;
+const previewCache = new Map<string, ProposalPreview>();
+
+function proposalPreview(ctx: AccessContext, a: ProposalAccess): ProposalPreview {
   const p = a.proposal;
-  let diffLines: string[] | undefined;
-  try {
-    const detail = getProposal(ctx, p.id);
-    // A truncated diff is never shown as empty.
-    if (!detail.diff_truncated) diffLines = diffLinesOf(detail.diff);
-  } catch {
-    diffLines = undefined;
+  const d = a.doc;
+  const key = [ctx.core.tenantId, p.id, p.status, p.content_hash, p.base_rev, a.path, d?.content_hash ?? '', d?.head_rev ?? '', d?.deleted_at ?? ''].join('\u0000');
+  const hit = previewCache.get(key);
+  if (hit) {
+    previewCache.delete(key);
+    previewCache.set(key, hit);
+    return hit;
   }
-  const stale = a.doc !== undefined && (a.doc.deleted_at !== null || a.doc.head_rev !== p.base_rev);
+  const detail = getProposal(ctx, p.id);
+  // A truncated diff is never shown as empty.
+  const lines = detail.diff_truncated ? undefined : diffLinesOf(detail.diff);
+  const out: ProposalPreview = { stale: detail.stale, ...(lines !== undefined ? { diff_lines: lines } : {}) };
+  previewCache.set(key, out);
+  if (previewCache.size > PREVIEW_CACHE_MAX) previewCache.delete(previewCache.keys().next().value!);
+  return out;
+}
+
+/** A decidable proposal on the page: the fields of `proposalOut`, `stale` and the diff of `proposal_get`. */
+function proposalItem(ctx: AccessContext, a: ProposalAccess, bucket: Bucket, now: number): TodayItem {
+  const out = proposalOut(a);
+  const p = a.proposal;
+  const preview = proposalPreview(ctx, a);
   return {
     kind: 'proposal',
-    id: p.id,
+    id: out.id,
     bucket,
     t: p.created_at,
     age_ms: now - p.created_at,
     old: isOld(p.created_at, now),
-    title: a.doc?.title ?? baseName(a.path),
-    space: a.space.slug,
-    from: p.author_name,
+    // S2 keeps only proposals whose target document is live; a creation has none and is named by its path.
+    title: a.doc?.title ?? baseName(out.path),
+    space: out.space,
+    from: out.author.name,
     proposal: {
-      ...(p.doc_id !== null ? { doc_id: p.doc_id } : {}),
-      path: a.path,
-      human_required: a.space.executable === 1 && p.author_trust !== 'admin',
-      stale,
-      ...(diffLines !== undefined ? { diff_lines: diffLines } : {}),
+      ...(out.doc_id !== undefined ? { doc_id: out.doc_id } : {}),
+      path: out.path,
+      human_required: out.human_required,
+      stale: preview.stale,
+      ...(preview.diff_lines !== undefined ? { diff_lines: preview.diff_lines } : {}),
     },
   };
 }
 
+type Handled = NonNullable<HandledWeek['last']>;
+
 /**
- * `handled_week` (§9.3.1): the caller's own current resolutions (recipient = caller, resolved by the caller, still
- * resolved for the current content, within 7 days, outside message-only spaces) and the proposals the caller decided
- * in 7 days among the visible ones; `last` is the newest of both with its title re-read now.
+ * A message as a handled row, or nothing: recipient = caller (the box), resolved by the caller, still resolved for
+ * the current content, within the week, in a space where the caller's mail may be shown. The row comes from the
+ * 1.20 mail predicate, which checks that exact row and its live document; the title is that row's.
  */
-function handledWeek(ctx: AccessContext, now: number): HandledWeek {
-  const me = ctx.principal.id;
-  const since = now - WEEK_MS;
-  const msgs = boxMessages(ctx, 'in', true).filter((r) => {
-    const s = statusOf(r);
-    return (
-      mailSpaceEligible(ctx, r.space_id) &&
-      (s === 'done' || s === 'declined') &&
-      r.resolved_by === me &&
-      r.resolved_at !== null &&
-      r.resolved_at >= since
-    );
-  });
-  const props = [...allVisibleProposals(ctx, 'accepted'), ...allVisibleProposals(ctx, 'rejected')].filter(
-    (a) => a.proposal.decided_by === me && a.proposal.decided_at !== null && a.proposal.decided_at >= since,
-  );
-  type Last = NonNullable<HandledWeek['last']>;
-  const candidates: (Last & { order: number })[] = [
-    ...msgs.map((r) => ({ kind: 'message' as const, id: r.doc_id, title: '', decision: statusOf(r) as 'done' | 'declined', at: r.resolved_at!, order: 0 })),
-    ...props.map((a) => ({
-      kind: 'proposal' as const,
-      id: a.proposal.id,
-      title: '',
-      decision: a.proposal.status as 'accepted' | 'rejected',
-      at: a.proposal.decided_at!,
-      order: 1,
-    })),
-  ].sort((a, b) => b.at - a.at || a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  let last: Last | undefined;
-  for (const c of candidates) {
-    const title = currentTitle(ctx, c.kind, c.id);
-    if (title === undefined) continue;
-    last = { kind: c.kind, id: c.id, title, decision: c.decision, at: c.at };
-    break;
-  }
-  return { messages: msgs.length, proposals: props.length, ...(last ? { last } : {}) };
+function handledMessage(ctx: AccessContext, r: MessageListRow, since: number): Handled | undefined {
+  const s = statusOf(r);
+  if (s !== 'done' && s !== 'declined') return undefined;
+  if (r.resolved_by !== ctx.principal.id || r.resolved_at === null || r.resolved_at < since) return undefined;
+  if (!mailSpaceEligible(ctx, r.space_id)) return undefined;
+  return { kind: 'message', id: r.doc_id, title: r.title, decision: s, at: r.resolved_at };
 }
 
-function currentTitle(ctx: AccessContext, kind: 'message' | 'proposal', id: string): string | undefined {
-  if (kind === 'message') return visibleMessage(ctx, id)?.title;
-  try {
-    const a = requireProposal(ctx, id, 'read');
-    const docId = a.proposal.doc_id;
-    const doc = docId !== null ? readableDocViews(ctx, [docId])[0] : undefined;
-    return doc?.title ?? baseName(a.path);
-  } catch {
-    return undefined;
+/**
+ * A decided proposal as a handled row, or nothing: decided by the caller within the week; visible to the caller as
+ * that exact row (`proposalAccessOf` of the scan, i.e. `requireProposal(…, 'read')`); its **current** target space
+ * neither archived nor message-only for the caller; and, when the proposal has a document, that document live and
+ * readable now, whose current title is the row's title. Only a proposal without a document (a rejected creation) is
+ * named by its path.
+ */
+function handledProposal(ctx: AccessContext, a: ProposalAccess, since: number): Handled | undefined {
+  const p = a.proposal;
+  if (p.status !== 'accepted' && p.status !== 'rejected') return undefined;
+  if (p.decided_by !== ctx.principal.id || p.decided_at === null || p.decided_at < since) return undefined;
+  if (!spaceEligible(ctx, a.space)) return undefined;
+  let title: string;
+  if (p.doc_id === null) title = baseName(a.path);
+  else {
+    if (!a.doc || a.doc.deleted_at !== null || a.doc.id !== p.doc_id) return undefined;
+    const doc = readableDocViews(ctx, [p.doc_id])[0];
+    if (!doc || doc.deleted_at !== null) return undefined;
+    title = doc.title;
   }
+  return { kind: 'proposal', id: p.id, title, decision: p.status, at: p.decided_at };
+}
+
+/**
+ * `handled_week` (§9.3.1): every candidate is projected to an eligible handled row or to nothing first; the counts
+ * and `last` (the newest; equal times: message first, then id) are taken from that same set.
+ */
+function handledWeek(ctx: AccessContext, now: number): HandledWeek {
+  const since = now - WEEK_MS;
+  const msgs: Handled[] = [];
+  for (const r of boxMessages(ctx, 'in', true)) {
+    const h = handledMessage(ctx, r, since);
+    if (h) msgs.push(h);
+  }
+  const props: Handled[] = [];
+  for (const a of [...allVisibleProposals(ctx, 'accepted'), ...allVisibleProposals(ctx, 'rejected')]) {
+    const h = handledProposal(ctx, a, since);
+    if (h) props.push(h);
+  }
+  const order = (h: Handled) => (h.kind === 'message' ? 0 : 1);
+  const last = [...msgs, ...props].sort((a, b) => b.at - a.at || order(a) - order(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
+  return { messages: msgs.length, proposals: props.length, ...(last ? { last } : {}) };
 }
 
 const jsonBytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v), 'utf8');
@@ -431,14 +525,14 @@ export function today(ctx: AccessContext, input: TodayInput): TodayOut {
   const messages = waitingMessages(ctx);
   const meta = messageMetaOf(
     ctx.core.db,
-    messages.map((r) => r.doc_id),
+    messages.map((m) => m.row.doc_id),
   );
   const proposals = decidableProposals(ctx);
   const unsorted = input.curator ? unsortedCandidate(ctx, now) : undefined;
   const candidates: Candidate[] = [
-    ...messages.map((row): Candidate => {
-      const m = meta.get(row.doc_id);
-      return { kind: 'message', id: row.doc_id, t: row.changed_at, ...(m?.due_at != null ? { due_at: m.due_at } : {}), src: 'message', row, meta: m };
+    ...messages.map((m): Candidate => {
+      const mm = meta.get(m.row.doc_id);
+      return { kind: 'message', id: m.row.doc_id, t: m.row.changed_at, ...(mm?.due_at != null ? { due_at: mm.due_at } : {}), src: 'message', m, meta: mm };
     }),
     ...proposals.map((a): Candidate => ({ kind: 'proposal', id: a.proposal.id, t: a.proposal.created_at, src: 'proposal', a })),
     ...(unsorted ? [unsorted] : []),
@@ -498,7 +592,13 @@ export function recents(ctx: AccessContext, input: { limit: number; cursor?: str
   const params = { limit: input.limit };
   const offset = input.cursor === undefined ? 0 : openCursor(ctx, 'recents', input.cursor, params);
   if (ctx.principal.kind !== 'human') return { items: [] };
-  const marks = readMarksOf(ctx.core.db, ctx.principal.id, now).filter((m) => getMessage(ctx.core.db, m.doc_id) === undefined);
+  // Order of work (§9.3.3): own marks within 180 days → without message documents and without documents now in a
+  // space that is message-only for the caller (from the location only) → `readableDocViews` → live only.
+  const marks = readMarksOf(ctx.core.db, ctx.principal.id, now).filter((m) => {
+    if (getMessage(ctx.core.db, m.doc_id) !== undefined) return false;
+    const space = spaceOfDoc(ctx, m.doc_id);
+    return space !== undefined && !isMessageOnly(ctx, space);
+  });
   const views = new Map(readableDocViews(ctx, marks.map((m) => m.doc_id)).map((d) => [d.id, d]));
   const eligible: { mark: (typeof marks)[number]; doc: DocumentView }[] = [];
   for (const mark of marks) {

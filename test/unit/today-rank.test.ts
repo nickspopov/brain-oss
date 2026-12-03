@@ -78,6 +78,35 @@ describe('bounds (§9.0.2f)', () => {
     expect(Buffer.from(s, 'utf8').toString('utf8')).toBe(s);
   });
 
+  it('the bounded snippet equals the whole-text formula (fold, trim, cut at 300 code points) on edge cases', () => {
+    const reference = (text: string) => cutCodePoints(text.replace(/^\uFEFF?#[^\n]*\n/, '').replace(/\s+/g, ' ').trim(), 300);
+    const cases = [
+      '',
+      '# Only a title\n',
+      '# Title without newline',
+      '\uFEFF# BOM title\nBody',
+      '\uFEFFno heading  here',
+      `   \n\t lead${' '.repeat(10)}`,
+      `${'a'.repeat(299)}   ${'b'.repeat(10)}`,
+      `${'a'.repeat(299)} `,
+      `${'a'.repeat(300)}   `,
+      `${'😀'.repeat(299)}\u00a0\u2003x`,
+      `${' '.repeat(100000)}${'z'.repeat(400)}`,
+      `# T\n\n${'word '.repeat(200)}`,
+      'lone \ud800 surrogate\u2028line\u3000sep',
+    ];
+    for (const text of cases) expect(todaySnippet(text), JSON.stringify(text.slice(0, 40))).toBe(reference(text));
+    let seed = 7;
+    const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const alphabet = ['a', ' ', '\n', '\t', '😀', '#', '\u00a0', 'é'];
+    for (let n = 0; n < 300; n++) {
+      let t = rnd() < 0.3 ? '# h\n' : '';
+      const len = Math.floor(rnd() * 700);
+      for (let k = 0; k < len; k++) t += alphabet[Math.floor(rnd() * alphabet.length)];
+      expect(todaySnippet(t)).toBe(reference(t));
+    }
+  });
+
   it('diff lines are all or nothing: at most 6 changed lines, each at most 200 code points', () => {
     const patch = (lines: string[]) => ['Index: x', '===', '--- a/x.md\trev 1', '+++ b/x.md\trev proposal', '@@ -1,3 +1,3 @@', ...lines].join('\n');
     expect(diffLinesOf(patch([' keep', '-old', '+new', ' keep']))).toEqual(['-old', '+new']);
