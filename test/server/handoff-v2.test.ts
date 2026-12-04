@@ -1,6 +1,7 @@
 // handoff_send 1.21 fields (options, due_at, related_to) and their echo on handoff_inbox and read.handoff (spec §9.2,
 // §9.0.2e, §9.0.2g), W3. The world is test/helpers/uiworld.ts (§9.4). Matrix cells of the "additive fields" row that
 // these tests satisfy carry the exact it.todo names of test/server/ui-v2-isolation.test.ts (listed in W3-NOTES.md).
+import fs from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { contextFor } from '../../src/core/guard.js';
 import { authenticateToken } from '../../src/core/tokens.js';
@@ -201,6 +202,51 @@ describe('handoff_send: options, due_at, related_to', () => {
     expect(errorOf(refused).details).toEqual({ issues: [{ path: 'request_id', message: 'request_id cannot be combined with options, due_at or related_to' }] });
     expect(stored()).toEqual(before);
     expect(h.core.db.prepare('SELECT response FROM idempotency WHERE principal_id = ? AND request_id = ?').get(u.principals.bob.id, key)).toEqual({ response: savedJson });
+  });
+
+  it('a literal 1.20 receipt — the bytes release 0.4.1 stored (test/fixtures/release-0.4.1) — replays byte-identically from both of bob\'s credentials; nothing new is stored', async () => {
+    const fixture = JSON.parse(fs.readFileSync(new URL('../fixtures/release-0.4.1/handoff-send-receipt.json', import.meta.url), 'utf8')) as { op: string; input_hash: string; response: string };
+    // The same canonical input hash as the fixture built above: 1.20 hashed {"body":"x","title":"Saved 1.20 fixture","to":"alphabot"}.
+    expect(fixture).toMatchObject({ op: 'handoff_send', input_hash: '995d678e2e1fba96ac364a98667bd379544238358d86594e633001dc93b4becc' });
+    const literalId = (JSON.parse(fixture.response) as { doc: { id: string } }).doc.id;
+    const token = u.client('bob');
+    const session = await u.session('bob');
+    // The document the receipt names exists here under its 1.20 id: a copy of bob's send (document, head revision,
+    // envelope) inserted with that id. The replay re-checks read access on doc.id; the receipt itself is never rewritten.
+    const sent = await token.call<{ message: { id: string } }>('handoff_send', { to: 'alphabot', title: 'Saved 1.20 fixture', body: 'x' });
+    const db = h.core.db;
+    const copy = (table: string, key: string, set: Record<string, string>) => {
+      const cols = (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name).filter((c) => c !== 'seq');
+      db.prepare(`INSERT INTO ${table} (${cols.join(', ')}) SELECT ${cols.map((c) => set[c] ?? c).join(', ')} FROM ${table} WHERE ${key} = @sent`).run({
+        sent: sent.message.id,
+        id: literalId,
+        path: 'alphabot/w3-literal-1-20-receipt.md',
+      });
+    };
+    db.transaction(() => {
+      copy('documents', 'id', { id: '@id', num: '(SELECT max(num) + 1 FROM documents)', path: '@path', path_key: '@path' });
+      copy('revisions', 'doc_id', { doc_id: '@id', path: '@path' });
+      copy('handoff_messages', 'doc_id', { doc_id: '@id', thread_id: '@id' });
+    })();
+    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    expect((await token.raw('read', { id: literalId })).status).toBe(200);
+    const key = 'w3-120-literal-0001';
+    db.prepare('INSERT INTO idempotency (principal_id, request_id, op, input_hash, response, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+      u.principals.bob.id,
+      key,
+      fixture.op,
+      fixture.input_hash,
+      fixture.response,
+      h.clock.now() - DAY,
+    );
+    const before = stored();
+    for (const [name, c] of [['token', token], ['session', session]] as const) {
+      const r = await c.raw('handoff_send', { to: 'alphabot', title: 'Saved 1.20 fixture', body: 'x', request_id: key });
+      expect(r.status, name).toBe(200);
+      expect(r.text, name).toBe(`{"ok":true,"result":${fixture.response}}`);
+      expect(stored(), name).toEqual(before);
+    }
+    expect(db.prepare('SELECT response FROM idempotency WHERE principal_id = ? AND request_id = ?').get(u.principals.bob.id, key)).toEqual({ response: fixture.response });
   });
 
   it('T2 N1: two histories (linked X / linked Y), both targets revoked; bob\'s second credential gets the same refusal on request_id before and after a target-only purge, no receipt; the legacy key replays', async () => {

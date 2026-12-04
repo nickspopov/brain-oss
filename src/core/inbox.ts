@@ -9,7 +9,8 @@ import type { PrincipalRow, SpaceRow } from '../store/types.js';
 import { readTextBlob } from './blobs.js';
 import type { Core } from './context.js';
 import { iso } from './docview.js';
-import { atLeast, contextForRow, isMessageOnly, readableDocsFilter, roleAt, visibleSpaces, type AccessContext } from './guard.js';
+import { OpError } from './errors.js';
+import { atLeast, contextForRow, isMessageOnly, readableDocsFilter, requireDoc, roleAt, visibleSpaces, type AccessContext } from './guard.js';
 import { AGENTS_DIR, closestName, HANDOFF_SPACE, isInboxSpace, recipientNote } from './handoff.js';
 import { pathKey } from './paths.js';
 
@@ -294,6 +295,24 @@ export function mailViewSpaceIds(ctx: AccessContext, only?: string): string[] {
 }
 
 /**
+ * The one authoritative live-read eligibility check of the new mail views (conversations, conversation_get, jump):
+ * the exact document id through `requireDoc(ctx, {id}, 'read')` — the live head, the caller's role on that document —
+ * without reading its blob. Every row of these views passes it before it is matched, grouped, counted, ranked, paged
+ * or used for a header, a link or a snippet; a refused row is absent (no placeholder, no count, no cursor position).
+ * An access refusal (`not_found`, `forbidden`) is `false`; anything else — a storage fault — is thrown, never turned
+ * into an absence. Callers run it inside one read transaction (one consistent view, the same as the body reader's).
+ */
+export function liveReadable(ctx: AccessContext, row: Pick<MessageListRow, 'doc_id'>): boolean {
+  try {
+    const access = requireDoc(ctx, { id: row.doc_id }, 'read');
+    return access.doc.id === row.doc_id && access.doc.deleted_at === null;
+  } catch (err) {
+    if (err instanceof OpError && (err.code === 'not_found' || err.code === 'forbidden')) return false;
+    throw err;
+  }
+}
+
+/**
  * Rows of `visible()` restricted to the mail-view spaces (one `visible()` call per space), ordered by id = id_at, id.
  * The candidate SQL already carries the established read predicate (`readableDocsFilter`: the caller's grants and the
  * mail rule — other people's mail only for a space Admin), so another pair's mail in a shared inbox is never
@@ -303,7 +322,11 @@ function eligible(ctx: AccessContext, where: string, params: unknown[], only?: s
   const rows: MessageListRow[] = [];
   for (const id of mailViewSpaceIds(ctx, only)) {
     const readable = readableDocsFilter(ctx, [id]);
-    rows.push(...visible(ctx, `(${where}) AND (${readable.sql})`, [...params, ...readable.params], 'm.doc_id', id));
+    // Appended row by row, never `rows.push(...part)`: a large space would exceed the engine's argument limit. A row
+    // the exact live-read check refuses is dropped here, before anything is matched, grouped, counted or paged.
+    for (const r of visible(ctx, `(${where}) AND (${readable.sql})`, [...params, ...readable.params], 'm.doc_id', id)) {
+      if (liveReadable(ctx, r)) rows.push(r);
+    }
   }
   // A ULID orders by its time first, so ordering by id is ordering by (id_at, id).
   return rows.sort((a, b) => (a.doc_id < b.doc_id ? -1 : a.doc_id > b.doc_id ? 1 : 0));
@@ -311,13 +334,14 @@ function eligible(ctx: AccessContext, where: string, params: unknown[], only?: s
 
 /**
  * The visible messages of one thread for the new views, oldest first (id_at, then id); empty ≡ missing. This is the
- * §9.3.6 helper itself: `threadMessages(ctx, thread_id)` without the spaces that are message-only for the caller
- * (the same eligibility as `threadsFor`, which `eligible()` narrows in SQL as well).
+ * §9.3.6 helper itself: `threadMessages(ctx, thread_id)` without the spaces that are message-only for the caller and
+ * without rows the exact live-read check refuses (`liveReadable`; the same eligibility as `threadsFor`, which
+ * `eligible()` narrows in SQL as well).
  */
 export function messagesIn(ctx: AccessContext, threadId: string): MessageListRow[] {
   const spaces = new Set(mailViewSpaceIds(ctx));
   return threadMessages(ctx, threadId)
-    .filter((r) => spaces.has(r.space_id))
+    .filter((r) => spaces.has(r.space_id) && liveReadable(ctx, r))
     .sort((a, b) => (a.doc_id < b.doc_id ? -1 : a.doc_id > b.doc_id ? 1 : 0));
 }
 

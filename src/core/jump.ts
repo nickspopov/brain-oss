@@ -112,7 +112,8 @@ function idAt(id: string): number {
  * Threads of the caller for `jump` (§9.3.8): `threadsFor(ctx, {match: q})` — W3's thread index (src/core/inbox.ts),
  * live messages the caller can read in its visible inbox spaces over the guarded `visible()`, every space that is
  * message-only for the caller skipped first (§9.0.2g) — so a thread matches on any of its eligible subjects (a visible
- * reply included, a denied one never). Each thread is built from its eligible rows only: title = subject of the oldest
+ * reply included, a denied one never; a row the exact live-read check `liveReadable` refuses is dropped before
+ * matching). Each thread is built from its eligible rows only: title = subject of the oldest
  * visible message by `id_at`, then id; participants = that message's sender and recipient (names from the envelope);
  * space = its space; `subjects` = every eligible subject, which `ranked` scores (best class over them), ties broken on
  * the title and the thread id within these eligible threads.
@@ -212,7 +213,8 @@ export function jump(ctx: AccessContext & { core: Core }, input: JumpInput): Jum
     conversations:
       q === ''
         ? []
-        : ranked(threadsForJump(ctx, q), q, (t) => t.subjects, (t) => t.title, (t) => t.thread_id)
+        : // One read transaction: the thread population and its exact live-read check (inbox.ts) in one view.
+          ranked(ctx.core.db.transaction(() => threadsForJump(ctx, q))(), q, (t) => t.subjects, (t) => t.title, (t) => t.thread_id)
             .slice(0, limit)
             .map((t) => ({ thread_id: t.thread_id, title: cutCodePoints(t.title, JUMP_TEXT_MAX), participants: t.participants, space: t.space })),
     people: q === '' ? [] : peopleFor(ctx, admin, q, limit),
