@@ -20,6 +20,7 @@ import { buildUiWorld, DORA_RECEIVED, DORA_SENT, missingShape, NEW_OPS, type UiW
 import type { RawResponse } from '../helpers/clients/index.js';
 import { conversationsMatrix } from '../helpers/matrix-conversations.js';
 import { digestMatrix } from '../helpers/matrix-digest.js';
+import { handoffMatrix } from '../helpers/matrix-handoff.js';
 import { w2Matrix } from '../helpers/matrix-w2.js';
 
 const MIN = 60 * 1000;
@@ -312,13 +313,18 @@ describe('matrix: catalog (W5)', () => {
   it.todo('catalog × old-indexer: 401');
 });
 
+describe('matrix: additive fields on handoff_send, handoff_inbox and read (W3), with their walks', () => {
+  // The same checks as test/server/handoff-v2.test.ts (test/helpers/matrix-handoff.ts: its 'additive fields × …' cells,
+  // the envelope-less handoff/dora/report.md case of the same matrix cell (§9.4, round 4) and the walks of the three
+  // ops), on a world of their own built by the same fixture.
+  const hm = handoffMatrix();
+  beforeAll(hm.setup, 180_000);
+  afterAll(hm.teardown);
+  for (const [name, check] of Object.entries(hm.cells)) it(name, check);
+  for (const name of ['handoff_send', 'handoff_inbox', 'read'] as const) it(`walk ${name} (new fields): each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`, hm.walk(name));
+});
+
 describe('matrix: additive fields (W2–W5)', () => {
-  it.todo('additive fields × proj-beta: related_to a proj-beta doc on send ≡ related_to RANDOM_ID (invalid_input, nothing stored)');
-  it.todo('additive fields × proj-beta: for the reader, related items it cannot read are dropped with no remnant');
-  it.todo('additive fields × proj-beta: request_id + related_to → invalid_input before any lookup, whatever is stored');
-  it.todo('additive fields × thread between two others: related_to a message of that thread from bob ≡ random');
-  it.todo('additive fields × ext-carol / erin: read by carol or erin records no mark; options/due_at/related_to → invalid_input');
-  it.todo('additive fields × dora: her complete read of her own handoff message records no mark; her studio message related_to a handoff message has no related entry');
   it.todo('additive fields × old-space: audit group doc_title absent for ops-admin on a proj-alpha/private/ document while the logged id stays');
   it.todo('additive fields × audit: ungrouped audit byte-identical to 1.20');
 });
@@ -326,7 +332,7 @@ describe('matrix: additive fields (W2–W5)', () => {
 // --- Human-caller walk (§9.4): as bob over REST, every new op and every op with new fields ---------------------------
 
 describe('human-caller walk as bob over REST', () => {
-  const SHARED_WALKS: readonly string[] = ['conversations', 'conversation_get'];
+  const SHARED_WALKS: readonly string[] = ['conversations', 'conversation_get', 'read', 'handoff_send', 'handoff_inbox'];
   /** The hidden target of the walk: proj-beta (bob is not in it), its documents, gammabot's proposal and the canaries. */
   const target = (): IsolationTarget => ({
     space: 'proj-beta',
@@ -404,6 +410,8 @@ describe('human-caller walk as bob over REST', () => {
     it.todo(`walk ${op}: each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`);
   }
   for (const op of ['spaces', 'read', 'handoff_send', 'handoff_inbox', 'history', 'admin_audit_query']) {
+    // Walked with the matrix cells of their op (on that world): read, handoff_send, handoff_inbox.
+    if (SHARED_WALKS.includes(op)) continue;
     if (op === 'history') {
       it(`walk ${op} (new fields): each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`, async () => {
         const spec = getOp(op)!.isolation;
