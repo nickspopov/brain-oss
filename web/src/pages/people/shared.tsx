@@ -6,6 +6,7 @@ import { Link } from 'react-router';
 import { api } from '../../api/client';
 import { toMs, type ConversationThread, type DigestDayOut, type DigestEvent, type Person } from '../../api/people';
 import { tx } from '../../i18n';
+import { noteText } from '../../lib/events';
 import { routes } from '../../lib/routes';
 import { Avatar, AvatarPair } from '../../ui/Avatar';
 import { ConversationRow } from '../../ui/ConversationRow';
@@ -201,14 +202,7 @@ export function EventSentence({ e, actor, links = true, spaceName, who }: { e: D
 
 /** The note under an event: the mail counts ("4 messages sent, 4 received, until 17:10") or "flagged". */
 export function eventNote(e: DigestEvent): string | undefined {
-  if (e.note?.code === 'mail.thread') {
-    const [sent, received, until] = e.note.args;
-    const u = toMs(Number(until));
-    return t.ev.mailNote(Number(sent) || e.count, Number(received) || 0, u === undefined ? '—' : clock(u));
-  }
-  if (e.note?.code === 'doc.restored') return t.ev.restored;
-  if (e.flagged) return t.ev.flagged;
-  return undefined;
+  return noteText(e.note, e.count) ?? (e.flagged ? t.ev.flagged : undefined);
 }
 
 /** "Ops and Coder edited Backlog 3 times": the two largest routine groups of a day (by verb and object). */

@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { DigestEvent, DigestObject, DigestOut } from '../../api/today';
 import { tx } from '../../i18n';
+import { noteText } from '../../lib/events';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
 import { DigestDay, DigestEvent as Ev } from '../../ui/Digest';
@@ -47,10 +48,10 @@ export function Sentence({ e, spaceName }: { e: DigestEvent; spaceName: (slug: s
 
 const lead = (e: DigestEvent) => <Avatar id={e.actor.name} name={e.actor.name} size="m" person={e.actor.kind === 'human'} ext={!!e.actor.external} />;
 
+/** Flagged first; otherwise the note in words (`noteText`: never the raw template arguments). */
 function noteOf(e: DigestEvent): ReactNode {
   if (e.flagged) return t.flagged;
-  if (e.note) return e.note.args.join(' · ');
-  return undefined;
+  return noteText(e.note, e.count);
 }
 
 /** A short phrase of an event for a folded line: "Ops edited Backlog 3 times". */

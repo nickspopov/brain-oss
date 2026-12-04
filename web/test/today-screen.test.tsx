@@ -511,3 +511,42 @@ describe('first run', () => {
     expect(screen.getByText(/A quiet (morning|afternoon|evening): /)).toBeTruthy();
   });
 });
+
+describe('“Since your last visit” notes', () => {
+  // 0.5.0 acceptance: every digest row showed its raw note arguments (“1 · 0 · 1796387710734”: counts and an epoch ms).
+  it('a mail note is words (“1 message sent”), never the raw template arguments; an unknown note code shows nothing', async () => {
+    const at = NOW - H;
+    server({
+      contract: '1.22',
+      ops: {
+        today: () => ({ now: NOW, visit: { visit_at: NOW, prev_visit_at: null }, counts: { messages: 0, proposals: 0, unsorted: 0, total: 0, new_since_visit: 0 }, items: [], handled_week: { messages: 0, proposals: 0 } }),
+        digest: (i) =>
+          i.per_actor
+            ? { days: [] }
+            : {
+                days: [
+                  {
+                    date: new Date(at).toISOString().slice(0, 10),
+                    events: [
+                      { id: 'e1', actor: { name: 'coder' }, verb: 'mail.thread', objects: [{ kind: 'message', id: 'M1', title: 'Deploy notes', space: 'proj-hive' }], objects_more: 0, space: 'proj-hive', count: 1, first_at: at, last_at: at, routine: false, flagged: false, note: { code: 'mail.thread', args: ['1', '0', String(at)] } },
+                      { id: 'e2', actor: { name: 'ops', kind: 'agent' }, verb: 'doc.edited', objects: [{ kind: 'doc', id: 'D1', title: 'Backlog', space: 'proj-hive', path: 'backlog.md' }], objects_more: 0, space: 'proj-hive', count: 1, first_at: at, last_at: at, routine: false, flagged: false, note: { code: 'future.code', args: ['7', '8'] } },
+                      { id: 'e3', actor: { name: 'ops', kind: 'agent' }, verb: 'mail.thread', objects: [{ kind: 'message', id: 'M2', title: 'Long thread', space: 'proj-hive' }], objects_more: 0, space: 'proj-hive', count: 4, first_at: at - H, last_at: at, routine: false, flagged: false, note: { code: 'mail.thread', args: ['4', '3', String(at)] } },
+                    ],
+                  },
+                ],
+              },
+        recents: () => ({ items: [] }),
+        conversations: () => ({ threads: [] }),
+      },
+    });
+    renderAt('/');
+    const since = await screen.findByRole('region', { name: 'In the last 7 days' });
+    const row = (title: string) => within(since).getByRole('link', { name: title }).closest('li')!;
+    await within(since).findByRole('link', { name: 'Deploy notes' });
+    expect(row('Deploy notes').querySelector('.note')!.textContent).toBe('1 message sent');
+    expect(row('Long thread').querySelector('.note')!.textContent).toMatch(/^4 messages sent, 3 received, until \d\d:\d\d$/);
+    expect(row('Backlog').querySelector('.note')).toBeNull();
+    expect(since.textContent).not.toContain(String(at));
+    expect(since.textContent).not.toMatch(/\d · \d/);
+  });
+});
