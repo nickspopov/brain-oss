@@ -5,6 +5,7 @@
 // audit groups). The human-caller walk (every new op and every op with new fields, as bob over REST) follows the same
 // rule. What runs now: the world's facts through 1.20 operations, and the M1 personal rows at the store layer.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { IsolationTarget } from '../../src/ops/define.js';
 import { getOp, hasOp } from '../../src/ops/registry.js';
 import { callerOps, CORE_TOOLS } from '../../src/ops/orient.js';
@@ -14,10 +15,15 @@ import { deletePin, listPins, placePin } from '../../src/store/pins.js';
 import { getVisit, markVisit } from '../../src/store/visits.js';
 import { getMessageMeta } from '../../src/store/messagemeta.js';
 import { linksFrom } from '../../src/store/itemlinks.js';
+import { queryAudit } from '../../src/store/audit.js';
+import { getPrincipalByName } from '../../src/store/principals.js';
+import { getSpaceBySlug } from '../../src/store/spaces.js';
+import { IsoTime, toIso } from '../../src/ops/types.js';
 import { RANDOM_ID } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
-import { buildUiWorld, DORA_RECEIVED, DORA_SENT, missingShape, NEW_OPS, type UiWorld } from '../helpers/uiworld.js';
-import type { RawResponse } from '../helpers/clients/index.js';
+import { buildUiWorld, DORA_RECEIVED, DORA_SENT, missingShape, NEW_OPS, type UiName, type UiWorld } from '../helpers/uiworld.js';
+import { makeClient, type Client, type RawResponse } from '../helpers/clients/index.js';
+import { allPageEnvelopes } from '../helpers/twin.js';
 import { conversationsMatrix } from '../helpers/matrix-conversations.js';
 import { digestMatrix } from '../helpers/matrix-digest.js';
 import { handoffMatrix } from '../helpers/matrix-handoff.js';
@@ -45,6 +51,86 @@ const noLeak = (r: RawResponse, markers: readonly string[], where: string): void
 interface InboxOut {
   messages: { id: string; from: string; to: string; status: string }[];
   more?: boolean;
+}
+
+interface JumpOut {
+  docs: { id: string; space: string; path: string; title: string; updated_at: string; snippet?: string }[];
+  conversations: { thread_id: string; title: string; participants: [string, string]; space: string }[];
+  people: { name: string; display_name: string; kind?: string; external: boolean; disabled?: true }[];
+  spaces: { slug: string; name: string; kind?: 'home'; archived?: true }[];
+}
+interface AuditGroup {
+  family: string;
+  principal: string | null;
+  space?: string;
+  doc_id?: string;
+  doc_title?: string;
+  count: number;
+}
+
+/** The 1.20 `admin_audit_query` output schema (src/ops/admin/audit.ts at v0.4.1). */
+const AuditEntry120 = z.object({
+  id: z.number().int(),
+  ts: IsoTime,
+  principal: z.string().nullable(),
+  token_id: z.string().nullable(),
+  via: z.string(),
+  op: z.string(),
+  outcome: z.string(),
+  space: z.string().nullable(),
+  doc_id: z.string().nullable(),
+  rev: z.number().int().nullable(),
+  request_id: z.string().nullable(),
+  ip: z.string().nullable(),
+  detail: z.record(z.string(), z.unknown()).nullable(),
+});
+const Audit120 = z.object({ entries: z.array(AuditEntry120), next_cursor: z.string().optional() });
+
+/**
+ * Every page of the 1.20 `admin_audit_query` (its handler and `auditQuery` at v0.4.1, verbatim apart from the cursor,
+ * which is the masked placeholder): the reference the ungrouped 1.23 output must equal byte for byte.
+ */
+function audit120(h: Harness, i: { principal?: string; op?: string; outcome?: string; space?: string; doc_id?: string; until?: number; limit?: number }): z.infer<typeof Audit120>[] {
+  const core = h.core;
+  const limit = i.limit ?? 100;
+  let principalId: string | undefined;
+  if (i.principal !== undefined) {
+    const p = getPrincipalByName(core.db, core.tenantId, i.principal);
+    if (!p) return [Audit120.parse({ entries: [] })];
+    principalId = p.id;
+  }
+  let spaceId: string | undefined;
+  if (i.space !== undefined) {
+    const s = getSpaceBySlug(core.db, core.tenantId, i.space);
+    if (!s) return [Audit120.parse({ entries: [] })];
+    spaceId = s.id;
+  }
+  const pages: z.infer<typeof Audit120>[] = [];
+  let beforeId: number | undefined;
+  for (;;) {
+    const rows = queryAudit(core.db, { principalId, op: i.op, outcome: i.outcome, spaceId, docId: i.doc_id, since: undefined, until: i.until, beforeId, limit: limit + 1 });
+    const page = rows.slice(0, limit);
+    const entries = page.map((r) => ({
+      id: r.id,
+      ts: toIso(r.ts),
+      principal: r.principal_name,
+      token_id: r.token_id,
+      via: r.via,
+      op: r.op,
+      outcome: r.outcome,
+      space: r.space_slug,
+      doc_id: r.doc_id,
+      rev: r.rev,
+      request_id: r.request_id,
+      ip: r.ip,
+      detail: r.detail === null ? null : (JSON.parse(r.detail) as Record<string, unknown>),
+    }));
+    const last = page[page.length - 1];
+    const more = rows.length > limit && last !== undefined;
+    pages.push(Audit120.parse(more ? { entries, next_cursor: '<cursor>' } : { entries }));
+    if (!more) return pages;
+    beforeId = last.id;
+  }
 }
 
 describe('the §9.4 world, checked through 1.20 operations', () => {
@@ -300,17 +386,196 @@ describe('matrix: conversations and conversation_get (W3), with their walks', ()
   for (const [name, check] of Object.entries(cw.archiveCells)) it(name, check);
 });
 
-describe('matrix: jump (W5)', () => {
-  it.todo('jump × proj-beta: no proj-beta space or doc, no gammabot; betabot is listed as a person with none of its work');
-  it.todo('jump × thread between two others: no conversation');
-  it.todo('jump × ext-carol / erin: not_found');
-  it.todo('jump × old-indexer: not in people for bob; marked disabled for alice');
-  it.todo('jump × old-space: not in spaces for bob');
-});
+describe('matrix: jump and catalog (W5), audit fields (W5)', () => {
+  // New on the §9.4 world: jump-catalog.test.ts and audit-group.test.ts prove these behaviours on worlds of their own
+  // (each cell here mirrors one of them, named in its comment). jump × old-space archives old-space, so it runs last.
+  let jh: Harness;
+  let ju: UiWorld;
+  beforeAll(async () => {
+    jh = await startHarness();
+    ju = await buildUiWorld(jh);
+  }, 180_000);
+  afterAll(async () => {
+    await jh?.close();
+  });
+  const jump = (who: UiName, input: Record<string, unknown>) => ju.client(who).call<JumpOut>('jump', { limit: 10, ...input });
+  const EMPTY: JumpOut = { docs: [], conversations: [], people: [], spaces: [] };
+  /** The status and error of an unknown operation for the same credential (token or session). */
+  const unknownOp = async (c: { raw: Client['raw'] }) => missingShape(await c.raw('no_such_op', {}));
 
-describe('matrix: catalog (W5)', () => {
-  it.todo('catalog × ext-carol / erin: not_found');
-  it.todo('catalog × old-indexer: 401');
+  // Mirrors jump-catalog.test.ts "bob's jump('beta'): no proj-beta, no gammabot, no canary; betabot is listed …".
+  it('jump × proj-beta: no proj-beta space or doc, no gammabot; betabot is listed as a person with none of its work', async () => {
+    await ju.client('alice').call('write', { space: 'proj-alpha', path: 'beta-ideas.md', content: '# Beta ideas for alpha\n\nbeta in the alpha project\n', message: 'seed' });
+    const out = await jump('bob', { query: 'beta' });
+    noLeak({ status: 200, headers: {}, text: JSON.stringify(out), body: out as never }, ju.hiddenForBob(), 'jump beta');
+    // betabot (sendable through handoff) is a person bob may see — with none of its proj-beta work.
+    expect(out.people.map((p) => p.name)).toEqual(['betabot']);
+    expect(out.people[0]).toEqual({ name: 'betabot', display_name: 'betabot', kind: 'agent', external: false });
+    expect(out.docs.map((d) => [d.space, d.path])).toEqual([['proj-alpha', 'beta-ideas.md']]);
+    expect(out.spaces).toEqual([]);
+    expect(out.conversations).toEqual([]);
+    for (const query of ['gamma', 'gammabot', 'proj-beta', 'Beta project', ju.canary.beta.prefix, ju.canary.beta.title, ju.canary.gammaWord, 'Gamma notes', 'Gamma plan']) {
+      const r = await ju.client('bob').raw('jump', { query, limit: 10 });
+      expect(r.status, query).toBe(200);
+      noLeak(r, ju.hiddenForBob(), `jump ${query}`);
+      expect((r.body as { ok: true; result: JumpOut }).result.spaces, query).toEqual([]);
+    }
+    expect(await jump('bob', { query: ju.canary.gammaWord })).toEqual(EMPTY);
+    expect(await jump('bob', { query: 'gamma' })).toEqual(EMPTY);
+    // Positive control: alice (superadmin) finds the hidden space, gammabot and its notes.
+    const forAlice = await jump('alice', { query: 'gamma' });
+    expect(forAlice.people.map((p) => p.name)).toEqual(['gammabot']);
+    expect(forAlice.docs.map((d) => d.id)).toContain(ju.docs.gammaNote);
+    expect((await jump('alice', { query: 'beta' })).spaces.map((s) => s.slug)).toContain('proj-beta');
+  });
+
+  // Mirrors jump-catalog.test.ts 'conversations: only threads the caller can read, never a thread between two others …'.
+  it('jump × thread between two others: no conversation', async () => {
+    const markers = [ju.mail.privateRoot.id, ju.mail.privateReply.id, ju.mail.privateRoot.title, ju.mail.privateReply.title];
+    for (const query of ['Private plan', 'private', 'plan', 'Re: private plan', ju.mail.privateRoot.title]) {
+      const r = await ju.client('bob').raw('jump', { query, limit: 10 });
+      expect(r.status, query).toBe(200);
+      noLeak(r, markers, `jump ${query}`);
+      expect((r.body as { ok: true; result: JumpOut }).result.conversations, query).toEqual([]);
+    }
+    // bob's own thread with alphabot (visible root, denied reply) is found by its visible subject.
+    expect((await jump('bob', { query: 'Thread with a denied reply' })).conversations).toEqual([
+      { thread_id: ju.mail.visibleRoot.thread_id, title: ju.mail.visibleRoot.title, participants: ['bob', 'alphabot'], space: 'handoff' },
+    ]);
+    // Positive control: alice (admin of handoff, an observer) finds the thread between the two others.
+    expect((await jump('alice', { query: 'Private plan' })).conversations.map((c) => c.thread_id)).toEqual([ju.mail.privateRoot.thread_id]);
+  });
+
+  // Mirrors jump-catalog.test.ts 'message-only callers (ext-carol, pure Guest erin) get not_found; a disabled principal gets 401'.
+  it('jump × ext-carol / erin: not_found', async () => {
+    const erin = await ju.session('erin');
+    for (const [who, c] of [['ext-carol', ju.client('ext-carol')], ['erin', ju.client('erin')], ['erin (session)', erin]] as const) {
+      for (const input of [{ query: 'alpha' }, { query: 'handoff', limit: 10 }, { query: '' }]) {
+        const r = await c.raw('jump', input);
+        expect(r.status, who).toBe(404);
+        expect(missingShape(r), `${who} ${JSON.stringify(input)}`).toBe(await unknownOp(c));
+      }
+    }
+  });
+
+  // Mirrors jump-catalog.test.ts 'disabled principals: not in people for bob, marked disabled for alice; their visible work stays'.
+  it('jump × old-indexer: not in people for bob; marked disabled for alice', async () => {
+    for (const query of ['old-indexer', 'indexer', 'old']) expect((await jump('bob', { query })).people, query).toEqual([]);
+    const index = await ju.client('bob').raw('jump', { query: 'index', limit: 10 });
+    expect(index.text).not.toMatch(/disabled/i);
+    const out = (index.body as { ok: true; result: JumpOut }).result;
+    expect(out.people).toEqual([]);
+    // Its visible work stays: its document in proj-alpha and its message to bob.
+    expect(out.docs.map((d) => d.id)).toContain(ju.docs.indexerDoc);
+    expect(out.conversations.map((c) => c.thread_id)).toContain(ju.mail.indexerToBob.thread_id);
+    expect((await jump('alice', { query: 'old-indexer' })).people).toEqual([{ name: 'old-indexer', display_name: 'old-indexer', kind: 'agent', external: false, disabled: true }]);
+    expect((await ju.client('old-indexer').raw('jump', { query: 'alpha' })).status).toBe(401);
+  });
+
+  // Mirrors jump-catalog.test.ts 'message-only callers …' (the catalog half).
+  it('catalog × ext-carol / erin: not_found', async () => {
+    const erin = await ju.session('erin');
+    for (const [who, c] of [['ext-carol', ju.client('ext-carol')], ['erin', ju.client('erin')], ['erin (session)', erin]] as const) {
+      const r = await c.raw('catalog', {});
+      expect(r.status, who).toBe(404);
+      expect(missingShape(r), who).toBe(await unknownOp(c));
+    }
+    // Positive control: bob (a person with a real role) gets his catalog.
+    expect((await ju.client('bob').raw('catalog', {})).status).toBe(200);
+  });
+
+  it('catalog × old-indexer: 401', async () => {
+    const r = await ju.client('old-indexer').raw('catalog', {});
+    expect(r.status).toBe(401);
+    // The same status and code as a token that never existed.
+    const never = await makeClient('rest', jh, 'brain_no_such_token_000000000000').raw('catalog', {});
+    expect(never.status).toBe(401);
+    expect((r.body as { error?: { code: string } }).error?.code).toBe((never.body as { error?: { code: string } }).error?.code);
+  });
+
+  // Mirrors audit-group.test.ts 'doc_title only for a live document the caller can read now: absent for ops-admin and olga …'.
+  it('additive fields × old-space: audit group doc_title absent for ops-admin on a proj-alpha/private/ document while the logged id stays', async () => {
+    const alice = ju.client('alice');
+    for (const id of [ju.docs.privateDoc, ju.docs.alphaReadme]) await alice.call('read', { id });
+    const until = new Date(jh.clock.now() + 1).toISOString();
+    jh.clock.advance(5_000);
+    const groupsOf = async (who: UiName) => {
+      const out: AuditGroup[] = [];
+      let cursor: string | undefined;
+      do {
+        const r = await ju.client(who).call<{ groups: AuditGroup[]; next_cursor?: string }>('admin_audit_query', { principal: 'alice', op: 'read', until, group: true, limit: 500, ...(cursor ? { cursor } : {}) });
+        out.push(...r.groups);
+        cursor = r.next_cursor;
+      } while (cursor);
+      return out;
+    };
+    const title = (gs: AuditGroup[], id: string) => gs.filter((g) => g.doc_id === id).map((g) => g.doc_title ?? null);
+    const forAlice = await groupsOf('alice');
+    expect(title(forAlice, ju.docs.privateDoc)).toEqual([`Salary ${ju.canary.privateWord}`]);
+    for (const who of ['ops-admin', 'olga'] as const) {
+      const gs = await groupsOf(who);
+      // The logged id stays, the title does not.
+      expect(title(gs, ju.docs.privateDoc), who).toEqual([null]);
+      expect(title(gs, ju.docs.alphaReadme), who).toEqual(['Alpha readme']);
+      expect(JSON.stringify(gs), who).not.toContain(ju.canary.privateWord);
+      expect(gs.map(({ doc_title: _t, ...g }) => g), who).toEqual(forAlice.map(({ doc_title: _t, ...g }) => g));
+      // Ungrouped entries never carry a title; the logged id is there.
+      const raw = await ju.client(who).raw('admin_audit_query', { principal: 'alice', op: 'read', doc_id: ju.docs.privateDoc, until });
+      expect(raw.text).toContain(ju.docs.privateDoc);
+      expect(raw.text).not.toContain('doc_title');
+      expect(raw.text).not.toContain(ju.canary.privateWord);
+    }
+  });
+
+  // Mirrors audit-group.test.ts 'ungrouped output is 1.20: no titles, no group fields …', here against the 1.20 handler.
+  it('additive fields × audit: ungrouped audit byte-identical to 1.20', async () => {
+    const until = jh.clock.now() + 1;
+    jh.clock.advance(5_000);
+    const filters: Record<string, unknown>[] = [
+      {},
+      { limit: 7 },
+      { principal: 'alice', limit: 3 },
+      { principal: 'bob' },
+      { principal: 'no-such-principal' },
+      { op: 'read', limit: 5 },
+      { outcome: 'not_found' },
+      { space: 'proj-alpha', limit: 4 },
+      { space: 'no-such-space' },
+      { doc_id: ju.docs.privateDoc },
+      { group: false, limit: 6 },
+    ];
+    let compared = 0;
+    for (const who of ['ops-admin', 'alice', 'olga'] as const) {
+      for (const f of filters) {
+        const input = { ...f, until: new Date(until).toISOString() };
+        const pages = await allPageEnvelopes(ju.client(who), 'admin_audit_query', input);
+        const ref = audit120(jh, { ...f, until });
+        expect(pages.length, `${who} ${JSON.stringify(f)}`).toBe(ref.length);
+        for (const [i, p] of pages.entries()) {
+          expect(p.status).toBe(200);
+          expect(JSON.stringify((p.body as { result: unknown }).result), `${who} ${JSON.stringify(f)} page ${i}`).toBe(JSON.stringify(ref[i]));
+          compared += ref[i]!.entries.length;
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(100);
+  });
+
+  // Mirrors jump-catalog.test.ts 'archived space: not in spaces for bob after archiving; archived for alice …'.
+  it('jump × old-space: not in spaces for bob', async () => {
+    const before = await jump('bob', { query: 'old' });
+    expect(before.spaces).toEqual([{ slug: 'old-space', name: 'Old space' }]);
+    expect((await jump('bob', { query: 'Old space handover' })).conversations.map((c) => c.thread_id)).toEqual([ju.mail.oldSpaceToBob.thread_id]);
+    expect((await jump('bob', { query: 'Old notes' })).docs.map((d) => [d.id, d.space])).toContainEqual([ju.docs.oldDoc, 'old-space']);
+    ju.archiveOldSpace();
+    for (const query of ['old', 'old-space', 'Old space']) expect((await jump('bob', { query })).spaces, query).toEqual([]);
+    const after = await ju.client('bob').raw('jump', { query: 'old', limit: 10 });
+    expect(after.text).not.toContain('old-space');
+    expect((await jump('bob', { query: 'Old space handover' })).conversations).toEqual([]);
+    expect((await jump('bob', { query: 'Old notes' })).docs.filter((d) => d.id === ju.docs.oldDoc || d.space === 'old-space')).toEqual([]);
+    // alice (superadmin) still finds it, marked archived.
+    expect((await jump('alice', { query: 'old-space' })).spaces).toEqual([{ slug: 'old-space', name: 'Old space', archived: true }]);
+  });
 });
 
 describe('matrix: additive fields on handoff_send, handoff_inbox and read (W3), with their walks', () => {
@@ -322,11 +587,6 @@ describe('matrix: additive fields on handoff_send, handoff_inbox and read (W3), 
   afterAll(hm.teardown);
   for (const [name, check] of Object.entries(hm.cells)) it(name, check);
   for (const name of ['handoff_send', 'handoff_inbox', 'read'] as const) it(`walk ${name} (new fields): each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`, hm.walk(name));
-});
-
-describe('matrix: additive fields (W2–W5)', () => {
-  it.todo('additive fields × old-space: audit group doc_title absent for ops-admin on a proj-alpha/private/ document while the logged id stays');
-  it.todo('additive fields × audit: ungrouped audit byte-identical to 1.20');
 });
 
 // --- Human-caller walk (§9.4): as bob over REST, every new op and every op with new fields ---------------------------
