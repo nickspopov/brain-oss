@@ -18,6 +18,7 @@ import { RANDOM_ID } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
 import { buildUiWorld, DORA_RECEIVED, DORA_SENT, missingShape, NEW_OPS, type UiWorld } from '../helpers/uiworld.js';
 import type { RawResponse } from '../helpers/clients/index.js';
+import { w2Matrix } from '../helpers/matrix-w2.js';
 
 const MIN = 60 * 1000;
 const DAY = 24 * 60 * MIN;
@@ -259,28 +260,14 @@ describe('M1 personal rows are keyed by the authenticated principal (store layer
 
 // --- The matrix (§9.4): one `it` per cell; it.todo until the slice that adds the op --------------------------------
 
-describe('matrix: today (W2)', () => {
-  it.todo('today × proj-beta: no item; counts and cursor presence unchanged by proj-beta proposals');
-  it.todo('today × thread between two others: the alice-helper → alphabot message is absent');
-  it.todo('today × ext-carol / erin: both → not_found (unknown op); carol’s message to bob is listed for bob (he is the recipient)');
-  it.todo('today × mixed Guest dora: no handoff message is listed, counted, ranked or linked');
-  it.todo('today × old-indexer: its message to bob stays listed; a call with its token → 401');
-  it.todo('today × old-space: after archiving, its message and proposal leave and counts drop');
-});
-
-describe('matrix: space_pin (W2)', () => {
-  it.todo('space_pin × proj-beta: proj-beta ≡ RANDOM slug; before:proj-beta ≡ before:RANDOM');
-  it.todo('space_pin × ext-carol / erin: not_found');
-  it.todo('space_pin × old-indexer: 401');
-  it.todo('space_pin × old-space: the pin is kept in storage and not listed; the other pins stay dense 1..n');
-});
-
-describe('matrix: recents (W2)', () => {
-  it.todo('recents × proj-beta: never listed');
-  it.todo('recents × thread between two others: message documents never listed');
-  it.todo('recents × ext-carol / erin: not_found');
-  it.todo('recents × old-indexer: 401');
-  it.todo('recents × old-space: marks there are not listed after archiving');
+describe('matrix: today, space_pin, recents and the spaces fields (W2)', () => {
+  // The same checks as test/server/pins-recents.test.ts 'matrix on the W1 world' (test/helpers/matrix-w2.ts), on a
+  // world of their own: bob's pins and read marks seeded, old-space archived by the first of the last three cells.
+  const m = w2Matrix();
+  beforeAll(m.setup, 240_000);
+  afterAll(m.teardown);
+  for (const [name, check] of Object.entries(m.cells)) it(name, check);
+  for (const [name, check] of Object.entries(m.archiveCells)) it(name, check);
 });
 
 describe('matrix: digest (W4)', () => {
@@ -326,8 +313,6 @@ describe('matrix: additive fields (W2–W5)', () => {
   it.todo('additive fields × thread between two others: related_to a message of that thread from bob ≡ random');
   it.todo('additive fields × ext-carol / erin: read by carol or erin records no mark; options/due_at/related_to → invalid_input');
   it.todo('additive fields × dora: her complete read of her own handoff message records no mark; her studio message related_to a handoff message has no related entry');
-  it.todo('additive fields × ops-admin: spaces output byte-identical to 1.20');
-  it.todo('additive fields × home_of: never another principal’s home for bob; for alice only from adminPrincipalList');
   it.todo('additive fields × old-space: audit group doc_title absent for ops-admin on a proj-alpha/private/ document while the logged id stays');
   it.todo('additive fields × audit: ungrouped audit byte-identical to 1.20');
 });
