@@ -1,24 +1,41 @@
-// Search with highlighting: the snippet arrives as text with match positions; no HTML is built.
+// Search (spec §2.1 `/search?q=&space=`, §8: the phone's Search tab): the palette's list as a page — documents,
+// conversations, people, spaces and actions by name as you type (`jump`), then the document text (`search`, with match
+// highlighting from offsets; no HTML is built) for the submitted query, in all spaces or one.
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../api/client';
-import type { SearchHit } from '../api/types';
-import { AuthorLine, ErrorView, Spinner } from '../components/ui';
+import type { SearchHit, SessionPrincipal } from '../api/types';
+import { Select } from '../components/controls';
+import { tx } from '../i18n';
 import { formatTime } from '../lib/format';
 import { segments } from '../lib/highlight';
 import { routes } from '../lib/routes';
-import { Select } from '../components/controls';
-import { tx } from '../i18n';
+import { guestSpaces, ResultList, useDebounced, usePaletteGroups } from '../palette/results';
+import '../palette/palette.css';
+import { AuthorLine } from '../ui/AuthorLine';
+import { Button } from '../ui/Button';
+import { Card } from '../ui/Card';
+import { errorText, InlineError } from '../ui/InlineError';
+import { PageHead } from '../ui/PageHead';
+import { SectionHeader } from '../ui/SectionHeader';
+import { Skeleton } from '../ui/Skeleton';
+import { PHONE_QUERY, useMedia } from '../ui/useMedia';
 
-export function SearchPage() {
+const p = tx.manage.palette;
+
+export function SearchPage({ principal }: { principal: SessionPrincipal }) {
+  const id = useId();
   const [params] = useSearchParams();
   const navigate = useNavigate();
+  const phone = useMedia(PHONE_QUERY);
   const query = (params.get('q') ?? '').trim().slice(0, 256);
   const space = params.get('space') ?? '';
   const [draft, setDraft] = useState(query);
   useEffect(() => setDraft(query), [query]);
   const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
+  const typed = useDebounced(draft.trim(), 150);
+  const jumped = usePaletteGroups(typed, principal);
 
   const q = useInfiniteQuery({
     queryKey: ['search', query, space],
@@ -27,6 +44,7 @@ export function SearchPage() {
     getNextPageParam: (last) => last.next_cursor,
     enabled: query !== '',
   });
+  const guest = guestSpaces(spaces.data?.spaces);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -34,59 +52,63 @@ export function SearchPage() {
   };
 
   return (
-    <div className="max-w-[960px] px-6 py-6 space-y-4">
-      <h1 className="text-xl font-semibold">{tx.searchPage.title}</h1>
-      <form role="search" onSubmit={submit} className="flex flex-wrap gap-2">
-        <label htmlFor="search-q" className="sr-only">
-          {tx.searchPage.query}
+    <div className="lpage search-page">
+      <PageHead title={tx.searchPage.title} lede={phone ? undefined : tx.manage.search.lede} />
+      <form role="search" onSubmit={submit} className="flex flex-wrap items-center gap-2">
+        <label className="field min-w-0 flex-1" htmlFor="search-q">
+          <span className="sr-only">{tx.searchPage.query}</span>
+          <input
+            id="search-q"
+            type="search"
+            value={draft}
+            maxLength={256}
+            autoFocus={phone}
+            autoComplete="off"
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder={tx.searchPage.placeholder}
+            aria-controls={`${id}-list`}
+          />
         </label>
-        <input
-          id="search-q"
-          type="search"
-          value={draft}
-          maxLength={256}
-          onChange={(e) => setDraft(e.target.value)}
-          placeholder={tx.searchPage.placeholder}
-          className="min-w-0 flex-1 rounded-md border border-line-strong bg-raised px-3 py-2 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30"
-        />
         <label htmlFor="search-space" className="sr-only">
           {tx.common.space}
         </label>
-        <Select
-          id="search-space"
-          value={space}
-          onChange={(e) => navigate(routes.search(draft.trim() || query, e.target.value || undefined))}
-        >
+        <Select id="search-space" value={space} onChange={(e) => navigate(routes.search(draft.trim() || query, e.target.value || undefined))}>
           <option value="">{tx.searchPage.allSpaces}</option>
-          {spaces.data?.spaces.filter((s) => !s.archived || s.slug === space).map((s) => (
-            <option key={s.slug} value={s.slug}>
-              {s.name}
-            </option>
-          ))}
+          {spaces.data?.spaces
+            .filter((s) => (!s.archived || s.slug === space) && !guest.has(s.slug))
+            .map((s) => (
+              <option key={s.slug} value={s.slug}>
+                {s.name}
+              </option>
+            ))}
         </Select>
-        <button type="submit" className="rounded-md bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-800">
+        <Button type="submit" variant="primary">
           {tx.common.find}
-        </button>
+        </Button>
       </form>
-      {query === '' ? (
-        <p className="text-text-3">{tx.searchPage.enterQuery}</p>
-      ) : q.isPending ? (
-        <Spinner label={tx.searchPage.searching} />
-      ) : q.isError ? (
-        <ErrorView error={q.error} />
-      ) : (
-        <Results hits={q.data.pages.flatMap((p) => p.results)} />
+      {jumped.groups.length > 0 && (
+        <Card>
+          <ResultList id={`${id}-list`} groups={jumped.groups} query={typed} active={-1} />
+        </Card>
       )}
-      {q.hasNextPage && (
-        <button
-          type="button"
-          onClick={() => void q.fetchNextPage()}
-          disabled={q.isFetchingNextPage}
-          className="rounded-md border border-line-strong px-3 py-1.5 text-sm hover:bg-hover"
-        >
-          {q.isFetchingNextPage ? tx.common.loading : tx.searchPage.more}
-        </button>
-      )}
+      {typed !== '' && !jumped.pending && !jumped.failed && jumped.groups.every((g) => g.id === 'actions') && <p className="text-text-3">{p.nothing(typed)}</p>}
+      <section aria-label={tx.manage.search.textTitle}>
+        <SectionHeader label={tx.manage.search.textTitle} />
+        {query === '' ? (
+          <p className="text-text-3">{tx.searchPage.enterQuery}</p>
+        ) : q.isPending ? (
+          <Skeleton rows={3} label={tx.searchPage.searching} />
+        ) : q.isError ? (
+          <InlineError message={errorText(q.error)} onRetry={() => void q.refetch()} />
+        ) : (
+          <Results hits={q.data.pages.flatMap((pg) => pg.results).filter((h) => !guest.has(h.doc.space))} />
+        )}
+        {q.hasNextPage && (
+          <Button className="mt-s3" busy={q.isFetchingNextPage} busyLabel={tx.common.loading} onClick={() => void q.fetchNextPage()}>
+            {tx.searchPage.more}
+          </Button>
+        )}
+      </section>
     </div>
   );
 }
@@ -94,26 +116,26 @@ export function SearchPage() {
 export function Results({ hits }: { hits: SearchHit[] }) {
   if (hits.length === 0) return <p className="text-text-3">{tx.searchPage.nothing}</p>;
   return (
-    <ol className="space-y-3" aria-label={tx.searchPage.results}>
+    <Card as="ol" flush aria-label={tx.searchPage.results} className="hits">
       {hits.map((h) => (
-        <li key={h.doc.id} className="rounded-lg border border-line p-3">
-          <Link to={routes.doc(h.doc.space, h.doc.path)} className="font-medium text-accent hover:underline">
+        <li key={h.doc.id} className="hit">
+          <Link to={routes.doc(h.doc.space, h.doc.path)} className="ti">
             {h.doc.title || h.doc.path}
           </Link>
-          <div className="font-mono text-xs text-text-3">
+          <div className="pth t1" title={`${h.doc.space}/${h.doc.path}`}>
             {h.doc.space}/{h.doc.path}
           </div>
           {h.snippet.text && (
-            <p className="mt-1.5 text-sm break-words text-text-2">
+            <p className="sn">
               {segments(h.snippet.text, h.snippet.highlights).map((s, i) => (s.mark ? <mark key={i}>{s.text}</mark> : <span key={i}>{s.text}</span>))}
             </p>
           )}
-          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-text-3">
+          <div className="mt">
             <AuthorLine author={h.doc.author} />
             <span>{formatTime(h.doc.updated_at)}</span>
           </div>
         </li>
       ))}
-    </ol>
+    </Card>
   );
 }

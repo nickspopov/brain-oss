@@ -30,6 +30,7 @@ import { ConnectAgentPage } from './pages/manage/Connect';
 import { GroupsAdminPage } from './pages/manage/Groups';
 import { ManageLayout } from './pages/manage/ManageLayout';
 import { SettingsAdminPage } from './pages/manage/Settings';
+import { PaletteHost } from './palette/Palette';
 import { useSession } from './session';
 import { AppShell } from './ui/AppShell';
 import { ErrorView, NotFound, Spinner } from './ui/InlineError';
@@ -61,14 +62,21 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<Navigate to="/" replace />} />
-      <Route element={<AppShell principal={principal} />}>
+      <Route
+        element={
+          // The ⌘K palette (W10) over every screen of the shell.
+          <PaletteHost principal={principal}>
+            <AppShell principal={principal} />
+          </PaletteHost>
+        }
+      >
         {/* Today: the waiting list (W7, spec §6). */}
         <Route index element={<TodayPage principal={principal} />} />
         <Route path="activity" element={<ActivityRoute principal={principal} />} />
         <Route path="library" element={<SpacesPage />} />
         <Route path="library/homes" element={<SpacesPage />} />
         <Route path="library/archived" element={<SpacesPage />} />
-        <Route path="search" element={<SearchPage />} />
+        <Route path="search" element={<SearchPage principal={principal} />} />
         <Route path="inbox" element={<InboxPage />} />
         <Route path="c/:thread" element={<ThreadPage principal={principal} />} />
         <Route path="export" element={<ExportPage />} />

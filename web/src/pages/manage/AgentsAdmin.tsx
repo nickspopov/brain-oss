@@ -17,6 +17,8 @@ import { formatTime, ROLE_LABEL } from '../../lib/format';
 import { accessLine, ENGINE_ROLE, LADDER_LABEL, ladderOptions, requiresApproval } from '../../lib/roles';
 import { routes } from '../../lib/routes';
 import { managePaths } from './paths';
+import { useTopBar } from '../../ui/TopBar';
+import { ButtonLink } from '../../ui/Button';
 import { useSession } from '../../session';
 import { tx } from '../../i18n';
 
@@ -65,6 +67,7 @@ export function PeopleTabs({ active }: { active: PeopleTab }) {
 }
 
 export function PrincipalsAdminPage() {
+  useTopBar({ crumbs: [{ label: tx.shell.manage, to: managePaths.home() }, { label: tx.manage.agentsTitle }] }, []);
   const [params, setParams] = useSearchParams();
   const tab: 'agents' | 'people' = params.get('tab') === 'people' ? 'people' : 'agents';
   const showDisabled = params.get('disabled') === '1';
@@ -271,11 +274,26 @@ export function PrincipalAdminPage() {
   const { name = '', tab: rawTab } = useParams();
   const q = useQuery({ queryKey: ['admin', 'principals'], queryFn: () => admin.principalList(true) });
   const p = q.data?.principals.find((x) => x.name === name);
+  useTopBar(
+    { crumbs: [{ label: tx.shell.manage, to: managePaths.home() }, { label: tx.manage.agentsTitle, to: managePaths.agents() }, { label: p ? p.display_name || p.name : name }] },
+    [name, p?.display_name],
+  );
   const tab: PrincipalTab = rawTab === 'access' || rawTab === 'advanced' || (rawTab === 'connection' && p?.kind !== 'human') ? rawTab : 'overview';
   return (
     <AdminFrame
       title={p ? p.display_name || p.name : tx.principals.agent}
-      actions={p && <DisableButton p={p} />}
+      actions={
+        p && (
+          <>
+            {p.kind !== 'system' && (
+              <ButtonLink to={routes.person(p.name)} variant="quiet" icon="people">
+                {tx.manage.openPage}
+              </ButtonLink>
+            )}
+            <DisableButton p={p} />
+          </>
+        )
+      }
       tabs={p && p.kind !== 'system' ? <PeopleTabs active={p.kind === 'agent' ? 'agents' : 'people'} /> : undefined}
     >
       {q.isPending && <Spinner />}

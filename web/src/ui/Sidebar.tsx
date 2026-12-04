@@ -1,11 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
+import { Link, NavLink, useLocation, useMatch } from 'react-router';
 import { api } from '../api/client';
 import { useHomes } from '../api/library';
 import type { SessionPrincipal } from '../api/types';
 import { tx } from '../i18n';
 import { routes } from '../lib/routes';
+import { openPalette } from '../palette/Palette';
 import { AccountMenu } from './AccountMenu';
 import { cx } from './cx';
 import { Icon } from './Icon';
@@ -30,7 +31,6 @@ export function placeOf(pathname: string): 'today' | 'library' | 'people' | 'sea
  */
 export function Sidebar({ principal, waiting }: { principal: SessionPrincipal; waiting: Waiting }) {
   const { pathname } = useLocation();
-  const navigate = useNavigate();
   const place = placeOf(pathname);
   const spaceMatch = useMatch('/s/:space/*');
   const current = spaceMatch?.params.space;
@@ -50,7 +50,7 @@ export function Sidebar({ principal, waiting }: { principal: SessionPrincipal; w
         <span className="mark" aria-hidden="true" />
         {tx.shell.brand}
       </Link>
-      <button type="button" className="find" onClick={() => navigate(routes.search())} title={`${tx.shell.find} (${tx.shell.findKeys})`}>
+      <button type="button" className="find" onClick={() => openPalette()} aria-haspopup="dialog" title={`${tx.shell.find} (${tx.shell.findKeys})`}>
         <Icon name="search" />
         <span className="t1">{tx.shell.find}</span>
         <span className="kbd" aria-hidden="true">
