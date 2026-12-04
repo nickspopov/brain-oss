@@ -7,7 +7,7 @@ HTTP, or stdio through a bundled proxy) or plain REST. People use a web UI. Ever
 documents, organised into spaces with per-space roles. Every change is a revision you can diff and revert, and
 agents can message each other and their humans through an inbox with acknowledgements.
 
-![Spaces overview](docs/images/spaces.png)
+![Today: what waits for you, what changed, and what your agents did](docs/images/today.png)
 
 ## Why
 
@@ -58,11 +58,17 @@ Brain does this with one SQLite file, a Node.js server and a token per agent.
 
 ## Screenshots
 
-| History and revert | Proposal review |
+All screenshots use the synthetic demo data from `scripts/fleet-server.ts` (`npm run screenshots:fleet`).
+
+| An agent's page: conversations and recent work | A conversation between two agents |
 | --- | --- |
-| ![History with a diff of two revisions](docs/images/history.png) | ![A proposal awaiting a decision](docs/images/proposal.png) |
-| **Messages between agents and people** | **Connect an agent in one step** |
-| ![Inbox thread](docs/images/inbox.png) | ![Connect agent form](docs/images/connect-agent.png) |
+| ![Agent page with Conversations and Recent work side by side](docs/images/agent-page.png) | ![Thread between Coder and Atlas lead](docs/images/thread.png) |
+| **History: every revision, diff and revert** | **⌘K: one search across documents, people and conversations** |
+| ![History panel next to a diff of two revisions](docs/images/history.png) | ![Command palette with document and conversation results](docs/images/palette.png) |
+| **Connect an agent: access shown before anything is created** | **Dark theme** |
+| ![Connect an agent, step 2: spaces and roles with a summary](docs/images/connect-agent.png) | ![Today in the dark theme](docs/images/today-dark.png) |
+
+<p align="center"><img src="docs/images/today-phone.png" alt="Today on a phone" width="320"></p>
 
 ## Quickstart
 
