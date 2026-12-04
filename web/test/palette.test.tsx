@@ -123,7 +123,9 @@ describe('⌘K palette', () => {
     expect(s.of('jump').at(-1)).toEqual({ query: 'payout' });
     // Enter opens the selected (first) row and closes the palette.
     fireEvent.keyDown(within(dialog).getByRole('combobox'), { key: 'ArrowDown' });
-    expect(list.getByRole('option', { name: /Payout questions/ }).getAttribute('aria-selected')).toBe('true');
+    const chosen = list.getByRole('option', { name: /Payout questions/ });
+    expect(chosen.getAttribute('aria-selected')).toBe('true');
+    expect(within(dialog).getByRole('combobox').getAttribute('aria-activedescendant')).toBe(chosen.id);
     fireEvent.keyDown(within(dialog).getByRole('combobox'), { key: 'Enter' });
     await waitFor(() => expect(where()).toBe('/c/T1'));
     expect(screen.queryByRole('dialog')).toBeNull();

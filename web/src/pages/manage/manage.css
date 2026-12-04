@@ -58,3 +58,6 @@ input.adm-inp{height:var(--field-h);padding-block:0}
 @media (max-width:68.6875em){
   .connect{grid-template-columns:minmax(0,1fr)}
 }
+
+/* The selected task sits on --fill-active, where --text-3 is below 4.5:1 (spec §10.4 pairs --text-2 with it). */
+.manage .task.sel .ds{color:var(--text-2)}

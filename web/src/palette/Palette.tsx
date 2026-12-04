@@ -86,7 +86,7 @@ export function Palette({ principal, onClose }: { principal: SessionPrincipal; o
   }, [pathname, onClose]);
   const sel = Math.min(active, Math.max(rows.length - 1, 0));
   useEffect(() => {
-    document.getElementById(`${id}-o${sel}`)?.scrollIntoView?.({ block: 'nearest' });
+    document.getElementById(`${id}-list-o${sel}`)?.scrollIntoView?.({ block: 'nearest' });
   }, [id, sel]);
   const searchText = routes.search(query.trim() || undefined);
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -118,9 +118,9 @@ export function Palette({ principal, onClose }: { principal: SessionPrincipal; o
             role="combobox"
             aria-label={t.query}
             aria-expanded={rows.length > 0}
-            aria-controls={`${id}-list`}
+            aria-controls={rows.length > 0 ? `${id}-list` : undefined}
             aria-autocomplete="list"
-            aria-activedescendant={rows.length ? `${id}-o${sel}` : undefined}
+            aria-activedescendant={rows.length ? `${id}-list-o${sel}` : undefined}
             autoComplete="off"
             spellCheck={false}
             maxLength={200}

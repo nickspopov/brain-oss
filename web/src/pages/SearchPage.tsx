@@ -66,7 +66,7 @@ export function SearchPage({ principal }: { principal: SessionPrincipal }) {
             autoComplete="off"
             onChange={(e) => setDraft(e.target.value)}
             placeholder={tx.searchPage.placeholder}
-            aria-controls={`${id}-list`}
+            aria-controls={jumped.groups.length > 0 ? `${id}-list` : undefined}
           />
         </label>
         <label htmlFor="search-space" className="sr-only">
