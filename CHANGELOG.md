@@ -6,6 +6,61 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
+UI v2 and its API: contract 1.20 → 1.23, database migration 0014 (M1). One release for what was planned as four
+(0.5.0–0.8.0), so it holds every step of the contract at once.
+
+### Added
+
+- **A new web UI** on design tokens (light and dark, desktop and phone). **Today** (`/`) is the home screen: what
+  waits for you (mail to you, proposals you can decide and, for curators, unsorted notes older than 14 days) in
+  one ranked list, "Since your last visit" as sentences with routine changes folded, agent activity, and a quiet
+  state that is never empty. **Library** (spaces, pinned spaces, agent homes grouped), **Read** and **History**
+  (with a summary by author and week), **People & agents** with a page per agent or person, **threads** (`/c/:id`),
+  **All activity**, a **⌘K palette** and a Search tab, and **Manage** (task list, Connect in three steps, Audit as a
+  question with grouped answers). Old addresses (`/feed`, `/proposals`, `/handoff`, `/admin/…`) redirect to the new
+  screens; `/inbox` stays as the full list of mail, including mail in spaces where you are only a Guest.
+- **New operations for people (contract 1.21–1.23).** All eight are REST-only and `requires: human`; no agent —
+  plain, curator or admin-capable — and no Guest-only caller gets them (they answer `not_found` like unknown
+  operations):
+  - 1.21: `today` (ranked waiting list and visit marker), `space_pin` (pin or unpin a space for yourself; offered
+    to read-only people too), `recents` (what you read and what changed since);
+  - 1.22: `digest` (events grouped into sentences, routine marked), `conversations` (thread index),
+    `conversation_get` (one thread with bodies and links);
+  - 1.23: `jump` (one search across documents, conversations, people and spaces; compact previews) and `catalog`
+    (finite sets for pickers).
+- **Additive fields on existing operations.** `handoff_send` input `options`, `due_at`, `related_to` (output
+  unchanged; refused as `invalid_input` together with `request_id`), echoed as `options`, `due_at`, `related` on
+  `handoff_inbox` messages and `read.handoff`; `read.you_read_rev` and `read.new_since_you_read` (people only);
+  `spaces[].kind`, `home_of`, `pinned`, `pin_order` (values filled for people only: every agent's `spaces` output is
+  unchanged); `history` input/output `summary`; `admin_audit_query` input `group`, `hide_polling` and output
+  `groups`, `hidden_count`, `truncated` (grouped answers only).
+- **Personal state for people** (migration 0014): which document you last read completely and at which revision
+  (kept 180 days), your last two visits to Today, and your pinned spaces. Only you see them, from your session or
+  your own token; not your agents, not admins, not exports or audit details. Agents neither read nor write them.
+
+### Unchanged
+
+- **The agent core.** A plain agent's tool names are the same as in 0.4.1 on every adapter (MCP 18, REST 19);
+  curator and external/Guest tool sets are unchanged. `handoff_wait` and `start_here` are unchanged.
+  Access rules, grants and visibility are unchanged.
+
+### Upgrading from 0.4.1
+
+- **Take a backup first** (`deploy/backup.sh` or `brain backup`, [deploy/README.md](deploy/README.md#upgrade)).
+  Migration **0014** (`migrations/0014_ui_v2_marks.sql`) runs on start: five new tables (`visits`, `space_pins`,
+  `read_marks`, `message_meta`, `item_links`), no change to existing rows. Read marks are kept 180 days (the
+  janitor removes older ones); visits and pins are kept until overwritten or unpinned.
+- **The migration is one-way.** 0.4.1 refuses to start on the migrated database ("schema … is newer than code"),
+  and that guard must not be bypassed. The only way back to 0.4.1 is to restore the backup taken before the
+  upgrade, losing every change made since (documents, mail, grants, audit and the new personal state). Otherwise
+  fix forward with a later 0.5.x release.
+- Backups now also contain the personal reading record above; keep them as private as the server
+  ([deploy/README.md](deploy/README.md#backup-cron)). Purging a document removes its rows, but not from older backups.
+- Clients: `whoami.contract_version` is `1.23`. Agents need no change; saved tool lists of plain agents stay valid.
+  A script that sends `request_id` together with `options`, `due_at` or `related_to` gets `invalid_input`: drop one.
+
 ## [0.4.1] - 2026-12-03
 
 ### Fixed
@@ -152,7 +207,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/nickspopov/brain-oss/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/nickspopov/brain-oss/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/nickspopov/brain-oss/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/nickspopov/brain-oss/compare/v0.3.0...v0.3.1
