@@ -1,0 +1,13 @@
+/* The thread (W9). Tokens only. */
+.thread{min-width:0}
+.th-meta{display:flex;align-items:center;flex-wrap:wrap;gap:var(--gap-inline) var(--s2);margin-top:var(--s3);font:var(--t-ui);color:var(--text-2);min-width:0}
+.th-meta .pair{align-self:center;margin-top:0}
+.thread .daysep:first-of-type{margin-top:var(--s5)}
+.thread-reply{margin-top:var(--s6)}
+.thread-acts{display:flex;gap:var(--s2);flex-wrap:wrap}
+.thread-more{font:var(--t-small);margin-top:var(--s1)}
+.thread-page .rail .r .ic .pair{margin-top:0}
+@media (max-width:45em){
+  .thread-reply{position:sticky;bottom:0;z-index:3;margin:var(--s5) calc(-1*var(--s4)) 0;padding:var(--s2) var(--s4);background:var(--bg-canvas);border-top:1px solid var(--line)}
+  .thread-reply .reply{margin-top:var(--s2)}
+}

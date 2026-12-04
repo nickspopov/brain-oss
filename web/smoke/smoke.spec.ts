@@ -199,20 +199,23 @@ test('connect agent: bundle once, Connected only after the agent calls, negative
 });
 
 test('feed with the attention filter', async ({ page }) => {
+  // UI v2 (W9): /feed is All activity (/activity); "Needs attention" is the Flagged filter (kind=flagged); events are
+  // rows (li.ev) of days; a flagged edit says "Flagged for review".
   await login(page, '/feed');
-  await expect(page.getByTestId('feed-item').first()).toBeVisible();
-  await page.getByRole('checkbox', { name: 'Needs attention' }).check();
-  await expect(page).toHaveURL(/attention=1/);
-  const item = page.getByTestId('feed-item').filter({ hasText: 'Soup' });
+  await expect(page).toHaveURL(/\/activity/);
+  await expect(page.locator('main li.ev').first()).toBeVisible();
+  await page.getByRole('group', { name: 'Activity filters' }).getByRole('button', { name: 'Flagged' }).click();
+  await expect(page).toHaveURL(/kind=flagged/);
+  const item = page.locator('main li.ev').filter({ hasText: 'Soup' });
   await expect(item).toBeVisible();
-  await expect(item.getByText('needs attention')).toBeVisible();
-  await expect(page.getByTestId('feed-item').filter({ hasText: 'Welcome' })).toHaveCount(0);
+  await expect(item.getByText(/Flagged for review/)).toBeVisible();
+  await expect(page.locator('main li.ev').filter({ hasText: 'Welcome' })).toHaveCount(0);
   await a11y(page, 'feed');
   // Dark theme (the default theme follows the system): contrast without serious findings too.
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.reload();
   await expect(page.locator('html')).toHaveClass(/dark/);
-  await expect(page.getByTestId('feed-item').filter({ hasText: 'Soup' })).toBeVisible();
+  await expect(page.locator('main li.ev').filter({ hasText: 'Soup' })).toBeVisible();
   await a11y(page, 'feed (dark)');
 });
 

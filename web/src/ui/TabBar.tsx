@@ -9,13 +9,13 @@ import { WaitingCount } from './WaitingCount';
 import type { Waiting } from './useWaiting';
 
 /** Phone tab bar (≤ 720 px): Today (count) · Library · People & agents · Search. Inbox, Manage and Account are in the avatar menu. */
-export function TabBar({ principal, waiting }: { principal: SessionPrincipal; waiting: Waiting }) {
+export function TabBar({ waiting }: { principal: SessionPrincipal; waiting: Waiting }) {
   const { pathname } = useLocation();
   const place = placeOf(pathname);
   const tabs: { key: ReturnType<typeof placeOf>; to: string; icon: IconName; label: string }[] = [
     { key: 'today', to: routes.home(), icon: 'today', label: tx.shell.today },
     { key: 'library', to: routes.library(), icon: 'library', label: tx.shell.library },
-    ...(principal.admin ? [{ key: 'people' as const, to: routes.people(), icon: 'people' as const, label: tx.shell.people }] : []),
+    { key: 'people', to: routes.people(), icon: 'people', label: tx.shell.people },
     { key: 'search', to: routes.search(), icon: 'search', label: tx.shell.search },
   ];
   return (

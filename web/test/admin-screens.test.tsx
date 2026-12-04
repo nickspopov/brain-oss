@@ -353,9 +353,11 @@ describe('access to the admin section', () => {
     expect(within(nav).getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/manage');
     // One navigation: no tab bar duplicating the sidebar.
     expect(screen.queryByRole('navigation', { name: 'Administration' })).toBeNull();
-    // The link reaches the People & agents list.
+    // The link reaches the People & agents list (W9's screen at /people; the administrators' list stays at /admin/agents
+    // until W10, see redirects.test.tsx).
     fireEvent.click(within(nav).getByRole('link', { name: 'People & agents' }));
-    expect(await screen.findByRole('navigation', { name: 'People & agents sections' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: 'People & agents' })).toBeTruthy();
+    expect(within(nav).getByRole('link', { name: 'People & agents' }).getAttribute('aria-current')).toBe('page');
   });
 });
 

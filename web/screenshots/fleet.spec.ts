@@ -152,7 +152,7 @@ test('owner tour', async ({ page }, info) => {
     await visit('/', 'home', 'Today, quiet state (W7): nothing waits; handled this week, Since …, the rail.');
     await visit('/inbox', 'inbox', 'Inbox, quiet seed: nothing open for the owner.');
     await visit('/proposals', 'proposals', 'Old /proposals → Today’s proposals (/?only=proposals), quiet seed: none open.');
-    await visit('/feed', 'feed', 'Activity feed, quiet seed.');
+    await visit('/feed', 'feed', 'Old /feed → All activity (W9), quiet seed.');
     await visit('/s/agent-steward', 'agent-home', 'An agent home (agent-steward), quiet seed: old notes sorted out of unsorted/.');
   } else {
     await visit('/', 'home', 'Today (W7): the waiting list, Since your last visit, Changed documents, Agent activity.');
@@ -192,20 +192,44 @@ test('owner tour', async ({ page }, info) => {
     }, '/s/proj-hive/history/backlog.md');
     await visit('/s/proj-hive/history/backlog.md?since=37', 'history-since', 'History from the read mark: what changed since revision 37 (W8, ?since=).');
     await visit('/s/proj-atlas/edit/round-2/retro-2026-11-28.md', 'editor', 'Editor on the Russian document.');
-    await visit('/feed', 'feed', 'Activity feed.');
-    await visit('/feed?attention=1', 'feed-attention', 'Activity feed: needs attention.');
+    // W9 (for W11): /feed is All activity now (/activity); attention=1 is kind=flagged.
+    await visit('/feed', 'feed', 'Old /feed → All activity (W9): days of sentences, routine folded.');
+    await visit('/feed?attention=1', 'feed-attention', 'Old /feed?attention=1 → All activity, kind=flagged (W9).');
     // W7 (for W11): /proposals is Today's proposals now; a proposal opens from its row's “Open document”.
     await visit('/proposals', 'proposals', 'Old /proposals → Today’s proposals (/?only=proposals): the open ones, decided in place.');
     await step('proposal-detail', 'A proposal with its diff (long path), from Today’s “Open document”.', async () => {
       await page.locator('main li.w').filter({ hasText: /onboarding/i }).first().getByRole('link', { name: 'Open document' }).click();
     }, '/proposals');
-    await visit('/proposals?status=accepted', 'proposals-decided', 'Old /proposals?status=accepted → All activity’s proposals by status (W7 until W9).');
+    await visit('/proposals?status=accepted', 'proposals-decided', 'Old /proposals?status=accepted → the proposals by status (W7’s list; with a status All activity keeps it, W9).');
     await visit('/search?q=payout', 'search', 'Search “payout” across spaces.');
     await visit('/admin/agents', 'agents', 'People & agents: the agents list.');
     await visit('/admin/agents/coder', 'agent-page', 'An agent’s page (coder): overview.');
     await visit('/admin/agents/coder/access', 'agent-access', 'An agent’s page → Access.');
     await visit('/admin/agents/ext-oskar-agent', 'agent-external', 'The external agent.');
     await visit('/admin/agents/old-indexer', 'agent-disabled', 'The disabled agent.');
+    // W9 (for W11): People & agents, the agent / person page (both blocks; tabs below 1100 px), the thread.
+    await visit('/people', 'people', 'People & agents (W9): Agents · Outside agents · People · Disabled; filter and pills.');
+    await visit('/people/coder', 'person', 'Agent page (W9): hero, three facts, Conversations | Recent work (tabs on a phone).');
+    await visit('/people/coder?tab=work', 'person-work', 'Agent page with ?tab=work (W9): Recent work selected (the phone and medium tab).');
+    if (!phone) {
+      await step('person-medium', 'Agent page at 1000 px (W9): the two blocks become tabs (Segmented).', async () => {
+        await page.setViewportSize({ width: 1000, height: 900 });
+        await page.waitForTimeout(200);
+      }, '/people/coder');
+      await page.setViewportSize({ width: 1440, height: 900 });
+    }
+    await visit('/people/ext-oskar-agent', 'person-outside', 'The outside agent’s page (W9): messages only, no Writes-in fact.');
+    await visit('/people/old-indexer', 'person-disabled', 'The disabled agent’s page (W9): “Disabled on …”, no Message.');
+    await visit('/people/coder/conversations', 'person-conversations', 'All conversations of coder (W9), state filter.');
+    await step('thread', 'Thread (W9): coder ↔ atlas-lead, 7 messages, the owner is an observer (observer note).', async () => {
+      await page.locator('main a[href^="/c/"]').filter({ hasText: /How did you run design round 2/ }).first().click();
+      await expect(page.getByRole('heading', { level: 1, name: /How did you run design round 2/ })).toBeVisible();
+    }, '/people/coder/conversations');
+    await step('thread-reply', 'Thread (W9) where the owner is a party: Reply open (Composer).', async () => {
+      await page.locator('main a[href^="/c/"]').filter({ hasText: /Fix the screenshot tour/ }).first().click();
+      await page.getByRole('button', { name: 'Reply' }).click();
+      await page.getByRole('textbox', { name: /^Reply to / }).fill('Thanks — it is green again on main.');
+    }, '/people/coder/conversations');
     await visit('/admin/groups', 'groups', 'Groups.');
     await visit('/admin/audit', 'audit', 'Audit: newest rows (the owner’s own page loads in this tour come first).');
     await visit('/admin/audit?principal=coder', 'audit-by-agent', 'Audit filtered by principal: “what did coder do”.');
