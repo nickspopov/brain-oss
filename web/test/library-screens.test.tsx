@@ -145,8 +145,10 @@ describe('library: space list', () => {
     renderAt('/library');
     expect(await screen.findByRole('heading', { level: 1, name: 'Spaces' })).toBeTruthy();
     expect(screen.getByText('Pick a space on the left to see what is in it.')).toBeTruthy();
-    // No pins without `space_pin` (contract 1.21): no Pinned section, the list is “Spaces · 2”.
-    await waitFor(() => expect(s.of('space_pin')).toHaveLength(1));
+    // No pins without `space_pin` (contract 1.21, learnt from whoami): no Pinned section, the list is “Spaces · 2”.
+    // The check never calls `space_pin` itself (a write op; the 0.5.0 probe fired it on every load).
+    await waitFor(() => expect(s.of('whoami')).toHaveLength(1));
+    expect(s.of('space_pin')).toEqual([]);
     expect(screen.queryByText('Pinned')).toBeNull();
     expect(within(screen.getByRole('list', { name: 'Spaces' })).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/s/handoff', '/s/recipes']);
   });
@@ -160,6 +162,7 @@ describe('library: space list', () => {
     const s = fakeServer({
       ops: {
         spaces: () => ({ spaces: pinned }),
+        whoami: () => ({ contract_version: '1.21', server_version: 'x', principal: { id: 'A', name: 'alice', kind: 'human', trust: 'admin' }, spaces: [] }),
         space_pin: (i) => {
           if (!('space' in i)) throw new Error('invalid_input');
           return { space: i.space, pinned: i.pinned };

@@ -3,27 +3,19 @@
 // read mark of 1.21, the history summary of 1.22) are feature-checked: absent → the UI hides them.
 import { useQuery } from '@tanstack/react-query';
 import { admin, api, ApiError, call, type DocRef } from './client';
+import { fetchLevel } from './today';
 import type { AdminPrincipal, HistoryOut, ReadOut, RevInfo, SpaceInfo, WhoamiOut } from './types';
 
 // ------------------------------------------------------------------ feature checks
 
 /**
- * Whether the server has an operation: it is called with an input its schema refuses, so nothing runs; an unknown
- * operation answers `not_found`, a known one `invalid_input` (or anything else).
+ * `space_pin` (contract 1.21): pins in Library and the sidebar. Feature-checked by `whoami.contract_version` ≥ 1.21,
+ * the one level query Today uses too — never by calling the op: a feature check must not call a write op (an empty
+ * `space_pin` was refused, but it was still a write call on every load, and the audit showed it).
  */
-async function hasOp(op: string): Promise<boolean> {
-  try {
-    await call(op, {});
-    return true;
-  } catch (e) {
-    return !(e instanceof ApiError && (e.code === 'not_found' || e.code === 'network'));
-  }
-}
-
-/** `space_pin` (contract 1.21): pins in Library and the sidebar. */
 export function usePinsAvailable(): boolean {
-  const q = useQuery({ queryKey: ['feature', 'space_pin'], queryFn: () => hasOp('space_pin'), staleTime: Infinity, retry: false });
-  return q.data === true;
+  const q = useQuery({ queryKey: ['today', 'level'], queryFn: fetchLevel, staleTime: Infinity });
+  return q.data?.today === true;
 }
 
 export const pinSpace = (input: { space: string; pinned: boolean; before?: string }) => call<{ space: string; pinned: boolean }>('space_pin', input);
