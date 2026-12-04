@@ -9,7 +9,8 @@ import type { PrincipalRow, SpaceRow } from '../store/types.js';
 import { readTextBlob } from './blobs.js';
 import type { Core } from './context.js';
 import { iso } from './docview.js';
-import { atLeast, contextForRow, isMessageOnly, roleAt, visibleSpaces, type AccessContext } from './guard.js';
+import { OpError } from './errors.js';
+import { atLeast, contextForRow, isMessageOnly, readableDocsFilter, requireDoc, roleAt, visibleSpaces, type AccessContext } from './guard.js';
 import { AGENTS_DIR, closestName, HANDOFF_SPACE, isInboxSpace, recipientNote } from './handoff.js';
 import { pathKey } from './paths.js';
 
@@ -279,6 +280,95 @@ function visible(ctx: AccessContext, where: string, params: unknown[], order = '
     const space = ctx.snapshot.spaceById.get(r.space_id);
     return space !== undefined && atLeast(roleAt(ctx, space, r.path_key, r.doc_id), 'read');
   });
+}
+
+// --- The new mail views (1.22: conversations, conversation_get; also today, digest, jump) ----------------------------
+// Every new mail view reads mail only in inbox spaces that are in the caller's visibleSpaces: a space where the caller
+// is message-only (Guest, external) is skipped before anything is counted, ranked or paged, as if it held no mail
+// (spec §9.0.2g). There the caller keeps exactly its 1.20 surface (handoff_inbox, read, handoff_ack).
+
+/** Inbox spaces whose mail the new views read for this caller: visible inbox spaces, never message-only ones. */
+export function mailViewSpaceIds(ctx: AccessContext, only?: string): string[] {
+  return inboxSpacesOf(ctx)
+    .filter((s) => !isMessageOnly(ctx, s) && (only === undefined || s.id === only))
+    .map((s) => s.id);
+}
+
+/**
+ * The one authoritative live-read eligibility check of the new mail views (conversations, conversation_get, jump):
+ * the exact document id through `requireDoc(ctx, {id}, 'read')` — the live head, the caller's role on that document —
+ * without reading its blob. Every row of these views passes it before it is matched, grouped, counted, ranked, paged
+ * or used for a header, a link or a snippet; a refused row is absent (no placeholder, no count, no cursor position).
+ * An access refusal (`not_found`, `forbidden`) is `false`; anything else — a storage fault — is thrown, never turned
+ * into an absence. Callers run it inside one read transaction (one consistent view, the same as the body reader's).
+ */
+export function liveReadable(ctx: AccessContext, row: Pick<MessageListRow, 'doc_id'>): boolean {
+  try {
+    const access = requireDoc(ctx, { id: row.doc_id }, 'read');
+    return access.doc.id === row.doc_id && access.doc.deleted_at === null;
+  } catch (err) {
+    if (err instanceof OpError && (err.code === 'not_found' || err.code === 'forbidden')) return false;
+    throw err;
+  }
+}
+
+/**
+ * Rows of `visible()` restricted to the mail-view spaces (one `visible()` call per space), ordered by id = id_at, id.
+ * The candidate SQL already carries the established read predicate (`readableDocsFilter`: the caller's grants and the
+ * mail rule — other people's mail only for a space Admin), so another pair's mail in a shared inbox is never
+ * materialized for an unrelated reader; `visible()` still applies `roleAt` to every row it returns.
+ */
+function eligible(ctx: AccessContext, where: string, params: unknown[], only?: string): MessageListRow[] {
+  const rows: MessageListRow[] = [];
+  for (const id of mailViewSpaceIds(ctx, only)) {
+    const readable = readableDocsFilter(ctx, [id]);
+    // Appended row by row, never `rows.push(...part)`: a large space would exceed the engine's argument limit. A row
+    // the exact live-read check refuses is dropped here, before anything is matched, grouped, counted or paged.
+    for (const r of visible(ctx, `(${where}) AND (${readable.sql})`, [...params, ...readable.params], 'm.doc_id', id)) {
+      if (liveReadable(ctx, r)) rows.push(r);
+    }
+  }
+  // A ULID orders by its time first, so ordering by id is ordering by (id_at, id).
+  return rows.sort((a, b) => (a.doc_id < b.doc_id ? -1 : a.doc_id > b.doc_id ? 1 : 0));
+}
+
+/**
+ * The visible messages of one thread for the new views, oldest first (id_at, then id); empty ≡ missing. This is the
+ * §9.3.6 helper itself: `threadMessages(ctx, thread_id)` without the spaces that are message-only for the caller and
+ * without rows the exact live-read check refuses (`liveReadable`; the same eligibility as `threadsFor`, which
+ * `eligible()` narrows in SQL as well).
+ */
+export function messagesIn(ctx: AccessContext, threadId: string): MessageListRow[] {
+  const spaces = new Set(mailViewSpaceIds(ctx));
+  return threadMessages(ctx, threadId)
+    .filter((r) => spaces.has(r.space_id) && liveReadable(ctx, r))
+    .sort((a, b) => (a.doc_id < b.doc_id ? -1 : a.doc_id > b.doc_id ? 1 : 0));
+}
+
+export interface ThreadGroup {
+  thread_id: string;
+  /** The eligible messages of the thread, oldest first (id_at, then id). */
+  rows: MessageListRow[];
+}
+
+/**
+ * Threads of the caller's eligible mail (optionally one space; `match`: a case-insensitive substring of a visible
+ * message's subject), each with only its eligible rows. Unordered; callers order and page.
+ */
+export function threadsFor(ctx: AccessContext, filter: { spaceId?: string | undefined; match?: string | undefined } = {}): ThreadGroup[] {
+  const groups = new Map<string, MessageListRow[]>();
+  for (const r of eligible(ctx, '1 = 1', [], filter.spaceId)) {
+    const g = groups.get(r.thread_id);
+    if (g) g.push(r);
+    else groups.set(r.thread_id, [r]);
+  }
+  const needle = filter.match?.trim().toLowerCase();
+  const out: ThreadGroup[] = [];
+  for (const [thread_id, rows] of groups) {
+    if (needle && !rows.some((r) => r.title.toLowerCase().includes(needle))) continue;
+    out.push({ thread_id, rows });
+  }
+  return out;
 }
 
 const WAITING_SQL = '(m.received_rev IS NULL OR m.received_rev < m.content_rev)';
