@@ -6,6 +6,18 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-04
+
+Web UI only. Contract 1.23 and the database are unchanged; no migration.
+
+### Fixed
+
+- Avatar initials use letters and digits only: "Ops (resident)" shows OR, not "O(".
+
+### Changed
+
+- README screenshots show UI v2, taken from the synthetic demo seed (`npm run screenshots:fleet`).
+
 ## [0.5.1] - 2026-12-04
 
 Fixes from the 0.5.0 acceptance run, all in the web UI. Contract 1.23 and the database are unchanged; no migration.
@@ -225,7 +237,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/nickspopov/brain-oss/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/nickspopov/brain-oss/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/nickspopov/brain-oss/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/nickspopov/brain-oss/compare/v0.4.0...v0.4.1
