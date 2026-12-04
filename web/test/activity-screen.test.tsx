@@ -110,7 +110,8 @@ describe('All activity (/activity)', () => {
     const plan = days.getByRole('link', { name: 'Plan' });
     expect(plan.getAttribute('href')).toBe('/s/hive/d/notes/plan.md');
     expect(plan.closest('p')!.textContent).toBe('bob wrote Plan in Hive.');
-    expect(days.getByText('Flagged for review')).toBeTruthy();
+    expect(days.getByText(/Flagged for review/)).toBeTruthy();
+    expect(days.getByRole('link', { name: 'history' }).getAttribute('href')).toBe('/s/hive/history/notes/plan.md');
     // Today's edit of Backlog follows an agent edit: routine, folded at the end of the day (the day has a notable event).
     const folded = days.getByRole('button', { name: /1 routine event · coder edited Backlog/ });
     expect(folded.getAttribute('aria-expanded')).toBe('false');
@@ -175,10 +176,137 @@ describe('All activity (/activity)', () => {
     const days = within(await screen.findByRole('region', { name: 'Days' }));
     await waitFor(() => expect(days.getByRole('link', { name: 'Backlog' }).closest('p')!.textContent).toBe('ops edited Backlog in Hive 3 times.'));
     expect(days.getByRole('link', { name: 'Shared calendar' }).getAttribute('href')).toBe('/c/M9');
+    // A mail event names its conversation once; its actor has no kind, only the outside marker (outline avatar).
+    expect(days.getByRole('link', { name: 'Shared calendar' }).closest('p')!.textContent).toBe('ext-bot wrote in Shared calendar.');
     const d = s.of('digest')[0]!;
     expect(d).toMatchObject({ author: 'ops', kinds: ['docs'] });
     expect(typeof d.tz).toBe('string');
     expect((d.until as number) - (d.since as number)).toBeLessThanOrEqual(31 * DAY);
     expect(s.of('activity')).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------- ported from review-screens.test.tsx · change feed
+// The v0.4.1 feed's screen tests, moved with All activity (W9). Each old assertion is kept against the new screen (W9-NOTES
+// lists them one by one): the feed's `activity` paging by `before` is the fallback's paging, now 100 per page.
+
+const author = (name: string, trust: 'admin' | 'trusted' | 'limited' = 'trusted') => ({ name, kind: 'agent' as const, trust });
+function change(n: number, over: Record<string, unknown> = {}) {
+  return {
+    rev: 1,
+    kind: 'update',
+    author: author('alice-helper'),
+    via: 'mcp',
+    message: `edit ${n}`,
+    // Newest first, as `activity` returns them: item n is n minutes old.
+    created_at: ago((n + 1) * MIN),
+    size: 10,
+    content_hash: 'h',
+    purged: false,
+    attention: false,
+    doc: { id: `D${n}`, space: 'shared', path: `notes/n${n}.md`, title: `Note ${n}` },
+    ...over,
+  };
+}
+const FEED_SPACES = [
+  { slug: 'shared', name: 'Shared', description: '', role: 'admin', review_mode: 'off', executable: false, protected_paths: [] },
+  { slug: 'recipes', name: 'Recipes', description: '', role: 'read', review_mode: 'off', executable: true, protected_paths: [] },
+];
+function feedServer(feed: ReturnType<typeof change>[]) {
+  /** The fake server's cursor is just an index; the real one is opaque. */
+  const page = <X,>(xs: X[], cursor: unknown, limit: number) => {
+    const at = typeof cursor === 'string' && cursor ? Number(cursor) : 0;
+    return { items: xs.slice(at, at + limit), next: at + limit < xs.length ? String(at + limit) : undefined };
+  };
+  return fakeServer(ALICE, {
+    whoami: whoami(),
+    spaces: () => ({ spaces: FEED_SPACES }),
+    list: () => ({ entries: [] }),
+    admin_principal_list: () => ({ principals: [] }),
+    handoff_recipients: () => ({ recipients: [] }),
+    handoff_inbox: () => ({ box: 'all', principal: 'alice', counts: {}, more: false, messages: [] }),
+    proposal_list: () => ({ proposals: [] }),
+    activity: (i) => {
+      let xs = feed;
+      if (i.space) xs = xs.filter((x) => x.doc.space === i.space);
+      if (i.author) xs = xs.filter((x) => x.author.name === i.author);
+      const r = page(xs, i.before, Number(i.limit ?? 50));
+      return { items: r.items, ...(r.next ? { next_cursor: r.next } : {}) };
+    },
+  });
+}
+const feedList = () => screen.findByRole('region', { name: 'Days' });
+/** Event rows (not the folded routine lines). */
+const rows = (list: HTMLElement) => [...list.querySelectorAll('li.ev')] as HTMLElement[];
+
+describe('All activity: the change feed’s tests (ported)', () => {
+  it('shows who, what, where with links; Today links to All activity', async () => {
+    feedServer([change(1, { attention: true, doc: { id: 'D1', space: 'recipes', path: 'r/soup.md', title: 'Soup' } }), change(2, { kind: 'delete' })]);
+    renderAt('/feed');
+    const list = await feedList();
+    await waitFor(() => expect(rows(list)).toHaveLength(2));
+    const [first, second] = rows(list);
+    expect(within(first!).getByText('alice-helper')).toBeTruthy();
+    expect(within(first!).getByText(/Flagged for review/)).toBeTruthy();
+    expect(within(first!).getByRole('link', { name: 'Soup' }).getAttribute('href')).toBe('/s/recipes/d/r/soup.md');
+    expect(within(first!).getByRole('link', { name: 'history' }).getAttribute('href')).toBe('/s/recipes/history/r/soup.md');
+    // A deleted document links to the trash, not to a page that doesn't exist.
+    expect(within(second!).getByRole('link', { name: 'Note 2' }).getAttribute('href')).toBe('/s/shared/trash');
+    // /feed redirects to All activity; Today links to it (“All activity →”), and the link leads back here.
+    expect(where()).toBe('/activity');
+    const nav = screen.getByRole('complementary', { name: 'Navigation' });
+    fireEvent.click(within(nav).getByRole('link', { name: 'Today' }));
+    // W7: Today links to All activity from “Since …” and from Agent activity; every such link goes there.
+    const links = await screen.findAllByRole('link', { name: /All activity/ });
+    for (const a of links) expect(a.getAttribute('href')).toBe('/activity');
+    const toActivity = links[0]!;
+    fireEvent.click(toActivity);
+    await waitFor(() => expect(rows(screen.getByRole('region', { name: 'Days' }))).toHaveLength(2));
+    expect(where()).toBe('/activity');
+  });
+
+  it('space and author filters go to the server and into the address', async () => {
+    const s = feedServer([change(1), change(2, { author: author('alphabot', 'limited'), doc: { id: 'D2', space: 'recipes', path: 'x.md', title: 'X' } })]);
+    renderAt('/feed');
+    await feedList();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Space' }), { target: { value: 'recipes' } });
+    await waitFor(() => expect(s.of('activity').at(-1)).toMatchObject({ space: 'recipes' }));
+    fireEvent.change(screen.getByLabelText('Person or agent'), { target: { value: ' alphabot ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    await waitFor(() => expect(s.of('activity').at(-1)).toEqual({ space: 'recipes', author: 'alphabot', limit: 100 }));
+    expect(where()).toBe('/activity?space=recipes&author=alphabot');
+    await waitFor(() => expect(rows(screen.getByRole('region', { name: 'Days' }))).toHaveLength(1));
+  });
+
+  it('opens with filters from the address; “Reset” clears them', async () => {
+    const s = feedServer([change(1)]);
+    renderAt('/feed?space=shared&author=alice-helper');
+    await waitFor(() => expect(s.of('activity')[0]).toEqual({ space: 'shared', author: 'alice-helper', limit: 100 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset' }));
+    await waitFor(() => expect(s.of('activity').at(-1)).toEqual({ limit: 100 }));
+  });
+
+  it('“flagged” keeps reading pages until it finds flagged items; pagination by before', async () => {
+    // 120 ordinary edits, then 2 flagged: the first page (100) has none.
+    const feed = [...Array.from({ length: 120 }, (_, n) => change(n)), change(500, { attention: true }), change(501, { attention: true })];
+    const s = feedServer(feed);
+    renderAt('/feed?attention=1');
+    const list = await feedList();
+    await waitFor(() => expect(rows(list)).toHaveLength(2));
+    expect(within(list).getByText('Events looked at: 122.', { exact: false })).toBeTruthy();
+    const befores = s.of('activity').map((i) => i.before);
+    expect(befores).toEqual([undefined, '100']);
+    // End of the feed: no "more" button.
+    expect(screen.queryByRole('button', { name: /Show earlier/ })).toBeNull();
+  });
+
+  it('without the flagged filter: “Show earlier” loads the next page', async () => {
+    const s = feedServer(Array.from({ length: 160 }, (_, n) => change(n)));
+    renderAt('/feed');
+    const list = await feedList();
+    await waitFor(() => expect(rows(list)).toHaveLength(100));
+    fireEvent.click(screen.getByRole('button', { name: /Show earlier/ }));
+    await waitFor(() => expect(rows(screen.getByRole('region', { name: 'Days' }))).toHaveLength(160));
+    expect(s.of('activity').at(-1)).toMatchObject({ before: '100' });
   });
 });

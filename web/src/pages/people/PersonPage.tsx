@@ -3,20 +3,23 @@
 // work; below 1100 px a Segmented switches them (`?tab=work` keeps Recent work across reload and back).
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
-import { useParams, useSearchParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import {
   DAY_MS,
   fetchLevel,
   loadConnection,
   loadConversations,
   loadEvents,
+  loadEventsPage,
   loadHomeUnsorted,
   loadPeople,
   loadPerson,
   toMs,
   type DigestKind,
+  type EventsPage,
   type Person,
 } from '../../api/people';
+import { api } from '../../api/client';
 import type { SessionPrincipal } from '../../api/types';
 import { tx } from '../../i18n';
 import { routes } from '../../lib/routes';
@@ -33,7 +36,7 @@ import { SectionHeader } from '../../ui/SectionHeader';
 import { Skeleton } from '../../ui/Skeleton';
 import { useTopBar } from '../../ui/TopBar';
 import { MessageSheet } from './MessageSheet';
-import { ago, ConvRow, EventDays, mergeDays, shortDate, useSpaceNames, whoFrom } from './shared';
+import { ago, avatarName, ConvRow, EventDays, mergeDays, shortDate, useSpaceNames, whoFrom } from './shared';
 import './people.css';
 
 const t = tx.people.person;
@@ -41,7 +44,7 @@ type Tab = 'conv' | 'work';
 type WorkKind = 'all' | 'docs' | 'mail' | 'notes';
 const WORK_KINDS: Record<WorkKind, DigestKind[] | undefined> = { all: undefined, docs: ['docs', 'proposals'], mail: ['mail'], notes: ['notes'] };
 const WINDOW = 30 * DAY_MS;
-const MAX_WINDOWS = 12;
+const MAX_PAGES = 12;
 const CONV_ROWS = 6;
 
 export function PersonPage({ principal }: { principal: SessionPrincipal }) {
@@ -78,10 +81,16 @@ export function PersonPage({ principal }: { principal: SessionPrincipal }) {
   const workQ = useInfiniteQuery({
     queryKey: ['people', 'work', name, kind, !!level.data?.v22],
     enabled: level.isSuccess,
-    initialPageParam: { until: now, cursor: undefined as string | undefined },
+    initialPageParam: { until: now } as EventsPage,
     queryFn: ({ pageParam }) =>
-      loadEvents(level.data!, { author: name, since: pageParam.until - WINDOW, until: pageParam.until, limit: 100, ...(WORK_KINDS[kind] ? { kinds: WORK_KINDS[kind] } : {}), ...(pageParam.cursor ? { cursor: pageParam.cursor } : {}) }).then((out) => ({ ...out, until: pageParam.until })),
-    getNextPageParam: (last, pages) => (last.next_cursor ? { until: last.until, cursor: last.next_cursor } : pages.length < MAX_WINDOWS ? { until: last.until - WINDOW, cursor: undefined } : undefined),
+      loadEventsPage(level.data!, {
+        author: name,
+        window: WINDOW,
+        page: pageParam,
+        ...(WORK_KINDS[kind] ? { kinds: WORK_KINDS[kind] } : {}),
+        activity: (before) => api.activity({ author: name, limit: 100, ...(before ? { before } : {}) }),
+      }),
+    getNextPageParam: (last, pages) => (pages.length < MAX_PAGES ? last.next : undefined),
   });
   // Writes in (the first 30 days, documents and notes): `digest` totals with `author`, or the fallback's fold.
   const totalsQ = useQuery({
@@ -237,6 +246,11 @@ export function PersonPage({ principal }: { principal: SessionPrincipal }) {
           ))}
         </Card>
       )}
+      <p className="pane-more">
+        <Link className="link" to={routes.personConversations(name)}>
+          {t.allConversations} →
+        </Link>
+      </p>
     </>
   );
 
@@ -275,13 +289,18 @@ export function PersonPage({ principal }: { principal: SessionPrincipal }) {
           )}
         </Card>
       )}
+      <p className="pane-more">
+        <Link className="link" to={routes.activity({ author: name })}>
+          {t.allActivity} →
+        </Link>
+      </p>
     </>
   );
 
   return (
     <div className="page person-page">
       <Hero
-        avatar={<Avatar id={name} name={display} size="xl" person={p.kind === 'human'} ext={p.external} off={!!p.disabled} />}
+        avatar={<Avatar id={name} name={avatarName(display)} size="xl" person={p.kind === 'human'} ext={p.external} off={!!p.disabled} />}
         name={display}
         facts={facts}
         say={say}

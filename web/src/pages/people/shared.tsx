@@ -92,8 +92,11 @@ export function whoFrom(people: Person[] | undefined, me?: string): WhoOf {
   };
 }
 
+/** The name an avatar takes its initials from: without a parenthetical ("Ops (resident)" → OP, not O(). */
+export const avatarName = (display: string): string => display.replace(/\s*\([^)]*\)/g, '').trim() || display;
+
 export function WhoAvatar({ who, size }: { who: Who; size?: 's' | 'm' | 'l' | 'xl' }) {
-  return <Avatar id={who.name} name={who.display} size={size} person={who.person} ext={who.ext} off={who.off} />;
+  return <Avatar id={who.name} name={avatarName(who.display)} size={size} person={who.person} ext={who.ext} off={who.off} />;
 }
 
 /** Space slug → name, from `spaces` (the slug while it loads or for a space not listed). */
@@ -158,7 +161,10 @@ const cap = (s: string) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : s);
  */
 export function EventSentence({ e, actor, links = true, spaceName, who }: { e: DigestEvent; actor: boolean; links?: boolean; spaceName: (s: string) => string; who?: WhoOf }) {
   const verb = verbWord(e);
-  const objs = e.objects.map((o, i) => {
+  // One thread's messages share a subject: name it once (without "Re: ").
+  const objects = e.verb === 'mail.thread' ? [{ ...e.objects[0]!, title: (e.objects[0]?.title ?? '').replace(/^(Re:\s*)+/i, '') }].filter((o) => o.id) : e.objects;
+  const more = e.verb === 'mail.thread' ? 0 : e.objects_more;
+  const objs = objects.map((o, i) => {
     const href = links ? objectHref(o, e.verb) : undefined;
     const title = o.title || o.path?.slice(o.path.lastIndexOf('/') + 1) || o.id;
     const node = href ? (
@@ -168,7 +174,7 @@ export function EventSentence({ e, actor, links = true, spaceName, who }: { e: D
     ) : (
       <b>{title}</b>
     );
-    const sep = i === 0 ? '' : i === e.objects.length - 1 && !e.objects_more ? t.ev.and : ', ';
+    const sep = i === 0 ? '' : i === objects.length - 1 && !more ? t.ev.and : ', ';
     return (
       <span key={o.id}>
         {sep}
@@ -183,7 +189,7 @@ export function EventSentence({ e, actor, links = true, spaceName, who }: { e: D
       {actor && <b>{name}</b>}
       {actor ? ` ${verb} ` : `${cap(verb)} `}
       {objs}
-      {e.objects_more > 0 && t.ev.andMore(e.objects_more)}
+      {more > 0 && t.ev.andMore(more)}
       {e.verb === 'note.left' ? ',' : ''}
       {where}
       {e.verb === 'doc.moved' && e.from_path ? t.ev.from(e.from_path) : ''}
@@ -246,10 +252,10 @@ export function FoldedRoutine({ events, summary, defaultOpen = false, children }
 
 /**
  * Days of events (`.day`, `.ev`): notable events first by time, the day's routine events folded into one line at its
- * end (expanded by default when the day has nothing else, spec §7 All activity). `lead`: the actor's avatar (All
+ * end; `openRoutine` expands them (All activity when everything loaded is routine, spec §7). `lead`: the actor's avatar (All
  * activity) or the kind icon (Recent work).
  */
-export function EventDays({ days, actor, spaceName, who, now = Date.now() }: { days: DigestDayOut[]; actor: boolean; spaceName: (s: string) => string; who: WhoOf; now?: number }) {
+export function EventDays({ days, actor, spaceName, who, openRoutine = false, now = Date.now() }: { days: DigestDayOut[]; actor: boolean; spaceName: (s: string) => string; who: WhoOf; openRoutine?: boolean; now?: number }) {
   return (
     <>
       {days.map((d) => {
@@ -257,7 +263,17 @@ export function EventDays({ days, actor, spaceName, who, now = Date.now() }: { d
         const routine = d.events.filter((e) => e.routine);
         const row = (e: DigestEvent) => {
           const at = toMs(e.last_at);
-          const note = eventNote(e);
+          const doc = e.objects[0];
+          // A flagged edit is there to be reviewed: its note links to the document's history.
+          const note =
+            e.flagged && doc?.kind === 'doc' && doc.path && e.verb !== 'doc.deleted' ? (
+              <>
+                {t.ev.flagged} ·{' '}
+                <Link to={routes.history(doc.space, doc.path)}>{t.ev.history}</Link>
+              </>
+            ) : (
+              eventNote(e)
+            );
           return (
             <DigestEventRow
               key={e.id}
@@ -284,7 +300,7 @@ export function EventDays({ days, actor, spaceName, who, now = Date.now() }: { d
           <DigestDay key={d.date} label={dayLabel(d.date, now)}>
             {notable.map(row)}
             {routine.length > 0 && (
-              <FoldedRoutine events={routine} summary={routineSummary(routine, who)} defaultOpen={notable.length === 0}>
+              <FoldedRoutine events={routine} summary={routineSummary(routine, who)} defaultOpen={openRoutine}>
                 {routine.map(row)}
               </FoldedRoutine>
             )}

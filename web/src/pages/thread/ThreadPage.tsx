@@ -12,7 +12,7 @@ import type { SessionPrincipal } from '../../api/types';
 import { tx } from '../../i18n';
 import { routes } from '../../lib/routes';
 import { AvatarPair } from '../../ui/Avatar';
-import { Button, ButtonLink } from '../../ui/Button';
+import { Button } from '../../ui/Button';
 import { Composer, type ComposerState } from '../../ui/Composer';
 import { InlineError, NotFound } from '../../ui/InlineError';
 import { DaySeparator, EndLine, Message } from '../../ui/Message';
@@ -320,13 +320,6 @@ export function ThreadPage({ principal }: { principal: SessionPrincipal }) {
                 })}
               </ul>
               {th.related_more > 0 && <p className="dim thread-more">{t.more(th.related_more)}</p>}
-            </section>
-          )}
-          {!party && (
-            <section className="only-desk">
-              <ButtonLink to={routes.personConversations(subject)} variant="quiet">
-                {tx.people.person.allConversations}
-              </ButtonLink>
             </section>
           )}
         </aside>

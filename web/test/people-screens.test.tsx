@@ -227,12 +227,13 @@ describe('the agent / person page (/people/:name)', () => {
     const row = convs.getByRole('link', { name: /How did you run design round 2\?/ });
     expect(row.getAttribute('href')).toBe('/c/T1');
     expect(within(row).getByText(/2 messages · Atlas · closed/)).toBeTruthy();
-    expect(screen.getByRole('link', { name: /All conversations/ }).getAttribute('href')).toBe('/people/coder/conversations');
+    // In the pane's header (desktop) and under the list (tabs below 1100 px): both lead to all conversations.
+    expect(screen.getAllByRole('link', { name: /All conversations/ }).map((a) => a.getAttribute('href'))).toEqual(['/people/coder/conversations', '/people/coder/conversations']);
     // Recent work: Coder's edits, the actor implied (\"Edited Backlog in Hive\"), all activity filtered by Coder.
     const work = await screen.findAllByText(/^Edited /);
     expect(work.length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'Backlog' })[0]!.getAttribute('href')).toBe('/s/hive/d/notes/backlog.md');
-    expect(screen.getByRole('link', { name: /All activity/ }).getAttribute('href')).toBe('/activity?author=coder');
+    expect(screen.getAllByRole('link', { name: /All activity/ }).map((a) => a.getAttribute('href'))).toEqual(['/activity?author=coder', '/activity?author=coder']);
     // Below 1100 px the two blocks are tabs; the choice is in the address (?tab=work).
     const tabs = within(screen.getByRole('group', { name: 'Conversations and recent work' }));
     expect(tabs.getByRole('button', { name: 'Conversations' }).getAttribute('aria-pressed')).toBe('true');

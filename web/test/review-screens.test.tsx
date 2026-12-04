@@ -1,5 +1,4 @@
-// Screens on a stateful fake server: the feed with filters and "needs attention",
-// the proposal queue with diff and decision (including a stale one: only on top of the head seen),
+// Screens on a stateful fake server: the proposal queue with diff and decision (including a stale one: only on top of the head seen),
 // space export, the audit view.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -23,23 +22,6 @@ const ALICE: Session = { name: 'alice', kind: 'human', trust: 'admin', role: 'su
 const CAROL: Session = { name: 'carol', kind: 'human', trust: 'trusted', role: 'member', admin: false };
 
 const author = (name: string, trust: 'admin' | 'trusted' | 'limited' = 'trusted') => ({ name, kind: 'agent' as const, trust });
-
-function change(n: number, over: Partial<ChangeItem> = {}): ChangeItem {
-  return {
-    rev: 1,
-    kind: 'update',
-    author: author('alice-helper'),
-    via: 'mcp',
-    message: `edit ${n}`,
-    created_at: T,
-    size: 10,
-    content_hash: 'h',
-    purged: false,
-    attention: false,
-    doc: { id: `D${n}`, space: 'shared', path: `notes/n${n}.md`, title: `Note ${n}` },
-    ...over,
-  };
-}
 
 const SPACES = [
   { slug: 'shared', name: 'Shared', description: '', role: 'admin', review_mode: 'off', executable: false, protected_paths: [] },
@@ -157,78 +139,7 @@ function renderAt(path: string) {
 
 afterEach(() => cleanup());
 
-const feedList = () => screen.findByRole('region', { name: 'Changes' });
-
-describe('change feed', () => {
-  it('shows who, what, where with links; sidebar links to the feed', async () => {
-    server({ feed: [change(1, { attention: true, doc: { id: 'D1', space: 'recipes', path: 'r/soup.md', title: 'Soup' } }), change(2, { kind: 'delete' })] });
-    renderAt('/feed');
-    const list = await feedList();
-    const items = await within(list).findAllByTestId('feed-item');
-    expect(items).toHaveLength(2);
-    expect(within(items[0]!).getByText('alice-helper')).toBeTruthy();
-    expect(within(items[0]!).getByText('needs attention')).toBeTruthy();
-    expect(within(items[0]!).getByRole('link', { name: 'Soup' }).getAttribute('href')).toBe('/s/recipes/d/r/soup.md');
-    expect(within(items[0]!).getByRole('link', { name: 'history' }).getAttribute('href')).toBe('/s/recipes/history/r/soup.md');
-    // A deleted document links to the trash, not to a page that doesn't exist.
-    expect(within(items[1]!).getByRole('link', { name: 'notes/n2.md' }).getAttribute('href')).toBe('/s/shared/trash');
-    // UI v2 shell (W6): /feed redirects to All activity; Today links to it (“All activity →”), and the link leads back here.
-    expect(where()).toBe('/activity');
-    const nav = screen.getByRole('complementary', { name: 'Navigation' });
-    fireEvent.click(within(nav).getByRole('link', { name: 'Today' }));
-    // W7: Today links to All activity from “Since …” and from Agent activity; every such link goes there.
-    const links = await screen.findAllByRole('link', { name: /All activity/ });
-    for (const a of links) expect(a.getAttribute('href')).toBe('/activity');
-    const toActivity = links[0]!;
-    fireEvent.click(toActivity);
-    expect(await within(await feedList()).findAllByTestId('feed-item')).toHaveLength(2);
-    expect(where()).toBe('/activity');
-  });
-
-  it('space and author filters go to the server and into the address', async () => {
-    const s = server({ feed: [change(1), change(2, { author: author('alphabot', 'limited'), doc: { id: 'D2', space: 'recipes', path: 'x.md', title: 'X' } })] });
-    renderAt('/feed');
-    await feedList();
-    fireEvent.change(screen.getByLabelText('Space'), { target: { value: 'recipes' } });
-    await waitFor(() => expect(s.of('activity').at(-1)).toMatchObject({ space: 'recipes' }));
-    fireEvent.change(screen.getByLabelText('Person or agent'), { target: { value: ' alphabot ' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
-    await waitFor(() => expect(s.of('activity').at(-1)).toEqual({ space: 'recipes', author: 'alphabot', limit: 50 }));
-    expect(await within(await feedList()).findAllByTestId('feed-item')).toHaveLength(1);
-  });
-
-  it('opens with filters from the address; “Reset” clears them', async () => {
-    const s = server({ feed: [change(1)] });
-    renderAt('/feed?space=shared&author=alice-helper');
-    await waitFor(() => expect(s.of('activity')[0]).toEqual({ space: 'shared', author: 'alice-helper', limit: 50 }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Reset' }));
-    await waitFor(() => expect(s.of('activity').at(-1)).toEqual({ limit: 50 }));
-  });
-
-  it('“needs attention” keeps reading pages until it finds attention items; pagination by before', async () => {
-    // 120 ordinary edits, then 2 "needs attention": the first two pages (50 each) have none.
-    const feed = [...Array.from({ length: 120 }, (_, n) => change(n)), change(500, { attention: true }), change(501, { attention: true })];
-    const s = server({ feed });
-    renderAt('/feed?attention=1');
-    const list = await feedList();
-    await waitFor(() => expect(within(list).getAllByTestId('feed-item')).toHaveLength(2));
-    expect(within(list).getByText('Changes reviewed: 122.', { exact: false })).toBeTruthy();
-    const befores = s.of('activity').map((i) => i.before);
-    expect(befores).toEqual([undefined, '50', '100']);
-    // End of the feed: no "more" button.
-    expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
-  });
-
-  it('without attention: “Show more” loads the next page', async () => {
-    const s = server({ feed: Array.from({ length: 60 }, (_, n) => change(n)) });
-    renderAt('/feed');
-    const list = await feedList();
-    expect(await within(list).findAllByTestId('feed-item')).toHaveLength(50);
-    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
-    await waitFor(() => expect(within(list).getAllByTestId('feed-item')).toHaveLength(60));
-    expect(s.of('activity').at(-1)).toMatchObject({ before: '50' });
-  });
-});
+// The change feed's tests moved with All activity to activity-screen.test.tsx (W9; W9-NOTES lists each assertion).
 
 // The proposal queue's tests moved to today-proposals.test.tsx (W7: Today's proposals and the proposal page).
 

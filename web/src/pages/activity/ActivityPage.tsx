@@ -5,7 +5,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../api/client';
-import { DAY_MS, fetchLevel, loadEvents, loadPeople, type DigestDayOut } from '../../api/people';
+import { DAY_MS, fetchLevel, loadEventsPage, loadPeople, type DigestDayOut, type EventsPage } from '../../api/people';
 import type { SessionPrincipal } from '../../api/types';
 import { tx } from '../../i18n';
 import { Button } from '../../ui/Button';
@@ -18,13 +18,13 @@ import { Pill, Pills } from '../../ui/Pill';
 import { Select } from '../../ui/Select';
 import { Skeleton } from '../../ui/Skeleton';
 import { EventDays, mergeDays, useSpaceNames, whoFrom } from '../people/shared';
-import { activityFilterFromParams, activityParams, ACTIVITY_KINDS, digestKinds, shouldAutoLoad, untilOf, visibleEvents, type ActivityFilter, type ActivityKind } from './filter';
+import { activityFilterFromParams, activityInput, activityParams, ACTIVITY_KINDS, digestKinds, shouldAutoLoad, untilOf, visibleEvents, type ActivityFilter, type ActivityKind } from './filter';
 import './activity.css';
 
 const t = tx.people.activity;
-/** One page = one window of days (digest allows ≤ 31). */
+/** With digest one page = one window of days (digest allows ≤ 31); without it one `activity` page of 100. */
 const WINDOW = 7 * DAY_MS;
-const MAX_WINDOWS = 52;
+const MAX_PAGES = 60;
 /** With kind=flagged: matches to show per "Show earlier" click, and windows read in a row without a click. */
 const WANT_STEP = 20;
 const BUDGET = 10;
@@ -107,22 +107,21 @@ function ActivityList({ filter, principal }: { filter: ActivityFilter; principal
   const q = useInfiniteQuery({
     queryKey: ['activity', filter.space ?? null, filter.author ?? null, filter.kind ?? null, start, !!level.data?.v22],
     enabled: level.isSuccess,
-    initialPageParam: { until: start, cursor: undefined as string | undefined },
+    initialPageParam: { until: start } as EventsPage,
     queryFn: ({ pageParam }) =>
-      loadEvents(level.data!, {
-        since: pageParam.until - WINDOW,
-        until: pageParam.until,
-        limit: 100,
+      loadEventsPage(level.data!, {
+        window: WINDOW,
+        page: pageParam,
         ...(filter.author ? { author: filter.author } : {}),
         ...(filter.space ? { space: filter.space } : {}),
         ...(digestKinds(filter) ? { kinds: digestKinds(filter) } : {}),
-        ...(pageParam.cursor ? { cursor: pageParam.cursor } : {}),
-      }).then((out) => ({ ...out, until: pageParam.until })),
-    getNextPageParam: (last, pages) => (last.next_cursor ? { until: last.until, cursor: last.next_cursor } : pages.length < MAX_WINDOWS ? { until: last.until - WINDOW, cursor: undefined } : undefined),
+        activity: (before) => api.activity(activityInput(filter, before, 100)),
+      }),
+    getNextPageParam: (last, pages) => (pages.length < MAX_PAGES ? last.next : undefined),
   });
   const all = useMemo(() => mergeDays((q.data?.pages ?? []).map((p) => p.days)), [q.data]);
   const days: DigestDayOut[] = useMemo(() => all.map((d) => ({ date: d.date, events: visibleEvents(d.events, filter) })).filter((d) => d.events.length > 0), [all, filter]);
-  const looked = all.reduce((n, d) => n + d.events.length, 0);
+  const looked = (q.data?.pages ?? []).reduce((n, p) => n + p.looked, 0);
   const shown = days.reduce((n, d) => n + d.events.length, 0);
   const flagged = filter.kind === 'flagged';
   const [want, setWant] = useState(WANT_STEP);
@@ -148,7 +147,7 @@ function ActivityList({ filter, principal }: { filter: ActivityFilter; principal
       {days.length === 0 && !isFetching && <p className="act-empty">{flagged ? t.emptyFlagged : t.empty}</p>}
       {days.length > 0 && (
         <Card className="act-card">
-          <EventDays days={days} actor spaceName={spaceName} who={who} />
+          <EventDays days={days} actor spaceName={spaceName} who={who} openRoutine={days.every((d) => d.events.every((e) => e.routine))} />
         </Card>
       )}
       {isFetching && !q.isPending && <Skeleton rows={2} label={t.loading} />}

@@ -719,3 +719,82 @@ export async function loadHomeUnsorted(space: string): Promise<{ count: number; 
   if (!out) return undefined;
   return { count: out.totals.items, oldestDays: Math.max(0, ...out.spaces.map((s) => s.oldest.age_days)) };
 }
+
+// ---------------------------------------------------------------- paged events for lists (All activity, Recent work)
+
+/** One page of an event list: events up to `until` (exclusive of later ones); `cursor` continues inside it. */
+export interface EventsPage {
+  until: number;
+  cursor?: string;
+}
+export interface EventsPageOut {
+  days: DigestDayOut[];
+  /** Events on this page (before any client filter). */
+  looked: number;
+  next?: EventsPage;
+  fallback: boolean;
+}
+type ActivityOutLike = { items: ChangeItem[]; next_cursor?: string };
+
+/**
+ * A page of events. With `digest`: one window of `window` ms ending at `until` (≤ 31 days, §9.3.4), its own cursor
+ * inside the window, then the next window. Without it: one page of `activity` (the fallback follows the server's
+ * `before` cursor, so a deep feed is reachable), plus the proposals and listed mail of the same span of time.
+ */
+export async function loadEventsPage(
+  level: ApiLevel,
+  input: { author?: string; space?: string; kinds?: DigestKind[]; window: number; page: EventsPage; activity: (before?: string) => Promise<ActivityOutLike> },
+): Promise<EventsPageOut> {
+  const { page } = input;
+  if (level.v22) {
+    try {
+      const since = page.until - input.window;
+      const out = await digest({
+        since,
+        until: page.until,
+        tz: browserTz(),
+        limit: 100,
+        ...(input.author ? { author: input.author } : {}),
+        ...(input.space ? { space: input.space } : {}),
+        ...(input.kinds?.length ? { kinds: input.kinds } : {}),
+        ...(page.cursor ? { cursor: page.cursor } : {}),
+      });
+      return {
+        days: out.days,
+        looked: out.days.reduce((n, d) => n + d.events.length, 0),
+        next: out.next_cursor ? { until: page.until, cursor: out.next_cursor } : { until: since },
+        fallback: false,
+      };
+    } catch (err) {
+      if (!isUnknownOp(err)) throw err;
+    }
+  }
+  const kinds = new Set<DigestKind>(input.kinds?.length ? input.kinds : ['docs', 'notes', 'proposals', 'mail']);
+  const events: DigestEvent[] = [];
+  let floor: number;
+  let next: EventsPage | undefined;
+  if (kinds.has('docs') || kinds.has('notes')) {
+    const act = await input.activity(page.cursor);
+    const times = act.items.map((i) => toMs(i.created_at) ?? 0);
+    floor = act.next_cursor && times.length ? Math.min(...times) : Number.NEGATIVE_INFINITY;
+    next = act.next_cursor ? { until: floor, cursor: act.next_cursor } : undefined;
+    for (const e of eventsFromActivity(act.items)) if (kinds.has(e.verb === 'note.left' ? 'notes' : 'docs')) events.push(e);
+  } else floor = page.until - input.window;
+  const extra: DigestEvent[] = [];
+  if (kinds.has('proposals')) {
+    const pl = await optional(api.proposalList({ limit: 50, ...(input.space ? { space: input.space } : {}) }));
+    extra.push(...eventsFromProposals(pl?.proposals ?? []).filter((e) => !input.author || e.actor.name === input.author));
+  }
+  if (kinds.has('mail')) {
+    const mail = await optional(visibleMail());
+    extra.push(...eventsFromMail(mail ?? []).filter((e) => (!input.author || e.actor.name === input.author) && (!input.space || e.space === input.space)));
+  }
+  const inSpan = (e: DigestEvent) => {
+    const t = toMs(e.last_at) ?? 0;
+    return t > floor && t <= page.until;
+  };
+  events.push(...extra.filter(inSpan));
+  // Without documents the pages are windows of time; go on while the snapshots hold anything older.
+  if (!(kinds.has('docs') || kinds.has('notes')) && extra.some((e) => (toMs(e.last_at) ?? 0) <= floor)) next = { until: floor };
+  return { days: toDays(events), looked: events.length, ...(next ? { next } : {}), fallback: true };
+}

@@ -3,6 +3,7 @@
 .people-filters{display:flex;align-items:center;gap:var(--s3);margin-top:var(--s5);flex-wrap:wrap;min-width:0}
 .people-filters .filters{margin:0;flex:0 1 auto;min-width:0}
 .people-find{flex:0 1 var(--menu-w);min-width:var(--flex-min)}
+.people-page>section{margin-top:var(--s6)}
 .people-empty{margin-top:var(--s5);font:var(--t-body);color:var(--text-2)}
 .people-page .card .last p{display:inline}
 .people-page .sh .more svg{color:var(--text-3)}
@@ -19,6 +20,7 @@
 .person-page .pane .work-list{padding:var(--s2) 0}
 .person-page .pane .more-row{display:flex;justify-content:center;padding:var(--s2);border-top:1px solid var(--line)}
 .person-page .pane-empty{padding:var(--s4);font:var(--t-body);color:var(--text-2);display:flex;flex-direction:column;align-items:flex-start;gap:var(--s3)}
+.person-page .pane-more{display:none;margin-top:var(--s3);font:var(--t-ui)}
 .person-page .off-note{margin-top:var(--s4);font:var(--t-ui);color:var(--text-3)}
 /* the message sheet */
 .sheet{margin-top:var(--s5);padding:var(--s4);border-radius:var(--r-lg);background:var(--bg-raised);box-shadow:var(--shadow-card);display:flex;flex-direction:column;gap:var(--s3);max-width:var(--measure)}
@@ -28,6 +30,9 @@
 .sheet textarea:focus-visible{box-shadow:0 0 0 var(--s0) var(--accent)}
 .sheet .bar{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
 .sheet .bar .hint{margin-right:auto;font:var(--t-small);color:var(--text-3);min-width:0}
+@media (max-width:68.6875em){
+  .person-page .pane-more{display:block}
+}
 @media (max-width:45em){
   .people-filters{flex-direction:column;align-items:stretch}
   .people-find{flex:1 1 auto;min-width:0}
