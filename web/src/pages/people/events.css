@@ -1,0 +1,5 @@
+/* Event days of the people area (W9): the folded routine line on a phone, where the time column is gone (ui.css hides
+   `.ev time` and makes `.ev` two columns), so its empty time cell must go too. Tokens only. */
+@media (max-width:45em){
+  .ev.folded>span:first-child{display:none}
+}

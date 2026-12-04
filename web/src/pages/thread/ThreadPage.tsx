@@ -25,7 +25,7 @@ import { Suggestions } from '../../ui/Suggestions';
 import { Tag } from '../../ui/Tag';
 import { useTopBar } from '../../ui/TopBar';
 import { MessageSheet } from '../people/MessageSheet';
-import { clock, dayLabel, iso, shortDate, useSpaceNames, whoFrom, WhoAvatar, type WhoOf } from '../people/shared';
+import { avatarName, clock, dayLabel, iso, shortDate, useSpaceNames, whoFrom, WhoAvatar, type WhoOf } from '../people/shared';
 import { Icon } from '../../ui/Icon';
 import { localDay } from '../../api/people';
 import './thread.css';
@@ -190,7 +190,7 @@ export function ThreadPage({ principal }: { principal: SessionPrincipal }) {
           <div className="eyebrow">{t.eyebrow(spaceName(th.space))}</div>
           <h1 className="display">{title}</h1>
           <div className="th-meta">
-            <AvatarPair a={{ id: pa.name, name: pa.display, person: pa.person }} b={{ id: pb.name, name: pb.display, person: pb.person }} />
+            <AvatarPair a={{ id: pa.name, name: avatarName(pa.display), person: pa.person }} b={{ id: pb.name, name: avatarName(pb.display), person: pb.person }} />
             <span className="t1">{t.pair(pa.display, pb.display)}</span>
             <span className="sep">·</span>
             <span className="nowrap">{t.messages(messages.length)}</span>
@@ -218,7 +218,7 @@ export function ThreadPage({ principal }: { principal: SessionPrincipal }) {
                   const wa = who(ra);
                   const wb = who(rb);
                   return (
-                    <SideConversation key={r.thread_id} a={wa.display} b={wb.display} count={r.count} pair={<AvatarPair a={{ id: wa.name, name: wa.display, person: wa.person }} b={{ id: wb.name, name: wb.display, person: wb.person }} />}>
+                    <SideConversation key={r.thread_id} a={wa.display} b={wb.display} count={r.count} pair={<AvatarPair a={{ id: wa.name, name: avatarName(wa.display), person: wa.person }} b={{ id: wb.name, name: avatarName(wb.display), person: wb.person }} />}>
                       <SideMessages id={r.thread_id} who={who} />
                     </SideConversation>
                   );
@@ -311,7 +311,7 @@ export function ThreadPage({ principal }: { principal: SessionPrincipal }) {
                     <RailRow
                       key={r.thread_id}
                       to={routes.thread(r.thread_id)}
-                      lead={<AvatarPair a={{ id: wa.name, name: wa.display, person: wa.person }} b={{ id: wb.name, name: wb.display, person: wb.person }} />}
+                      lead={<AvatarPair a={{ id: wa.name, name: avatarName(wa.display), person: wa.person }} b={{ id: wb.name, name: avatarName(wb.display), person: wb.person }} />}
                       title={r.title}
                       titleFull={r.title}
                       meta={t.relatedMeta(t.pair(wa.display, wb.display), r.count)}

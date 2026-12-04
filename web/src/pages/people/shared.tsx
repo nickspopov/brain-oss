@@ -11,6 +11,7 @@ import { Avatar, AvatarPair } from '../../ui/Avatar';
 import { ConversationRow } from '../../ui/ConversationRow';
 import { DigestDay, DigestEvent as DigestEventRow } from '../../ui/Digest';
 import { Icon, type IconName } from '../../ui/Icon';
+import './events.css';
 
 const t = tx.people;
 
@@ -340,7 +341,7 @@ export function ConvRow({ th, who, me, subject, spaceName, now = Date.now() }: {
   return (
     <ConversationRow
       to={routes.thread(th.thread_id)}
-      pair={<AvatarPair a={{ id: pa.name, name: pa.display, person: pa.person }} b={{ id: pb.name, name: pb.display, person: pb.person }} />}
+      pair={<AvatarPair a={{ id: pa.name, name: avatarName(pa.display), person: pa.person }} b={{ id: pb.name, name: avatarName(pb.display), person: pb.person }} />}
       title={th.title}
       state={<span title={iso(since)}>{state}</span>}
       waiting={th.state !== 'closed'}
