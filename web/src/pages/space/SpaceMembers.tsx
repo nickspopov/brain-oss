@@ -34,14 +34,14 @@ export function SpaceMembers({ space }: { space: string }) {
       <p className="text-sm">{t.canSee(d.can_see)}</p>
       <AddMember d={d} />
       {disabled > 0 && (
-        <label className="flex items-center gap-1.5 text-sm text-zinc-600 dark:text-zinc-400">
+        <label className="flex items-center gap-1.5 text-sm text-text-2">
           <input type="checkbox" checked={showDisabled} onChange={(e) => setShowDisabled(e.target.checked)} />
           {t.showDisabled(disabled)}
         </label>
       )}
       <table className="w-full border-collapse text-sm" aria-label={t.title}>
         <thead>
-          <tr className="border-b border-zinc-200 text-left text-xs text-zinc-500 dark:border-zinc-800">
+          <tr className="border-b border-line text-left text-xs text-text-3">
             <th scope="col" className="py-1.5 pr-3 font-medium">
               {t.name}
             </th>
@@ -56,16 +56,16 @@ export function SpaceMembers({ space }: { space: string }) {
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
+        <tbody className="divide-y divide-line">
           {rows.map((m) => (
             <MemberRow key={m.name} m={m} d={d} onCustom={() => setAdvanced(true)} />
           ))}
         </tbody>
       </table>
-      {!requiresApproval(d.space) && <p className="text-xs text-zinc-500">{t.proposerHint}</p>}
-      <details open={advanced} onToggle={(e) => setAdvanced((e.target as HTMLDetailsElement).open)} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+      {!requiresApproval(d.space) && <p className="text-xs text-text-3">{t.proposerHint}</p>}
+      <details open={advanced} onToggle={(e) => setAdvanced((e.target as HTMLDetailsElement).open)} className="rounded-lg border border-line p-3">
         <summary className="cursor-pointer font-medium">{t.advanced}</summary>
-        <p className="mt-1 text-xs text-zinc-500">{t.advancedHint}</p>
+        <p className="mt-1 text-xs text-text-3">{t.advancedHint}</p>
         {advanced && (
           <div className="mt-3">
             <GrantsPanel space={space} />
@@ -93,12 +93,12 @@ function MemberRow({ m, d, onCustom }: { m: SpaceMember; d: SpaceMembersOut; onC
   const groupOnly = a.personal === null && a.groups.length > 0;
   const options = ladderOptions({ messages: d.space.inbox, approval: requiresApproval(d.space), current: a.role });
   return (
-    <tr className={m.disabled ? 'text-zinc-400 dark:text-zinc-500' : ''}>
+    <tr className={m.disabled ? 'text-text-3' : ''}>
       <td className="py-2 pr-3 align-top">
-        <Link to={routes.admin.principal(m.name)} className="font-medium text-sky-700 hover:underline dark:text-sky-400">
+        <Link to={routes.admin.principal(m.name)} className="font-medium text-accent hover:underline">
           {m.display_name || m.name}
         </Link>
-        {m.display_name !== m.name && <span className="ml-1.5 text-zinc-500">{m.name}</span>}
+        {m.display_name !== m.name && <span className="ml-1.5 text-text-3">{m.name}</span>}
         {m.external && (
           <span className="ml-1.5">
             <Badge tone="warn">{tx.principals.externalBadge}</Badge>
@@ -109,9 +109,9 @@ function MemberRow({ m, d, onCustom }: { m: SpaceMember; d: SpaceMembersOut; onC
             <Badge tone="danger">{t.disabled}</Badge>
           </span>
         )}
-        {m.what_i_do && <p className="text-xs text-zinc-500">{m.what_i_do}</p>}
+        {m.what_i_do && <p className="text-xs text-text-3">{m.what_i_do}</p>}
       </td>
-      <td className="py-2 pr-3 align-top text-zinc-600 dark:text-zinc-400">{kindLabel(m.kind)}</td>
+      <td className="py-2 pr-3 align-top text-text-2">{kindLabel(m.kind)}</td>
       <td className="py-2 pr-3 align-top">
         <div className="flex flex-wrap items-center gap-1.5">
           {editable ? (
@@ -133,28 +133,28 @@ function MemberRow({ m, d, onCustom }: { m: SpaceMember; d: SpaceMembersOut; onC
           ) : (
             <span>{a.superadmin ? t.superadminRow : w.role}</span>
           )}
-          {a.messages_only && <span className="text-xs text-zinc-500">{w.note}</span>}
+          {a.messages_only && <span className="text-xs text-text-3">{w.note}</span>}
           {a.custom && (
             <button type="button" onClick={onCustom} className="text-xs" title={tx.members.advancedHint}>
               <Badge tone="warn">{tx.roles.custom}</Badge>
             </button>
           )}
-          {w.via && !a.superadmin && <span className="text-xs text-zinc-500">{w.via}</span>}
+          {w.via && !a.superadmin && <span className="text-xs text-text-3">{w.via}</span>}
         </div>
-        {a.external_as_guest && <p className="text-xs text-zinc-500">{t.externalGuestRow}</p>}
+        {a.external_as_guest && <p className="text-xs text-text-3">{t.externalGuestRow}</p>}
         {(set.error || remove.error) && <WriteError error={set.error ?? remove.error} />}
       </td>
       <td className="py-2 align-top">
         {!a.superadmin && (
-          <Menu label={t.more(m.name)} button="⋯" buttonClass="rounded px-2 py-0.5 text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800">
+          <Menu label={t.more(m.name)} button="⋯" buttonClass="rounded px-2 py-0.5 text-text-3 hover:bg-hover">
             {(close) =>
               a.personal === null ? (
-                <p className="px-3 py-1.5 text-sm text-zinc-500">{groupOnly ? t.viaGroupOnly(a.groups.map((g) => g.name).join(', ')) : tx.members.advancedHint}</p>
+                <p className="px-3 py-1.5 text-sm text-text-3">{groupOnly ? t.viaGroupOnly(a.groups.map((g) => g.name).join(', ')) : tx.members.advancedHint}</p>
               ) : confirm ? (
                 <button
                   role="menuitem"
                   type="button"
-                  className={`${MENU_ITEM} text-red-700 dark:text-red-400`}
+                  className={`${MENU_ITEM} text-err`}
                   onClick={() => {
                     remove.mutate(key);
                     setConfirm(false);
@@ -219,7 +219,7 @@ function AddMember({ d }: { d: SpaceMembersOut }) {
         {t.add}
       </button>
       {done && (
-        <p role="status" className="w-full text-sm text-emerald-700 dark:text-emerald-400">
+        <p role="status" className="w-full text-sm text-ok">
           {done}
         </p>
       )}

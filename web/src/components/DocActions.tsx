@@ -1,5 +1,6 @@
-// Document actions: edit, history, move within the space,
-// delete to the trash, revert to the open revision, upload a new version of a file.
+// Document actions (spec §2.1 Read, §8): Edit · History · ⋯ (Move, Delete) in the top bar — on a phone History is the
+// clock and Edit sits in ⋯; a file offers New version instead of Edit. The panels (move, delete, upload) open under
+// the document's meta line; an old revision offers its one-click revert in its banner.
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -7,65 +8,114 @@ import { api } from '../api/client';
 import type { DocInfo } from '../api/types';
 import { invalidateSpace, pathProblem, requestIdFor } from '../lib/edit';
 import { routes } from '../lib/routes';
-import { BTN, BTN_DANGER, BTN_PRIMARY, ProposedNote, WriteError } from './edit';
+import { Button, ButtonLink } from '../ui/Button';
+import { Icon } from '../ui/Icon';
+import { IconLink } from '../ui/IconButton';
+import { Menu, MENU_ITEM } from '../ui/Menu';
+import { ProposedNote, WriteError } from './edit';
 import { UploadForm } from './UploadForm';
 import { tx } from '../i18n';
 
-type Panel = 'move' | 'delete' | 'upload' | null;
+export type DocPanel = 'move' | 'delete' | 'upload' | null;
 
 /** A message passed along with navigation (`navigate(..., { state: { notice } })`). */
 export function Notice() {
   const notice = (useLocation().state as { notice?: unknown } | null)?.notice;
   if (typeof notice !== 'string') return null;
   return (
-    <p role="status" className="rounded-md border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+    <p role="status" className="note-ok">
       {notice}
     </p>
   );
 }
 
-export function DocActions({ space, doc, viewedRev }: { space: string; doc: DocInfo; viewedRev: number | undefined }) {
-  const [panel, setPanel] = useState<Panel>(null);
-  const old = viewedRev !== undefined && viewedRev !== doc.rev;
-  const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
-  if (doc.deleted) return null;
+/** The document's actions for the top bar (a toolbar named “Actions”). */
+export function DocToolbar({
+  space,
+  doc,
+  old,
+  phone,
+  panel,
+  setPanel,
+}: {
+  space: string;
+  doc: DocInfo;
+  /** An old revision is open: only History. */
+  old: boolean;
+  phone: boolean;
+  panel: DocPanel;
+  setPanel: (p: DocPanel) => void;
+}) {
+  const toggle = (p: DocPanel) => setPanel(panel === p ? null : p);
+  const live = !doc.deleted && !old;
+  const text = doc.kind === 'text';
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-2" role="toolbar" aria-label={tx.docActions.toolbar}>
-        {old ? (
-          <RevertButton space={space} doc={doc} toRev={viewedRev} />
-        ) : (
-          <>
-            {doc.kind === 'text' && (
-              <Link className={BTN_PRIMARY} to={routes.edit(space, doc.path)}>
-                {tx.docActions.edit}
-              </Link>
-            )}
-            {doc.kind === 'file' && (
-              <button type="button" className={BTN} aria-expanded={panel === 'upload'} onClick={() => toggle('upload')}>
-                {tx.docActions.newVersion}
-              </button>
-            )}
-          </>
-        )}
-        <Link className={BTN} to={routes.history(space, doc.path)}>
+    <div className="actions" role="toolbar" aria-label={tx.docActions.toolbar}>
+      {live && text && !phone && (
+        <ButtonLink to={routes.edit(space, doc.path)} icon="pencil">
+          {tx.docActions.edit}
+        </ButtonLink>
+      )}
+      {live && !text && (
+        <Button aria-expanded={panel === 'upload'} onClick={() => toggle('upload')}>
+          {tx.docActions.newVersion}
+        </Button>
+      )}
+      {phone ? (
+        <IconLink to={routes.history(space, doc.path)} icon="clock" label={tx.common.history} />
+      ) : (
+        <ButtonLink to={routes.history(space, doc.path)} icon="clock">
           {tx.common.history}
-        </Link>
-        {!old && (
-          <>
-            <button type="button" className={BTN} aria-expanded={panel === 'move'} onClick={() => toggle('move')}>
-              {tx.docActions.move}
-            </button>
-            <button type="button" className={BTN} aria-expanded={panel === 'delete'} onClick={() => toggle('delete')}>
-              {tx.docActions.delete}
-            </button>
-          </>
-        )}
-      </div>
+        </ButtonLink>
+      )}
+      {live && (
+        <Menu label={tx.library.read.more} button={<Icon name="more" />} buttonClass="ib">
+          {(close) => (
+            <>
+              {text && phone && (
+                <Link role="menuitem" className={MENU_ITEM} to={routes.edit(space, doc.path)}>
+                  {tx.docActions.edit}
+                </Link>
+              )}
+              <button
+                role="menuitem"
+                type="button"
+                className={MENU_ITEM}
+                onClick={() => {
+                  toggle('move');
+                  close();
+                }}
+              >
+                {tx.docActions.move}
+              </button>
+              <button
+                role="menuitem"
+                type="button"
+                className={MENU_ITEM}
+                onClick={() => {
+                  toggle('delete');
+                  close();
+                }}
+              >
+                {tx.docActions.delete}
+              </button>
+            </>
+          )}
+        </Menu>
+      )}
+    </div>
+  );
+}
+
+/** The open panel under the meta line. */
+export function DocPanels({ space, doc, panel, setPanel }: { space: string; doc: DocInfo; panel: DocPanel; setPanel: (p: DocPanel) => void }) {
+  if (doc.deleted || panel === null) return null;
+  return (
+    <div className="panelbox">
       {panel === 'move' && <MovePanel space={space} doc={doc} onClose={() => setPanel(null)} />}
       {panel === 'delete' && <DeletePanel space={space} doc={doc} onClose={() => setPanel(null)} />}
       {panel === 'upload' && (
-        <div className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+        <div className="dpanel">
           <UploadForm space={space} replace={{ path: doc.path, rev: doc.rev }} />
         </div>
       )}
@@ -74,7 +124,7 @@ export function DocActions({ space, doc, viewedRev }: { space: string; doc: DocI
 }
 
 /** One-click revert: a new revision with the body of the open one (`revert`). */
-function RevertButton({ space, doc, toRev }: { space: string; doc: DocInfo; toRev: number }) {
+export function RevertButton({ space, doc, toRev }: { space: string; doc: DocInfo; toRev: number }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const idFor = useMemo(() => requestIdFor(), []);
@@ -93,19 +143,11 @@ function RevertButton({ space, doc, toRev }: { space: string; doc: DocInfo; toRe
   });
   return (
     <>
-      <button type="button" className={BTN_PRIMARY} disabled={revert.isPending} onClick={() => revert.mutate()}>
+      <Button variant="primary" busy={revert.isPending} onClick={() => revert.mutate()}>
         {tx.docActions.revertButton}
-      </button>
-      {revert.isError && (
-        <div className="basis-full">
-          <WriteError error={revert.error} />
-        </div>
-      )}
-      {revert.data?.status === 'proposed' && revert.data.proposal && (
-        <div className="basis-full">
-          <ProposedNote proposal={revert.data.proposal} />
-        </div>
-      )}
+      </Button>
+      {revert.isError && <WriteError error={revert.error} />}
+      {revert.data?.status === 'proposed' && revert.data.proposal && <ProposedNote proposal={revert.data.proposal} />}
     </>
   );
 }
@@ -129,7 +171,7 @@ function MovePanel({ space, doc, onClose }: { space: string; doc: DocInfo; onClo
   return (
     <form
       aria-label={tx.docActions.move}
-      className="space-y-2 rounded-lg border border-zinc-200 p-3 text-sm dark:border-zinc-800"
+      className="dpanel"
       onSubmit={(e) => {
         e.preventDefault();
         const p = pathProblem(to) ?? (to === doc.path ? tx.docActions.pathUnchanged : null);
@@ -137,24 +179,19 @@ function MovePanel({ space, doc, onClose }: { space: string; doc: DocInfo; onClo
         if (!p) move.mutate(to);
       }}
     >
-      <label className="block space-y-1">
-        <span className="text-zinc-600 dark:text-zinc-400">{tx.docActions.newPathIn(space)}</span>
-        <input
-          aria-label={tx.docActions.newPath}
-          value={to}
-          onChange={(e) => setTo(e.target.value)}
-          className="w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1 font-mono dark:border-zinc-700"
-        />
+      <label>
+        <span>{tx.docActions.newPathIn(space)}</span>
+        <input aria-label={tx.docActions.newPath} value={to} onChange={(e) => setTo(e.target.value)} className="inp mono" />
       </label>
-      {problem && <p className="text-red-700 dark:text-red-400">{problem}</p>}
+      {problem && <p className="warn-line">{problem}</p>}
       {move.isError && <WriteError error={move.error} />}
-      <div className="flex gap-2">
-        <button type="submit" className={BTN_PRIMARY} disabled={move.isPending}>
+      <div className="row">
+        <Button type="submit" variant="primary" busy={move.isPending}>
           {tx.docActions.move}
-        </button>
-        <button type="button" className={BTN} onClick={onClose}>
+        </Button>
+        <Button variant="quiet" onClick={onClose}>
           {tx.common.cancel}
-        </button>
+        </Button>
       </div>
     </form>
   );
@@ -175,16 +212,16 @@ function DeletePanel({ space, doc, onClose }: { space: string; doc: DocInfo; onC
     },
   });
   return (
-    <div role="group" aria-label={tx.docActions.deleteGroup} className="space-y-2 rounded-lg border border-red-200 p-3 text-sm dark:border-red-900">
+    <div role="group" aria-label={tx.docActions.deleteGroup} className="dpanel danger">
       <p>{tx.docActions.deleteConfirm(doc.title || doc.path)}</p>
       {del.isError && <WriteError error={del.error} />}
-      <div className="flex gap-2">
-        <button type="button" className={BTN_DANGER} disabled={del.isPending} onClick={() => del.mutate()}>
+      <div className="row">
+        <Button variant="danger" busy={del.isPending} onClick={() => del.mutate()}>
           {tx.docActions.deleteToTrash}
-        </button>
-        <button type="button" className={BTN} onClick={onClose}>
+        </Button>
+        <Button variant="quiet" onClick={onClose}>
           {tx.common.cancel}
-        </button>
+        </Button>
       </div>
     </div>
   );

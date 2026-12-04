@@ -1,0 +1,359 @@
+// Read (spec §2.1 `/s/:space/d/*`, §4 DocRail/Path/Prose/Scroller/Banner, §7 Read, §8 phone): the text first, one meta
+// line, the outline rail with the history summary; `?rev=` shows an old revision, `?proposal=` a proposal as a diff
+// over the document. Metadata is read first (`format: "meta"`), the body only for text.
+import './read.css';
+import { useQuery } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { api, rawUrl } from '../../api/client';
+import { historyAll, readDoc, type HistorySummary, type ReadMarked } from '../../api/library';
+import type { DocInfo, RevInfo } from '../../api/types';
+import { DocPanels, DocToolbar, Notice, RevertButton, type DocPanel } from '../../components/DocActions';
+import { DiffView } from '../../components/edit';
+import { Rendered } from '../../components/Markdown';
+import { tx } from '../../i18n';
+import { formatSize, formatTime, formatUntil, baseName, KIND_LABEL } from '../../lib/format';
+import { splitFrontmatter } from '../../lib/frontmatter';
+import { renderDocument } from '../../lib/markdown';
+import { routes } from '../../lib/routes';
+import { Avatar } from '../../ui/Avatar';
+import { Banner } from '../../ui/Banner';
+import { ButtonLink } from '../../ui/Button';
+import { DocRail } from '../../ui/DocRail';
+import { Icon } from '../../ui/Icon';
+import { errorText, InlineError, NotFound } from '../../ui/InlineError';
+import { Path } from '../../ui/Path';
+import { Skeleton } from '../../ui/Skeleton';
+import { Tag, TrustBadge } from '../../ui/Tag';
+import { useTopBar } from '../../ui/TopBar';
+import { PHONE_QUERY, useMedia } from '../../ui/useMedia';
+import { isoTitle, shortWhen, whenWithClock } from '../library/time';
+
+const t = tx.library.read;
+
+/** How much of the body the UI asks for at a time; beyond that, a download is offered. */
+export const UI_MAX_BYTES = 1024 * 1024;
+
+export function parseRev(v: string | null): number | undefined {
+  if (v === null || !/^\d{1,9}$/.test(v)) return undefined;
+  const n = Number(v);
+  return n >= 1 ? n : undefined;
+}
+
+/** The history of a document with its summary (shared by Read's rail and the History panel). */
+export function useHistoryAll(space: string, path: string, enabled = true) {
+  return useQuery({ queryKey: ['history-all', space, path], queryFn: () => historyAll({ space, path }), enabled, retry: false });
+}
+
+/** Crumbs of a document: Library › space › its folder › title (names, never slugs). */
+export function docCrumbs(space: string, spaceName: string | undefined, path: string, title: string, extra?: string) {
+  const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+  return [
+    { label: tx.shell.library, to: routes.library() },
+    { label: spaceName ?? space, to: routes.space(space) },
+    ...(folder ? [{ label: baseName(folder) }] : []),
+    ...(extra ? [{ label: title, to: routes.doc(space, path) }, { label: extra }] : [{ label: title }]),
+  ];
+}
+
+export function ReadPage() {
+  const params = useParams();
+  const space = params.space ?? '';
+  const path = params['*'] ?? '';
+  const [search] = useSearchParams();
+  const rev = parseRev(search.get('rev'));
+  const proposalId = search.get('proposal');
+  const ref = { space, path, ...(rev !== undefined ? { rev } : {}) };
+  const phone = useMedia(PHONE_QUERY);
+  const [panel, setPanel] = useState<DocPanel>(null);
+
+  const meta = useQuery({ queryKey: ['read', space, path, rev ?? 'head', 'meta'], queryFn: () => readDoc({ ...ref, format: 'meta' }) });
+  const isText = meta.data?.doc.kind === 'text';
+  const body = useQuery({
+    queryKey: ['read', space, path, rev ?? 'head', 'full'],
+    queryFn: () => readDoc({ ...ref, format: 'full', max_bytes: UI_MAX_BYTES }),
+    enabled: isText,
+  });
+  const hist = useHistoryAll(space, path, meta.isSuccess);
+  const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
+  const spaceName = spaces.data?.spaces.find((s) => s.slug === space)?.name;
+  const doc = (body.data ?? meta.data)?.doc;
+  const old = rev !== undefined && doc !== undefined && rev !== doc.rev;
+
+  useTopBar(
+    doc
+      ? {
+          crumbs: docCrumbs(space, spaceName, doc.path, doc.title || baseName(doc.path)),
+          title: doc.title || baseName(doc.path),
+          back: routes.space(space),
+          actions: <DocToolbar space={space} doc={doc} old={old} phone={phone} panel={panel} setPanel={setPanel} />,
+        }
+      : {},
+    [doc?.id, doc?.rev, doc?.path, doc?.title, doc?.deleted, spaceName, old, phone, panel],
+  );
+
+  if (meta.isPending) return <Skeleton rows={6} label={t.loading} />;
+  if (meta.isError) return <NotFound />;
+  const data = body.data ?? meta.data;
+  const d = data.doc;
+  const markdown = d.kind === 'text' && d.mime === 'text/markdown';
+  return (
+    <ReadBody
+      space={space}
+      doc={d}
+      data={data}
+      rev={rev}
+      old={old}
+      proposalId={proposalId}
+      markdown={markdown}
+      body={body}
+      summary={hist.data?.summary}
+      revisions={hist.data?.revisions}
+      panel={panel}
+      setPanel={setPanel}
+    />
+  );
+}
+
+function ReadBody({
+  space,
+  doc,
+  data,
+  rev,
+  old,
+  proposalId,
+  markdown,
+  body,
+  summary,
+  revisions,
+  panel,
+  setPanel,
+}: {
+  space: string;
+  doc: DocInfo;
+  data: ReadMarked;
+  rev: number | undefined;
+  old: boolean;
+  proposalId: string | null;
+  markdown: boolean;
+  body: { isPending: boolean; isError: boolean; error: unknown; data?: ReadMarked | undefined; refetch: () => unknown };
+  summary: HistorySummary | undefined;
+  revisions: RevInfo[] | undefined;
+  panel: DocPanel;
+  setPanel: (p: DocPanel) => void;
+}) {
+  const content = body.data?.content ?? '';
+  const { frontmatter, text } = useMemo(() => {
+    if (!markdown) return { frontmatter: null, text: content };
+    const s = splitFrontmatter(content);
+    return { frontmatter: s.frontmatter, text: s.body };
+  }, [content, markdown]);
+  const rendered = useMemo(() => {
+    if (!markdown) return null;
+    const r = renderDocument(text, { space, docPath: doc.path });
+    // A body that opens with the document's own title as an h1 would show the title twice under the display title:
+    // that first h1 stays for screen readers and is hidden on screen.
+    const first = r.headings[0];
+    if (first && first.level === 1 && first.text.trim() === (doc.title || '').trim() && /^\s*<h1 /.test(r.html)) return { ...r, html: r.html.replace('<h1 ', '<h1 class="sr-only" ') };
+    return r;
+  }, [markdown, text, space, doc.path, doc.title]);
+  const headings = (rendered?.headings ?? []).filter((h) => h.level === 2 || h.level === 3);
+  const outline = headings.some((h) => h.level === 2) ? headings.filter((h) => h.level === 2) : headings;
+  const r = data.revision;
+  const newSince = !old && data.you_read_rev !== undefined && (data.new_since_you_read ?? 0) > 0 ? { n: data.new_since_you_read!, rev: data.you_read_rev } : null;
+  const historyBlock = <RailHistory space={space} doc={doc} summary={summary} revisions={revisions} />;
+  const rail = outline.length > 0 || summary !== undefined;
+  return (
+    <div className={rail ? 'read' : 'read single'}>
+      <article aria-labelledby="doc-title">
+        <Notice />
+        {old && (
+          <Banner icon="clock" action={<RevertButton space={space} doc={doc} toRev={r.rev} />}>
+            {tx.doc.oldRevision(r.rev, doc.rev)} <Link className="link" to={routes.doc(space, doc.path)}>{tx.doc.openCurrent}</Link>
+          </Banner>
+        )}
+        {newSince && (
+          <Banner icon="clock" action={<ButtonLink to={`${routes.history(space, doc.path)}?since=${newSince.rev}`}>{t.showChanges}</ButtonLink>}>
+            {t.newSince(newSince.n, newSince.rev)}
+          </Banner>
+        )}
+        {proposalId && <ProposalOver id={proposalId} />}
+        <h1 id="doc-title" className="display">
+          {doc.title || doc.path}
+        </h1>
+        <MetaLine doc={doc} rev={r} old={old} summary={summary} words={markdown || doc.kind === 'text' ? text : ''} />
+        <DocPanels space={space} doc={doc} panel={panel} setPanel={setPanel} />
+        {doc.kind === 'file' ? (
+          <div className="file-card">
+            <Icon name="doc" />
+            <p>{tx.doc.attachment(doc.mime, formatSize(doc.size))}</p>
+          </div>
+        ) : body.isPending ? (
+          <Skeleton rows={6} label={t.loading} />
+        ) : body.isError ? (
+          <InlineError message={errorText(body.error)} onRetry={() => void body.refetch()} />
+        ) : (
+          <>
+            {body.data?.truncated && (
+              <p role="note" className="note-acc">
+                {tx.doc.truncated(formatSize(UI_MAX_BYTES))}
+              </p>
+            )}
+            {text.trim() === '' ? (
+              <p className="empty">{t.empty}</p>
+            ) : rendered ? (
+              <Rendered html={rendered.html} className="prose" />
+            ) : (
+              <div className="prose">
+                <div className="scroller code">
+                  <div className="in" data-scroll tabIndex={0} role="region" aria-label={t.codeLabel}>
+                    <pre>{text}</pre>
+                  </div>
+                </div>
+              </div>
+            )}
+            {frontmatter !== null && (
+              <details className="frontmatter">
+                <summary>Frontmatter</summary>
+                <pre>{frontmatter}</pre>
+              </details>
+            )}
+          </>
+        )}
+        <footer className="doc-foot">
+          <Icon name="doc" />
+          <Path path={`${space}/${doc.path}`} />
+          <a className="dl" href={rawUrl(doc.id, rev)} download>
+            <Icon name="arrow" size="sm" />
+            {tx.common.download}
+          </a>
+          <details className="details">
+            <summary>{tx.doc.details}</summary>
+            <dl>
+              <dt>{old ? tx.doc.revisionAuthor : tx.doc.lastEdit}</dt>
+              <dd>
+                {(old ? r.author : doc.author).name} · {KIND_LABEL[(old ? r.author : doc.author).kind] ?? (old ? r.author : doc.author).kind} ·{' '}
+                <span title={isoTitle(old ? r.created_at : doc.updated_at)}>{formatTime(old ? r.created_at : doc.updated_at)}</span>
+              </dd>
+              {(old ? r.approved_by : doc.approved_by) && (
+                <>
+                  <dt>{tx.doc.approvedBy}</dt>
+                  <dd>{(old ? r.approved_by : doc.approved_by)!.name}</dd>
+                </>
+              )}
+              {r.message && (
+                <>
+                  <dt>{tx.doc.message}</dt>
+                  <dd>{r.message}</dd>
+                </>
+              )}
+              <dt>{tx.doc.revision}</dt>
+              <dd>
+                <span className="num">{r.rev}</span>
+                {tx.doc.meta(r.rev, r.kind, formatTime(r.created_at), r.via).replace(/^ · revision \d+: /, ' · ')}
+              </dd>
+              <dt>
+                <span title={tx.doc.trustFloorTitle}>{tx.doc.trustFloor}</span>
+              </dt>
+              <dd>
+                <TrustBadge trust={doc.trust_floor} />
+              </dd>
+              <dt>{tx.doc.size}</dt>
+              <dd>
+                {formatSize(doc.size)} · {doc.mime}
+              </dd>
+              <dt>{t.id}</dt>
+              <dd className="mono">{doc.id}</dd>
+            </dl>
+          </details>
+        </footer>
+      </article>
+      {rail && <DocRail headings={outline.map((h) => ({ id: h.id, text: h.text }))} history={historyBlock} />}
+    </div>
+  );
+}
+
+/** One meta line: who wrote it · when · revisions · reading time; tags, TTL and the trash state as tags. */
+function MetaLine({ doc, rev, old, summary, words }: { doc: DocInfo; rev: RevInfo; old: boolean; summary: HistorySummary | undefined; words: string }) {
+  const author = old ? rev.author : doc.author;
+  const top = !old && summary && summary.by_author.length > 1 ? summary.by_author.slice(0, 2).map((a) => a.name) : [author.name];
+  const when = old ? rev.created_at : doc.updated_at;
+  const minutes = words ? Math.max(1, Math.round(words.split(/\s+/).filter(Boolean).length / 200)) : 0;
+  const total = summary?.total ?? doc.rev;
+  return (
+    <div className="doc-meta">
+      <span className="avs" aria-hidden="true">
+        {top.map((n) => (
+          <Avatar key={n} id={n} name={n} size="s" />
+        ))}
+      </span>
+      {top.length === 2 ? (
+        <span className="who">
+          <span>{top[0]}</span> and <span>{top[1]}</span>
+        </span>
+      ) : (
+        <span className="who">{top[0]}</span>
+      )}
+      <span className="sep">·</span>
+      <span className="num" title={isoTitle(when)}>
+        {(doc.rev > 1 || old ? t.edited : t.created)(whenWithClock(when))}
+      </span>
+      {!old && total > 1 && (
+        <>
+          <span className="sep">·</span>
+          <span className="num">{t.revisions(total)}</span>
+        </>
+      )}
+      {minutes > 0 && (
+        <>
+          <span className="sep">·</span>
+          <span className="num">{t.minutes(minutes)}</span>
+        </>
+      )}
+      {doc.expires_at && (
+        <Tag tone="warn" title={doc.expires_at}>
+          {tx.doc.deletes(formatUntil(doc.expires_at))}
+        </Tag>
+      )}
+      {doc.tags?.map((tag) => <Tag key={tag}>#{tag}</Tag>)}
+      {doc.deleted && <Tag tone="err">{tx.doc.inTrash}</Tag>}
+    </div>
+  );
+}
+
+/** The rail's History block: “Written once, not edited” or “n revisions since …, by …” and the way to History. */
+function RailHistory({ space, doc, summary, revisions }: { space: string; doc: DocInfo; summary: HistorySummary | undefined; revisions: RevInfo[] | undefined }) {
+  if (!summary) return null;
+  const first = revisions?.[revisions.length - 1];
+  const once = summary.total <= 1;
+  const by = summary.by_author
+    .slice(0, 3)
+    .map((a) => `${a.name} ${a.count}`)
+    .join(', ');
+  return (
+    <div className="hist">
+      <Icon name="clock" size="sm" />
+      <span className="b">
+        <span className="ti">{once ? t.historyOnce : t.historyMany(summary.total, summary.first_at ? shortWhen(summary.first_at) : '')}</span>
+        <span className="me">{once ? (first ? `${first.author.name} · ${whenWithClock(first.created_at)}` : '') : t.historyBy(by)}</span>
+        {!once && <Link to={routes.history(space, doc.path)}>{t.openHistory}</Link>}
+      </span>
+    </div>
+  );
+}
+
+/** `?proposal=`: the proposal as a diff over the current text, with the way to decide it. */
+function ProposalOver({ id }: { id: string }) {
+  const q = useQuery({ queryKey: ['proposal', id], queryFn: () => api.proposalGet(id), retry: false });
+  if (q.isPending) return <Skeleton rows={2} label={t.loading} />;
+  if (q.isError) return <InlineError message={t.proposalFailed} onRetry={() => void q.refetch()} />;
+  const p = q.data.proposal;
+  return (
+    <div className="panelbox">
+      <Banner icon="pencil" action={<ButtonLink to={routes.proposal(p.id)}>{t.proposalOpen}</ButtonLink>}>
+        {t.proposal(p.author.name)} {p.message}
+      </Banner>
+      {q.data.diff && <DiffView diff={q.data.diff} label={t.proposalDiff} />}
+    </div>
+  );
+}

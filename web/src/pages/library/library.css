@@ -1,0 +1,72 @@
+/* Library (W8, spec §2.1, §4 SpaceRow/GroupRow/TreeRow/Stat, §8): the space list and the open space side by side.
+   Tokens only (scripts/ui-lint.mjs). Breakpoints as in ui/ui.css: medium ≤ 68.6875em (1099 px), phone ≤ 45em (720 px). */
+.lib{display:grid;grid-template-columns:var(--lib-list-w) minmax(0,1fr);min-height:100%}
+.lib-list{border-right:1px solid var(--line);padding:var(--s5) var(--s3) var(--s7);min-width:0}
+.lib-list>.field{margin:0 var(--s2) var(--s2)}
+.lib-list .sect{padding:var(--s5) var(--s3) var(--gap-inline)}
+.lib-list .sect .n{margin-left:var(--gap-inline);font-weight:400;font-variant-numeric:tabular-nums}
+.lib-list ul{display:flex;flex-direction:column;gap:1px}
+.lib-list .hint{padding:var(--s1) var(--s3);font:var(--t-small);color:var(--text-3)}
+.lib-list .grp-body ul{padding-top:var(--s1)}
+.lib-main{padding:var(--s7) var(--s7) var(--s8);min-width:0;max-width:var(--lib-main-w)}
+.lib-main .empty{font:var(--t-read);color:var(--text-2);max-width:var(--lede-w)}
+.lib-main .empty .btn{margin-top:var(--s4)}
+/* a row's meta line: rule tags, then the description. Tags are atomic inline boxes, so on one ellipsized line a second
+   tag that did not fit took the ellipsis and pushed the description out of sight; in a flex line the tags shrink and
+   ellipsize (later ones first) and the description keeps at least 40% of the line */
+.lib-ds{display:flex;align-items:center;gap:var(--gap-inline);min-width:0}
+.lib-ds>.tag{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:var(--tag-h)}
+/* the first tag (usually Review) stays readable longest: later tags give up their width first */
+.lib-ds>.tag+.tag{flex-shrink:50;min-width:var(--s6)}
+.lib-ds>.t1{flex:1 0 40%}
+.sp-top{display:flex;align-items:center;gap:var(--s2);min-width:0;flex-wrap:wrap}
+.sp-top .eyebrow{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:var(--s2)}
+.sp-top .eyebrow .link{display:inline-flex;align-items:center;gap:var(--gap-inline)}
+.sp-top .acts{display:flex;align-items:center;gap:var(--s2);flex:none;margin-left:auto}
+.sp-rules{display:flex;flex-wrap:wrap;gap:var(--gap-inline);margin-top:var(--s3)}
+.space-tabs{display:flex;gap:var(--s1);margin-top:var(--s5);border-bottom:1px solid var(--line);overflow-x:auto}
+.space-tabs a{padding:var(--s2) var(--s3);margin-bottom:-1px;border-bottom:var(--s0) solid transparent;color:var(--text-2);white-space:nowrap}
+.space-tabs a:hover{color:var(--text)}
+.space-tabs a[aria-current=page]{color:var(--text);border-bottom-color:var(--text);font-weight:600}
+.lib-main .three .v{min-height:var(--s5)}
+.lib-main .card{margin-top:0}
+.tree .tr{border-top:1px solid var(--line);width:100%;text-align:left;color:var(--text);position:relative}
+.tree>li:first-child>.tr{border-top:0}
+.tree .tr .n{margin-left:auto;flex:none;font:var(--t-small);color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tree .tr:hover{background:var(--fill-hover)}
+.tree .tr[aria-current=page]{background:var(--fill-accent)}
+.tree .tr .chev{display:grid;place-items:center;flex:none;color:var(--text-3);transition:transform var(--dur-1) var(--ease)}
+.tree [aria-expanded=true]>.tr .chev{transform:rotate(90deg)}
+.tree .more-row{padding:var(--s2) var(--s3);border-top:1px solid var(--line)}
+.tree .empty-row{padding:var(--s3);color:var(--text-3)}
+.sorting{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);padding:var(--s3);border-top:1px solid var(--line);background:var(--bg-sunken)}
+.sorting .field{flex:1 1 var(--flex-min)}
+.sorting p{flex-basis:100%;min-width:0;font:var(--t-small);color:var(--text-2);overflow-wrap:anywhere}
+.lib-main .sh .note{margin-left:auto;font:var(--t-ui);color:var(--text-3);white-space:normal;text-align:right}
+/* sections of the open space: a gap between them (the SectionHeader is each section's first child, so its own top
+   margin is 0); a long name wraps the header's right-hand control onto a second line */
+.lib-main>section{margin-top:var(--s7)}
+.lib-main>.three+section{margin-top:var(--s7)}
+.lib-main .sh{flex-wrap:wrap;row-gap:var(--s2)}
+.lib-main .sh>h2{min-width:0;white-space:normal;overflow-wrap:anywhere}
+.lib-main .agents-md{margin-top:var(--s3)}
+.lib-main .upload{margin-top:var(--s4)}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+/* the frame of the space's other screens (Messages, Members, Settings): one column */
+.sframe{padding:var(--s7) var(--s7) var(--s8);max-width:var(--page-w);min-width:0}
+.sframe>.body{margin-top:var(--s5);display:flex;flex-direction:column;gap:var(--s4);min-width:0}
+
+@media (max-width:68.6875em){
+  .lib{grid-template-columns:var(--lib-list-w-md) minmax(0,1fr)}
+  .lib-main,.sframe{padding:var(--s6)}
+}
+@media (max-width:45em){
+  .lib{grid-template-columns:minmax(0,1fr)}
+  .lib .lib-list{display:none}
+  .lib.phone-list .lib-list{display:block;border-right:0;padding:var(--s3) var(--s2) var(--tabbar-clear)}
+  .lib.phone-list .lib-main{display:none}
+  .lib-main,.sframe{padding:var(--s5) var(--s4) var(--tabbar-clear)}
+  .lib-main .sh .note{display:none}
+  .tree .tr{height:var(--tap)}
+}

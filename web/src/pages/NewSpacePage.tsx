@@ -44,7 +44,7 @@ export function NewSpacePage() {
   };
   return (
     <Page width="doc">
-      <h1 className="text-xl font-semibold">{t.title}</h1>
+      <h1 className="display">{t.title}</h1>
       <form onSubmit={submit} className="space-y-3" aria-label={t.title}>
         <Field id="ns-name" label={t.name}>
           <input id="ns-name" className={INPUT} maxLength={200} placeholder={t.namePlaceholder} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
@@ -52,7 +52,7 @@ export function NewSpacePage() {
         <Field id="ns-description" label={t.description}>
           <textarea id="ns-description" className={INPUT} rows={2} maxLength={4000} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
-        <details className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+        <details className="box">
           <summary className="cursor-pointer text-sm font-medium">{tx.spaceSettings.advanced}</summary>
           <div className="mt-2">
             <Field id="ns-slug" label={t.slug} hint={t.slugHint}>
@@ -61,7 +61,7 @@ export function NewSpacePage() {
           </div>
         </details>
         {problem && (
-          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          <p role="alert" className="text-sm text-err">
             {problem}
           </p>
         )}

@@ -12,6 +12,7 @@ import { formatSize, formatTime } from '../lib/format';
 import { routes } from '../lib/routes';
 import { Select } from '../components/controls';
 import { tx } from '../i18n';
+import './read/read.css';
 
 export function ExportPage() {
   const [params, setParams] = useSearchParams();
@@ -38,17 +39,17 @@ export function ExportPage() {
   };
 
   return (
-    <div className="max-w-[720px] px-6 py-6 space-y-4">
-      <h1 className="text-xl font-semibold">{tx.exportPage.title}</h1>
-      <p className="text-sm text-zinc-600 dark:text-zinc-400">
+    <div className="lpage doc">
+      <h1 className="display">{tx.exportPage.title}</h1>
+      <p className="text-sm text-text-2">
         {tx.exportPage.introTree}
-        <span className="font-mono">tree/</span>
+        <span className="mono">tree/</span>
         {tx.exportPage.introTreeRest}
-        <span className="font-mono">manifest.json</span>
+        <span className="mono">manifest.json</span>
         {tx.exportPage.introManifest}
       </p>
       <form
-        className="space-y-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800"
+        className="box space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
           if (space) run.mutate({ space, mode: canFull ? mode : 'head' });
@@ -77,14 +78,14 @@ export function ExportPage() {
             <input type="radio" name="export-mode" className="mt-1" checked={mode === 'head' || !canFull} onChange={() => setMode('head')} />
             <span>
               {tx.exportPage.head}
-              <span className="block text-xs text-zinc-500">{tx.exportPage.headHint}</span>
+              <span className="block text-xs text-text-3">{tx.exportPage.headHint}</span>
             </span>
           </label>
           <label className={`flex items-start gap-2 text-sm ${canFull ? '' : 'opacity-60'}`}>
             <input type="radio" name="export-mode" className="mt-1" disabled={!canFull} checked={mode === 'full' && canFull} onChange={() => setMode('full')} />
             <span>
               {tx.exportPage.full}
-              <span className="block text-xs text-zinc-500">
+              <span className="block text-xs text-text-3">
                 {tx.exportPage.fullHint} {canFull ? '' : tx.exportPage.needsAdmin}
               </span>
             </span>
@@ -96,20 +97,20 @@ export function ExportPage() {
       </form>
       {run.isError && <WriteError error={run.error} />}
       {result && result.space === space && (
-        <section aria-label={tx.exportPage.ready} className="space-y-2 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm dark:border-emerald-800 dark:bg-emerald-950">
+        <section aria-label={tx.exportPage.ready} className="note-ok space-y-2">
           <p className="font-medium">{tx.exportPage.readySize(formatSize(result.size))}</p>
           <a href={result.download_path} download className={`${BTN_PRIMARY} inline-block`}>
             {tx.exportPage.downloadArchive}
           </a>
           <p>{tx.exportPage.validUntil(formatTime(result.expires_at))}</p>
           <p className="break-all">
-            SHA-256: <span className="font-mono text-xs">{result.sha256}</span>
+            SHA-256: <span className="mono">{result.sha256}</span>
           </p>
         </section>
       )}
       {info && (
         <p className="text-sm">
-          <Link to={routes.space(info.slug)} className="text-sky-700 hover:underline dark:text-sky-400">
+          <Link to={routes.space(info.slug)} className="text-accent hover:underline">
             ← {info.name}
           </Link>
         </p>

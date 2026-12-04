@@ -274,7 +274,10 @@ describe('history', () => {
       revert: (i) => ((head = 4), { status: 'committed', doc: doc({ rev: 4 }), ref: i }),
     });
     renderAt('/s/handoff/history/notes/plan.md');
-    const list = within(await screen.findByRole('list', { name: 'Revisions' }));
+    // The revisions are in the History panel (spec §4 HistoryPanel): one row per revision, newest first.
+    const panel = within(await screen.findByRole('complementary', { name: 'History' }));
+    await panel.findAllByRole('listitem');
+    const list = panel;
     expect(list.getAllByRole('listitem')).toHaveLength(3);
     expect(list.getByText('→ to revision 1')).toBeTruthy();
     expect(list.getByText('revert')).toBeTruthy();
@@ -284,10 +287,19 @@ describe('history', () => {
 
     fireEvent.change(screen.getByLabelText('Revision A'), { target: { value: '1' } });
     expect(await screen.findByText('-before 1')).toBeTruthy();
-    fireEvent.click(list.getAllByRole('button', { name: 'What changed' })[1]!);
+    // Selecting a revision shows what it changed (was: its “What changed” button).
+    fireEvent.click(list.getByRole('button', { name: /Revision 2\b/ }));
     expect(await screen.findByText('+after 2')).toBeTruthy();
 
+    // The head has no restore; another revision restores after a confirmation (Restore it… → Revert to rev n).
+    fireEvent.click(list.getByRole('button', { name: /Revision 3\b/ }));
+    expect(list.queryByRole('button', { name: 'Restore it…' })).toBeNull();
     expect(list.queryByRole('button', { name: 'Revert to rev 3' })).toBeNull();
+    fireEvent.click(list.getByRole('button', { name: /Revision 1\b/ }));
+    expect(list.getByRole('link', { name: 'See this version' }).getAttribute('href')).toBe('/s/handoff/d/notes/plan.md?rev=1');
+    expect(list.queryByRole('button', { name: 'Revert to rev 1' })).toBeNull();
+    fireEvent.click(list.getByRole('button', { name: 'Restore it…' }));
+    expect(s.of('revert')).toHaveLength(0);
     fireEvent.click(list.getByRole('button', { name: 'Revert to rev 1' }));
     expect(await screen.findByText('Reverted: revision 4.')).toBeTruthy();
     expect(s.of('revert')[0]!.input).toMatchObject({ space: 'handoff', path: 'notes/plan.md', to_rev: 1, expected_rev: 3, message: 'Revert to revision 1' });
@@ -315,7 +327,9 @@ describe('history', () => {
       },
     });
     renderAt('/s/handoff/history/notes/plan.md');
-    fireEvent.click(await screen.findByRole('button', { name: 'Revert to rev 2' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Revision 2\b/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore it…' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Revert to rev 2' }));
     expect(await screen.findByText('The document changed while you were editing it.')).toBeTruthy();
   });
 
@@ -348,7 +362,9 @@ describe('document actions', () => {
       move: (i) => ((moved = true), { doc: doc({ path: String(i.to_path), rev: 3 }) }),
     });
     renderAt('/s/handoff/d/notes/plan.md');
-    fireEvent.click(await screen.findByRole('button', { name: 'Move' }));
+    // Move and Delete sit in the toolbar's ⋯ menu (spec §2.1 Read: Edit · History · ⋯).
+    fireEvent.click(within(await screen.findByRole('toolbar', { name: 'Actions' })).getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move' }));
     const form = within(screen.getByRole('form', { name: 'Move' }));
     fireEvent.change(form.getByLabelText('New path'), { target: { value: 'archive/plan.md' } });
     fireEvent.click(form.getByRole('button', { name: 'Move' }));
@@ -359,7 +375,8 @@ describe('document actions', () => {
   it('delete asks first, sends expected_rev and returns to the space with a pointer to the trash', async () => {
     const s = fakeServer({ delete: () => ({ doc: doc({ deleted: true, rev: 3 }) }) });
     renderAt('/s/handoff/d/notes/plan.md');
-    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    fireEvent.click(within(await screen.findByRole('toolbar', { name: 'Actions' })).getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(s.of('delete')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }));
     expect(await screen.findByText('“Plan” is in the trash. You can restore it from the trash.')).toBeTruthy();

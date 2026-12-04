@@ -161,6 +161,9 @@ test('owner tour', async ({ page }, info) => {
       await page.locator('main ul[aria-label="Waiting for you"] > li.w').first().getByRole('button', { name: 'Reply' }).click();
       await page.getByRole('textbox', { name: /^Reply to / }).fill('Go ahead at 12:00. Post the changelog link when it is live.');
     }, '/');
+    // W8 (Library): the list with Agent homes collapsed, then expanded (/library/homes).
+    await visit('/library', 'library', 'Library: the space list, Agent homes and Archived collapsed (no pins before space_pin); the sidebar groups the homes into a collapsed Agent homes row too.');
+    await visit('/library/homes', 'library-homes', 'Library with Agent homes expanded: each home with its notes to sort.');
     if (phone) await step('nav-drawer', 'Phone: the navigation drawer (☰) open.', async () => void (await page.getByRole('button', { name: 'Menu' }).first().click()), '/');
     await visit('/inbox', 'inbox', 'Inbox: mail to the owner.');
     await step('inbox-thread-ru', 'Inbox: a Russian message from steward opened.', async () => {
@@ -181,9 +184,13 @@ test('owner tour', async ({ page }, info) => {
     await visit(doc('proj-ferry', FERRY_SPEC), 'doc-very-long-path', 'A spec 4 folders deep with a 60-character file name.');
     await visit(doc('proj-hive', 'architecture/overview.md'), 'doc-code', 'Document with diagrams in code blocks and a table.');
     await visit('/s/proj-hive/history/backlog.md', 'history-40', 'History of a document with 40 revisions.');
-    await step('history-diff', 'History: “What changed” of revision 20 (the compare box at the top shows it).', async () => {
-      await page.getByRole('button', { name: 'What changed' }).nth(20).click();
+    await step('history-diff', 'History: an earlier week unfolded, one of its revisions selected and Restore it… asking (W8 panel).', async () => {
+      const panel = page.getByRole('complementary', { name: 'History' });
+      await panel.locator('.wk').first().click();
+      await panel.locator('.rev > button').last().click();
+      await panel.getByRole('button', { name: 'Restore it…' }).click();
     }, '/s/proj-hive/history/backlog.md');
+    await visit('/s/proj-hive/history/backlog.md?since=37', 'history-since', 'History from the read mark: what changed since revision 37 (W8, ?since=).');
     await visit('/s/proj-atlas/edit/round-2/retro-2026-11-28.md', 'editor', 'Editor on the Russian document.');
     await visit('/feed', 'feed', 'Activity feed.');
     await visit('/feed?attention=1', 'feed-attention', 'Activity feed: needs attention.');

@@ -1,29 +1,39 @@
-// The space tree (`list`): folders expand one at a time, a level is loaded on demand,
+// The space tree (`list`), as TreeRows (spec §4 TreeRow): folders expand one at a time, a level is loaded on demand,
 // long folders are read to the end by cursor. Only what the caller sees (the server filters).
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type CSSProperties } from 'react';
 import { NavLink } from 'react-router';
 import { api } from '../api/client';
 import type { ListEntry } from '../api/types';
 import { baseName } from '../lib/format';
 import { routes } from '../lib/routes';
-import { ErrorView } from './ui';
 import { tx } from '../i18n';
+import { Button } from '../ui/Button';
+import { Icon } from '../ui/Icon';
+import { errorText, InlineError } from '../ui/InlineError';
+import { Path } from '../ui/Path';
+import { Skeleton } from '../ui/Skeleton';
+import { shortWhen, isoTitle } from '../pages/library/time';
 
 interface TreeProps {
   space: string;
   /** Path of the open document: the folders on the way to it are expanded. */
   activePath?: string | undefined;
   onNavigate?: () => void;
+  /** Accessible name of the tree (default: "Tree of <space>"). */
+  label?: string;
 }
 
-export function Tree({ space, activePath, onNavigate }: TreeProps) {
+export function Tree({ space, activePath, onNavigate, label }: TreeProps) {
   return (
-    <ul role="tree" aria-label={tx.tree.label(space)} className="text-sm">
+    <ul role="tree" aria-label={label ?? tx.tree.label(space)} className="card tree">
       <TreeLevel space={space} activePath={activePath} onNavigate={onNavigate} level={0} />
     </ul>
   );
 }
+
+/** Indent of a nested row: one step per level (tokens only). */
+const indent = (level: number): CSSProperties | undefined => (level > 0 ? { paddingLeft: `calc(var(--s3) + ${level} * var(--s6))` } : undefined);
 
 function TreeLevel({ space, path, activePath, onNavigate, level }: TreeProps & { path?: string; level: number }) {
   const q = useInfiniteQuery({
@@ -32,26 +42,25 @@ function TreeLevel({ space, path, activePath, onNavigate, level }: TreeProps & {
     initialPageParam: '' as string,
     getNextPageParam: (last) => last.next_cursor,
   });
-  const pad = { paddingLeft: `${0.5 + level * 0.9}rem` };
   if (q.isPending) {
     return (
-      <li role="none" className="py-1 text-zinc-500" style={pad}>
-        …
+      <li role="none">
+        <Skeleton rows={level === 0 ? 3 : 1} label={tx.common.loading} />
       </li>
     );
   }
   if (q.isError) {
     return (
-      <li role="none">
-        <ErrorView error={q.error} />
+      <li role="none" className="more-row">
+        <InlineError message={errorText(q.error)} onRetry={() => void q.refetch()} />
       </li>
     );
   }
   const entries = q.data.pages.flatMap((p) => p.entries);
   if (entries.length === 0 && level === 0) {
     return (
-      <li role="none" className="px-2 py-1 text-zinc-500">
-        {tx.tree.empty}
+      <li role="none" className="empty-row">
+        {tx.library.space.empty}
       </li>
     );
   }
@@ -62,43 +71,33 @@ function TreeLevel({ space, path, activePath, onNavigate, level }: TreeProps & {
           <Folder key={`f:${e.path}`} space={space} entry={e} activePath={activePath} onNavigate={onNavigate} level={level} />
         ) : (
           <li key={`d:${e.id}`} role="treeitem" aria-selected={activePath === e.path}>
-            <NavLink
-              to={routes.doc(space, e.path)}
-              onClick={onNavigate}
-              title={e.title !== baseName(e.path) ? e.title : undefined}
-              style={pad}
-              className={({ isActive }) =>
-                `flex items-center gap-1.5 rounded py-1 pr-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 ${
-                  isActive ? 'bg-sky-50 font-medium text-sky-800 dark:bg-sky-950 dark:text-sky-300' : ''
-                }`
-              }
-            >
-              <span aria-hidden className="w-4 shrink-0 text-center text-zinc-400">
-                {e.kind === 'file' ? '◇' : '·'}
+            <NavLink to={routes.doc(space, e.path)} onClick={onNavigate} className="tr" style={indent(level)} title={e.title || e.path}>
+              <Icon name="doc" />
+              <span className="ti t1">{e.title || baseName(e.path)}</span>
+              {/* The path is part of the link's name on every width; the visible one leaves the row below 1100 px. */}
+              <span className="sr-only">{level > 0 ? baseName(e.path) : e.path}</span>
+              <span aria-hidden="true" style={{ display: 'contents' }}>
+                <Path path={level > 0 ? baseName(e.path) : e.path} copy={false} />
               </span>
-              <span className="truncate">{baseName(e.path)}</span>
+              <span className="me" title={isoTitle(e.updated_at)}>
+                {tx.library.space.byWhen(e.author.name, shortWhen(e.updated_at))}
+              </span>
             </NavLink>
           </li>
         ),
       )}
       {q.hasNextPage && (
-        <li role="none" style={pad}>
-          <button type="button" className="py-1 text-sky-700 hover:underline dark:text-sky-400" onClick={() => void q.fetchNextPage()} disabled={q.isFetchingNextPage}>
+        <li role="none" className="more-row" style={indent(level)}>
+          <Button variant="quiet" onClick={() => void q.fetchNextPage()} busy={q.isFetchingNextPage}>
             {tx.tree.more}
-          </button>
+          </Button>
         </li>
       )}
     </>
   );
 }
 
-function Folder({
-  space,
-  entry,
-  activePath,
-  onNavigate,
-  level,
-}: Omit<TreeProps, 'space'> & { space: string; entry: Extract<ListEntry, { type: 'folder' }>; level: number }) {
+function Folder({ space, entry, activePath, onNavigate, level }: Omit<TreeProps, 'space'> & { space: string; entry: Extract<ListEntry, { type: 'folder' }>; level: number }) {
   const onPath = activePath !== undefined && activePath.toLowerCase().startsWith(`${entry.path.toLowerCase()}/`);
   const [expanded, setOpen] = useState(onPath);
   // Navigating to a document inside a folder expands it; it can be collapsed manually afterwards.
@@ -107,17 +106,14 @@ function Folder({
   }, [onPath, activePath]);
   return (
     <li role="treeitem" aria-expanded={expanded} aria-selected={false}>
-      <button
-        type="button"
-        onClick={() => setOpen(!expanded)}
-        style={{ paddingLeft: `${0.5 + level * 0.9}rem` }}
-        className="flex w-full items-center gap-1.5 rounded py-1 pr-2 text-left hover:bg-zinc-100 dark:hover:bg-zinc-800"
-      >
-        <span aria-hidden className="w-4 shrink-0 text-center text-zinc-400">
-          {expanded ? '▾' : '▸'}
+      <button type="button" className="tr dir" style={indent(level)} onClick={() => setOpen(!expanded)}>
+        <span className="chev">
+          <Icon name="right" size="sm" />
         </span>
-        <span className="truncate">{baseName(entry.path)}</span>
-        <span className="ml-auto text-xs text-zinc-400">{entry.children}</span>
+        <span className="ti t1" title={entry.path}>
+          {baseName(entry.path)}
+        </span>
+        <span className="n">{tx.library.space.folderDocs(entry.children)}</span>
       </button>
       {expanded && (
         <ul role="group">

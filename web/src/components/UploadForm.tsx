@@ -58,7 +58,7 @@ export function UploadForm({ space, folder = '', replace }: UploadFormProps) {
       }}
     >
       <label className="block space-y-1">
-        <span className="text-zinc-600 dark:text-zinc-400">{tx.upload.file}</span>
+        <span className="text-text-2">{tx.upload.file}</span>
         <input
           type="file"
           aria-label={tx.upload.file}
@@ -71,17 +71,17 @@ export function UploadForm({ space, folder = '', replace }: UploadFormProps) {
               setReplaceRev(undefined);
             }
           }}
-          className="block w-full text-sm file:mr-2 file:rounded-md file:border file:border-zinc-300 file:bg-transparent file:px-2 file:py-1 dark:file:border-zinc-700"
+          className="block w-full text-sm file:mr-2 file:rounded-md file:border file:border-line-strong file:bg-transparent file:px-2 file:py-1"
         />
       </label>
       {file && (
-        <p className="text-zinc-500">
+        <p className="text-text-3">
           {file.name}, {formatSize(file.size)}
         </p>
       )}
       {!replace && (
         <label className="block space-y-1">
-          <span className="text-zinc-600 dark:text-zinc-400">{tx.upload.pathInSpace}</span>
+          <span className="text-text-2">{tx.upload.pathInSpace}</span>
           <input
             aria-label={tx.upload.filePath}
             value={path}
@@ -90,22 +90,22 @@ export function UploadForm({ space, folder = '', replace }: UploadFormProps) {
               setReplaceRev(undefined);
             }}
             placeholder={tx.upload.pathPlaceholder}
-            className="w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1 font-mono dark:border-zinc-700"
+            className="inp mono"
           />
         </label>
       )}
       <label className="block space-y-1">
-        <span className="text-zinc-600 dark:text-zinc-400">{tx.upload.revisionMessage}</span>
+        <span className="text-text-2">{tx.upload.revisionMessage}</span>
         <input
           aria-label={tx.upload.uploadMessage}
           value={message}
           maxLength={500}
           onChange={(e) => setMessage(e.target.value)}
-          className="w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1 dark:border-zinc-700"
+          className="inp"
         />
       </label>
       {problem && (
-        <p role="alert" className="text-red-700 dark:text-red-400">
+        <p role="alert" className="text-err">
           {problem}
         </p>
       )}
@@ -124,7 +124,7 @@ export function UploadForm({ space, folder = '', replace }: UploadFormProps) {
       )}
       {done?.status === 'proposed' && done.proposal && <ProposedNote proposal={done.proposal} />}
       {done?.status === 'committed' && done.doc && (
-        <p role="status" className="text-emerald-800 dark:text-emerald-300">
+        <p role="status" className="text-ok">
           {done.unchanged ? tx.upload.unchanged : tx.upload.uploaded(done.doc.rev)}{' '}
           <Link className="underline" to={routes.doc(space, done.doc.path)}>
             {done.doc.path}

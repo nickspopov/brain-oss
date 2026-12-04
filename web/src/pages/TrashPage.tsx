@@ -11,6 +11,7 @@ import { asConflict, invalidateSpace, pathProblem, requestIdFor } from '../lib/e
 import { formatSize, formatTime } from '../lib/format';
 import { routes } from '../lib/routes';
 import { tx } from '../i18n';
+import './read/read.css';
 
 /** The maximum `list` depth per call; deeper levels take another call from the folder. */
 const MAX_DEPTH = 5;
@@ -42,24 +43,24 @@ export function TrashPage() {
   const { space = '' } = useParams();
   const q = useQuery({ queryKey: ['trash', space], queryFn: () => loadTrash(space) });
   return (
-    <div className="max-w-[960px] px-6 py-6 space-y-4">
+    <div className="lpage">
       <header className="space-y-1">
-        <nav className="text-sm text-zinc-500">
+        <nav className="text-sm text-text-3">
           <Link to={routes.space(space)} className="hover:underline">
             ← {space}
           </Link>
         </nav>
-        <h1 className="text-xl font-semibold">{tx.trashPage.title}</h1>
-        <p className="text-sm text-zinc-500">{tx.trashPage.intro}</p>
+        <h1 className="display">{tx.trashPage.title}</h1>
+        <p className="text-sm text-text-3">{tx.trashPage.intro}</p>
       </header>
       {q.isPending ? (
         <Spinner />
       ) : q.isError ? (
         <ErrorView error={q.error} />
       ) : q.data.length === 0 ? (
-        <p className="text-sm text-zinc-500">{tx.trashPage.empty}</p>
+        <p className="text-sm text-text-3">{tx.trashPage.empty}</p>
       ) : (
-        <ul aria-label={tx.trashPage.list} className="divide-y divide-zinc-200 rounded-lg border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+        <ul aria-label={tx.trashPage.list} className="card flush">
           {q.data.map((d) => (
             <TrashItem key={d.id} space={space} doc={d} />
           ))}
@@ -90,14 +91,14 @@ function TrashItem({ space, doc }: { space: string; doc: DocInfo }) {
     <li className="space-y-1 p-3 text-sm">
       <div className="flex flex-wrap items-baseline gap-2">
         <span className="font-medium break-all">{doc.title || doc.path}</span>
-        <span className="font-mono text-xs break-all text-zinc-500">{doc.path}</span>
+        <span className="mono break-all text-text-3">{doc.path}</span>
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-zinc-500">
+      <div className="flex flex-wrap items-center gap-2 text-text-3">
         {tx.trashPage.deletedBy}
         <AuthorLine author={doc.author} /> {formatTime(doc.updated_at)} · {formatSize(doc.size)}
       </div>
       {restored ? (
-        <p role="status" className="text-emerald-800 dark:text-emerald-300">
+        <p role="status" className="text-ok">
           {tx.trashPage.restored}{' '}
           <Link className="underline" to={routes.doc(space, restored.path)}>
             {restored.path}
@@ -108,16 +109,16 @@ function TrashItem({ space, doc }: { space: string; doc: DocInfo }) {
           {restore.isError && <WriteError error={restore.error} />}
           {newPath !== null && (
             <label className="block space-y-1">
-              <span className="text-zinc-600 dark:text-zinc-400">{tx.trashPage.restoreAs}</span>
+              <span className="text-text-2">{tx.trashPage.restoreAs}</span>
               <input
                 aria-label={tx.trashPage.newPath}
                 value={newPath}
                 onChange={(e) => setNewPath(e.target.value)}
-                className="w-full rounded-md border border-zinc-300 bg-transparent px-2 py-1 font-mono dark:border-zinc-700"
+                className="inp mono"
               />
             </label>
           )}
-          {problem && <p className="text-red-700 dark:text-red-400">{problem}</p>}
+          {problem && <p className="text-err">{problem}</p>}
           <div className="flex flex-wrap gap-2 pt-1">
             <button
               type="button"
