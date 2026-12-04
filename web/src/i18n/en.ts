@@ -146,7 +146,8 @@ export const en = {
     activity: 'All activity',
     allActivity: 'All activity →',
     waitingCount: (n: number) => `waiting for you: ${n}`,
-    waitingParts: (messages: number, proposals: string) => `messages: ${messages} · open proposals: ${proposals}`,
+    waitingParts: (messages: number, proposals: string, unsorted = 0) =>
+      `messages: ${messages} · open proposals: ${proposals}${unsorted ? ` · ${unsorted} to sort` : ''}`,
     spaces: 'Spaces',
     allSpaces: 'All spaces',
     places: 'Places',

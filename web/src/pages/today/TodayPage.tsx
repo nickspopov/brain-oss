@@ -2,8 +2,8 @@
 // server, with acts in place; "Since your last visit" in sentences; the rail (Changed documents, Agent activity); the
 // quiet state when nothing waits and the first-run card when there is nothing at all. `?only=proposals` (the old
 // /proposals) shows only the proposals waiting for you.
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useMemo, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../api/client';
 import type { SessionPrincipal } from '../../api/types';
@@ -15,9 +15,7 @@ import {
   DAY_MS,
   digest,
   eventsFromActivity,
-  fetchLevel,
   isUnknownOp,
-  loadToday,
   openBetween,
   recentActivity,
   recents,
@@ -31,6 +29,7 @@ import { PageHead } from '../../ui/PageHead';
 import { SectionHeader } from '../../ui/SectionHeader';
 import { Skeleton } from '../../ui/Skeleton';
 import { useTopBar } from '../../ui/TopBar';
+import { useTodayList } from '../../ui/useWaiting';
 import { FirstRun, ContinueReading, Handled, OpenBetween } from './Quiet';
 import { AgentActivity, ChangedDocuments } from './Rail';
 import { notableOf, SinceDays } from './Since';
@@ -56,21 +55,9 @@ export function TodayPage({ principal }: { principal: SessionPrincipal }) {
   const only = params.get('only') === 'proposals';
   const onlySpace = params.get('space');
 
-  const level = useQuery({ queryKey: ['today', 'level'], queryFn: fetchLevel, staleTime: Infinity });
-  // mark_visit only on the first load of the screen (§6.5); refreshes do not move the visit.
-  const marked = useRef(false);
-  const list = useInfiniteQuery({
-    queryKey: ['today', 'list', me],
-    enabled: level.isSuccess,
-    queryFn: ({ pageParam }) => {
-      const markVisit = !marked.current && !pageParam;
-      marked.current = true;
-      return loadToday({ level: level.data!, me, markVisit, ...(pageParam ? { cursor: pageParam } : {}) });
-    },
-    initialPageParam: '',
-    getNextPageParam: (last) => last.next_cursor,
-    refetchInterval: 60_000,
-  });
+  // The list and its counts are the one query the shell's Today count reads too (ui/useWaiting); mark_visit only on
+  // the first load of the screen (§6.5), refreshes do not move the visit.
+  const { level, list } = useTodayList(me, { markVisit: true, refetchInterval: 60_000 });
   const first = list.data?.pages[0];
   const now = first?.now ?? Date.now();
   const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
