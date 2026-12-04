@@ -1,0 +1,60 @@
+/* Manage (W10): the shared pieces of the administration tasks — inputs, the task frame, notes. Tokens only. */
+.adm-inp{display:block;width:100%;min-height:var(--field-h);padding:var(--s2) var(--s3);border-radius:var(--r-md);background:var(--bg-raised);box-shadow:var(--shadow-card);color:var(--text);font:var(--t-ui);border:0;outline:none}
+input.adm-inp{height:var(--field-h);padding-block:0}
+.adm-inp::placeholder{color:var(--text-3)}
+.adm-inp:focus,.adm-inp:focus-visible{box-shadow:0 0 0 var(--s0) var(--accent)}
+.adm-inp:disabled{opacity:.6}
+.manage-main{min-width:0}
+.adm-page{width:100%;max-width:var(--list-w);padding:var(--s7) var(--s7) var(--s8);min-width:0}
+.adm-head{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:var(--s3)}
+.adm-head>header{min-width:0;flex:1 1 var(--flex-min)}
+.adm-actions{display:flex;flex-wrap:wrap;gap:var(--s2);align-items:center}
+.adm-body{display:flex;flex-direction:column;gap:var(--s5);margin-top:var(--s5);min-width:0}
+.adm-done{padding:var(--s2) var(--s3);border-radius:var(--r-md);background:var(--fill-ok);color:var(--ok);font:var(--t-ui)}
+.adm-tabs{display:flex;gap:var(--s1);margin-top:var(--s5);border-bottom:1px solid var(--line);overflow-x:auto}
+.adm-tabs a{margin-bottom:-1px;padding:var(--gap-inline) var(--s3);border-bottom:var(--s0) solid transparent;font:var(--t-ui);color:var(--text-2);white-space:nowrap}
+.adm-tabs a:hover{color:var(--text)}
+.adm-tabs a[aria-current=page]{border-bottom-color:var(--accent);color:var(--text);font-weight:600}
+.adm-once{display:flex;flex-direction:column;gap:var(--s3);padding:var(--s3) var(--s4);border-radius:var(--r-md);background:var(--fill-warn);color:var(--text);font:var(--t-ui)}
+.adm-code{display:block;padding:var(--s1) var(--s2);border-radius:var(--r-xs);background:var(--bg-raised);font:var(--t-code);overflow-wrap:anywhere;white-space:pre-wrap}
+.adm-pre{padding:var(--s2) var(--s3);border-radius:var(--r-md);background:var(--bg-sunken);font:var(--t-code);overflow-wrap:anywhere;white-space:pre-wrap;max-height:var(--menu-max-h);overflow-y:auto}
+.adm-list>li{padding:var(--s2) var(--s1);border-top:1px solid var(--line)}
+.adm-list>li:last-child{border-bottom:1px solid var(--line)}
+@media (max-width:45em){
+  .manage-main{min-width:0}
+.adm-page{padding:var(--s5) var(--s4) var(--s7)}
+}
+
+/* ---- What did … do? (Audit) ---- */
+.adm-hint{font:var(--t-small);color:var(--text-3);margin-top:var(--s3)}
+.adm-empty{font:var(--t-ui);color:var(--text-3);padding:var(--s3) 0}
+.audit-groups .grp .ti{overflow-wrap:anywhere}
+.audit-groups .grp .ops{font:var(--t-small);color:var(--text-3)}
+.mono{font-family:var(--font-mono)}
+.tag-x{display:inline-grid;place-items:center;margin-left:var(--s1);color:inherit}
+.call{padding:var(--gap-row) var(--s4);font:var(--t-ui);min-width:0}
+.call-top,.call-meta{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s1) var(--s2);min-width:0}
+.call-top time{color:var(--text-3);font:var(--t-small);white-space:nowrap}
+.call-top .v{font-weight:600}
+.call .v{overflow-wrap:anywhere;text-align:left}
+.call .v:hover{text-decoration:underline}
+.call-meta{margin-top:var(--s1);font:var(--t-small);color:var(--text-2)}
+.call-detail{margin-top:var(--s1);font:var(--t-small);color:var(--text-3);overflow-wrap:anywhere}
+@media (max-width:45em){
+  .audit-groups .grp{grid-template-columns:minmax(0,1fr) auto;row-gap:var(--s1)}
+  .audit-groups .grp .ag{grid-column:1 / -1;text-align:left}
+}
+
+/* ---- Connect an agent ---- */
+.connect{display:grid;grid-template-columns:minmax(0,1fr) var(--sum-w);gap:var(--s6);align-items:start}
+.connect-steps{min-width:0;display:flex;flex-direction:column}
+.connect-sum{position:sticky;top:var(--s5);min-width:0}
+.step-body{display:flex;flex-direction:column;gap:var(--s4);margin-top:var(--s4);min-width:0}
+.who-sum{display:inline-flex;flex-wrap:wrap;align-items:center;gap:var(--gap-inline);min-width:0}
+.who-sum b{color:var(--text);font-weight:600}
+.sumcard ul{margin:0;padding:0;list-style:none}
+.sumcard ul li b{font-weight:600}
+.adm-quote{border-left:var(--s0) solid var(--accent);padding-left:var(--s3);font:var(--t-read)}
+@media (max-width:68.6875em){
+  .connect{grid-template-columns:minmax(0,1fr)}
+}

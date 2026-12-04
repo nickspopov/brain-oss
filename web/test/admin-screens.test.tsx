@@ -4,10 +4,10 @@
 // "Brain administrator" checkbox, External by Manager, legacy cards; groups; old links redirect.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setFetch } from '../src/api/client';
-import type { AdminGrant, AdminGroup, AdminPrincipal, AdminSpace, AdminToken, LegacyCard, Role } from '../src/api/types';
+import type { AdminGrant, AdminGroup, AdminPrincipal, AdminSpace, AdminToken, AuditEntry, LegacyCard, Role } from '../src/api/types';
 import { App } from '../src/App';
 
 class Fail {
@@ -342,6 +342,13 @@ describe('access to the admin section', () => {
     expect(await screen.findByText('Not found.')).toBeTruthy();
     expect(screen.queryByText('Administration')).toBeNull();
     expect(s.calls.some((c) => c.op.startsWith('admin_'))).toBe(false);
+    cleanup();
+    // The list moved into Manage (W10): the same answer there.
+    const s2 = adminServer({ session: { name: 'carol', kind: 'human', trust: 'trusted', role: 'member', admin: false } });
+    renderAt('/manage/agents');
+    expect(await screen.findByText('Not found.')).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Manage' })).toBeNull();
+    expect(s2.calls.some((c) => c.op.startsWith('admin_'))).toBe(false);
   });
 
   it('with it: the sidebar links to the admin section', async () => {
@@ -353,8 +360,8 @@ describe('access to the admin section', () => {
     expect(within(nav).getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/manage');
     // One navigation: no tab bar duplicating the sidebar.
     expect(screen.queryByRole('navigation', { name: 'Administration' })).toBeNull();
-    // The link reaches the People & agents list (W9's screen at /people; the administrators' list stays at /admin/agents
-    // until W10, see redirects.test.tsx).
+    // The link reaches the People & agents list (W9's screen at /people; the administrators' list is Manage → Agents and
+    // people at /manage/agents, W10, see redirects.test.tsx).
     fireEvent.click(within(nav).getByRole('link', { name: 'People & agents' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'People & agents' })).toBeTruthy();
     expect(within(nav).getByRole('link', { name: 'People & agents' }).getAttribute('aria-current')).toBe('page');
@@ -554,7 +561,7 @@ describe('spaces: New space → Members → Settings', () => {
     expect(screen.getByText('revision 3')).toBeTruthy();
   });
 
-  it('old links: /admin/spaces → home, /admin/spaces/x → its Settings, /admin/access → People & agents; no Access matrix in the sidebar', async () => {
+  it('old links: /admin/spaces → home, /admin/spaces/x → its Settings, /admin/access → Who can see…; no Access matrix in the sidebar', async () => {
     adminServer();
     renderAt('/admin/spaces/shared');
     expect(await screen.findByRole('form', { name: 'Settings' })).toBeTruthy();
@@ -564,7 +571,10 @@ describe('spaces: New space → Members → Settings', () => {
     cleanup();
     adminServer();
     renderAt('/admin/access');
-    expect(await screen.findByRole('navigation', { name: 'People & agents sections' })).toBeTruthy();
+    // Manage → Who can see… (W10): pick an agent or a person, then its access (the old list's job moved to the Access tab).
+    expect(await screen.findByRole('heading', { level: 1, name: 'Who can see…' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Agent or person' })).toBeTruthy();
+    expect(within(screen.getByRole('navigation', { name: 'Manage' })).getByRole('link', { name: /^Who can see/ }).getAttribute('aria-current')).toBe('page');
   });
 
   it('new document page takes a ready path (AGENTS.md)', async () => {
@@ -585,7 +595,9 @@ describe('spaces: New space → Members → Settings', () => {
 describe('agents and tokens', () => {
   it('creates an agent with trust, harness and manager, then opens its page', async () => {
     const s = adminServer();
-    renderAt('/admin/agents');
+    renderAt('/manage/agents');
+    // Wait for the list (the managers offered come from it), then open the form: no race with admin_principal_list.
+    await screen.findByRole('link', { name: 'alice-helper' });
     fireEvent.click(await screen.findByRole('button', { name: 'Add agent' }));
     const form = screen.getByRole('form', { name: 'New agent' });
     expect(within(form).queryByLabelText('Kind')).toBeNull();
@@ -616,7 +628,9 @@ describe('agents and tokens', () => {
         },
       },
     });
-    renderAt('/admin/agents');
+    renderAt('/manage/agents');
+    // Wait for the list (the managers offered come from it), then open the form: no race with admin_principal_list.
+    await screen.findByRole('link', { name: 'alice-helper' });
     fireEvent.click(await screen.findByRole('button', { name: 'Add agent' }));
     const form = screen.getByRole('form', { name: 'New agent' });
     change(within(form).getByLabelText('Name'), 'friend-bot');
@@ -642,7 +656,7 @@ describe('agents and tokens', () => {
         external: { owner_label: 'Erin', limits: { msgs_per_day: 20, body_bytes: 8192, pending_per_recipient: 5, token_days: 30 }, sent_today: 3 },
       }),
     );
-    renderAt('/admin/agents/friend-bot/advanced');
+    renderAt('/manage/agents/friend-bot/advanced');
     const box = await screen.findByRole('form', { name: 'External agent' });
     expect(within(box).getByText('Sent today: 3 of 20')).toBeTruthy();
     change(within(box).getByLabelText('Messages per day'), '100');
@@ -667,7 +681,7 @@ describe('agents and tokens', () => {
       last_used_at: '2026-11-13T10:00:00.000Z',
       last_used_ip: '10.0.0.7',
     });
-    renderAt('/admin/agents/alice-helper/connection');
+    renderAt('/manage/agents/alice-helper/connection');
     const tokens = await screen.findByRole('list', { name: 'Tokens' });
     expect(within(tokens).getByText(/last_used: .*10\.0\.0\.7/)).toBeTruthy();
     expect(within(tokens).getByText('active')).toBeTruthy();
@@ -706,7 +720,7 @@ describe('agents and tokens', () => {
 
   it('connect instruction comes from admin_connect_guide; the server picks the recorded harness', async () => {
     const s = adminServer();
-    renderAt('/admin/agents/alice-helper/connection');
+    renderAt('/manage/agents/alice-helper/connection');
     expect((await screen.findByLabelText('Guide text')).textContent).toContain('Connect alice-helper to Brain from hermes');
     expect(s.of('admin_connect_guide')[0]).toEqual({ principal: 'alice-helper' });
   });
@@ -719,14 +733,14 @@ describe('agents and tokens', () => {
         },
       },
     });
-    renderAt('/admin/agents/alice-helper/connection');
+    renderAt('/manage/agents/alice-helper/connection');
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(screen.queryByLabelText('Guide text')).toBeNull();
   });
 
   it('Advanced: trust and the one "Brain administrator" checkbox (only a superadmin changes it); harness on Overview', async () => {
     const s = adminServer();
-    renderAt('/admin/agents/alice-helper/advanced');
+    renderAt('/manage/agents/alice-helper/advanced');
     const adv = await screen.findByRole('form', { name: 'Advanced' });
     change(within(adv).getByLabelText('Trust'), 'admin');
     fireEvent.click(within(adv).getByRole('checkbox', { name: /^Brain administrator/ }));
@@ -737,7 +751,7 @@ describe('agents and tokens', () => {
     cleanup();
 
     const s2 = adminServer();
-    renderAt('/admin/agents/alice-helper');
+    renderAt('/manage/agents/alice-helper');
     const edit = await screen.findByRole('form', { name: 'Edit' });
     change(within(edit).getByLabelText('Harness'), '');
     fireEvent.click(within(edit).getByRole('button', { name: 'Save' }));
@@ -745,7 +759,7 @@ describe('agents and tokens', () => {
     cleanup();
 
     adminServer({ session: { name: 'alice-assistant', kind: 'agent', trust: 'admin', role: 'member', admin: true } });
-    renderAt('/admin/agents/alice-helper/advanced');
+    renderAt('/manage/agents/alice-helper/advanced');
     const adv2 = await screen.findByRole('form', { name: 'Advanced' });
     expect(within(adv2).queryByRole('checkbox')).toBeNull();
     expect(within(adv2).getByText('Not a Brain administrator.')).toBeTruthy();
@@ -753,14 +767,14 @@ describe('agents and tokens', () => {
 
     // Superadmin is shown once, on the owner's own account.
     adminServer();
-    renderAt('/admin/agents/alice');
+    renderAt('/manage/agents/alice');
     expect(await screen.findByText('Superadmin')).toBeTruthy();
   });
 
   it('Overview: profile, Manager → External (a human changes it), status, last seen; legacy card suggestions are used only on request', async () => {
     const s = adminServer();
     s.state.cards['alice-helper'] = [{ space: 'handoff', path: '_agents/alice-helper.md', doc_id: '01C', rev: 2, what_i_do: 'Runs errands for Alice.', contact: 'handoff_send', response_times: 'within an hour' }];
-    renderAt('/admin/agents/alice-helper');
+    renderAt('/manage/agents/alice-helper');
     expect((await screen.findAllByText('What it does')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('not filled in').length).toBe(2);
     expect(screen.getByText('Last seen')).toBeTruthy();
@@ -804,7 +818,7 @@ describe('agents and tokens', () => {
 
   it('disable takes two clicks; enable brings it back', async () => {
     const s = adminServer();
-    renderAt('/admin/agents/alice-helper');
+    renderAt('/manage/agents/alice-helper');
     fireEvent.click(await screen.findByRole('button', { name: 'Disable agent' }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, disable alice-helper' }));
     expect(await screen.findByRole('button', { name: 'Enable' })).toBeTruthy();
@@ -817,7 +831,7 @@ describe('agents and tokens', () => {
 
   it('disable → enable → disable sends three different request_ids and disables again', async () => {
     const s = adminServer();
-    renderAt('/admin/agents/alice-helper');
+    renderAt('/manage/agents/alice-helper');
     const disable = async () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Disable agent' }));
       fireEvent.click(screen.getByRole('button', { name: 'Yes, disable alice-helper' }));
@@ -836,7 +850,7 @@ describe('agents and tokens', () => {
   it('a retry after a network failure keeps the request_id', async () => {
     const s = adminServer();
     s.dropNext.add('admin_principal_disable');
-    renderAt('/admin/agents/alice-helper');
+    renderAt('/manage/agents/alice-helper');
     fireEvent.click(await screen.findByRole('button', { name: 'Disable agent' }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, disable alice-helper' }));
     await waitFor(() => expect(s.of('admin_principal_disable')).toHaveLength(1));
@@ -864,11 +878,11 @@ describe('tabs, Manager, inactive hidden and never in pickers', () => {
 
   it('Agents | People | Groups tabs (agents by default); disabled hidden behind “Show disabled”; Manager, not owner', async () => {
     world();
-    renderAt('/admin/agents');
+    renderAt('/manage/agents');
     const tabs = within(await screen.findByRole('navigation', { name: 'People & agents sections' }));
     expect(tabs.getByRole('link', { name: 'Agents' }).getAttribute('aria-current')).toBe('page');
-    expect(tabs.getByRole('link', { name: 'People' }).getAttribute('href')).toBe('/admin/agents?tab=people');
-    expect(tabs.getByRole('link', { name: 'Groups' }).getAttribute('href')).toBe('/admin/groups');
+    expect(tabs.getByRole('link', { name: 'People' }).getAttribute('href')).toBe('/manage/agents?tab=people');
+    expect(tabs.getByRole('link', { name: 'Groups' }).getAttribute('href')).toBe('/manage/groups');
     const main = within(screen.getByRole('main'));
     await main.findByRole('link', { name: 'Alphabot' });
     // Agents only; no people in this list, no default badges.
@@ -890,7 +904,7 @@ describe('tabs, Manager, inactive hidden and never in pickers', () => {
 
   it('agent page: Manager label and a known harness alias shown by name', async () => {
     world();
-    renderAt('/admin/agents/alice-project-agent');
+    renderAt('/manage/agents/alice-project-agent');
     const props = await screen.findByRole('form', { name: 'Edit' });
     const manager = within(props).getByLabelText('Manager') as HTMLSelectElement;
     expect(manager.value).toBe('bob');
@@ -903,7 +917,7 @@ describe('tabs, Manager, inactive hidden and never in pickers', () => {
 
   it('harness “Other…” opens a free-text field', async () => {
     const s = world();
-    renderAt('/admin/agents/alice-helper');
+    renderAt('/manage/agents/alice-helper');
     const props = await screen.findByRole('form', { name: 'Edit' });
     change(within(props).getByLabelText('Harness'), '__other');
     change(within(props).getByLabelText('Harness name'), 'my-own-loop');
@@ -929,7 +943,7 @@ describe('tabs, Manager, inactive hidden and never in pickers', () => {
 
   it('pickers offer no disabled principal and no archived space', async () => {
     world();
-    renderAt('/admin/agents/alice-helper/access');
+    renderAt('/manage/agents/alice-helper/access');
     const add = await screen.findByRole('form', { name: 'Add to a space' });
     await waitFor(() => expect(within(add).getByRole('option', { name: 'Shared' })).toBeTruthy());
     expect(within(add).queryByRole('option', { name: 'Old wiki' })).toBeNull();
@@ -1076,7 +1090,7 @@ describe('Connect agent', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter initialEntries={['/admin/agents']}>
+        <MemoryRouter initialEntries={['/manage/agents']}>
           <App />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -1087,6 +1101,9 @@ describe('Connect agent', () => {
     expect((within(form).getByLabelText('Handle') as HTMLInputElement).value).toBe('alice-project-agent');
     const harness = within(form).getByLabelText('Harness') as HTMLSelectElement;
     expect([...harness.options].map((o) => o.text)).toEqual(['Claude Code', 'Codex', 'Connectome', 'Hermes', 'Letta', 'Other MCP client (JSON)', 'Script / cron (inbox-poll.sh)']);
+    // Steps (W10): 1 Who is it → Continue → 2 What may it see.
+    fireEvent.click(within(form).getByRole('button', { name: 'Continue' }));
+    expect(within(form).getByText('alice-project-agent')).toBeTruthy(); // step 1's summary line
     // Spaces: active ones only, none ticked, no General added on its own.
     const list = await within(form).findByRole('list', { name: '2. Spaces and roles' });
     expect(within(list).queryByText('Old')).toBeNull();
@@ -1095,6 +1112,14 @@ describe('Connect agent', () => {
     const role = within(list).getByLabelText('Role: Alpha') as HTMLSelectElement;
     expect(role.value).toBe('guest'); // messages on: Guest first
     change(role, 'editor');
+    // The summary repeats only what the form grants (no server call, no count of other spaces, no ✗ line).
+    const summary = within(screen.getByRole('generic', { name: 'You are granting' }));
+    expect(summary.getByText('You are granting Project agent')).toBeTruthy();
+    expect(summary.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === 'Alpha as Editor')).toBeTruthy();
+    expect(summary.getByText('plus whatever is shared with all agents')).toBeTruthy();
+    expect(summary.queryByText(/other space/)).toBeNull();
+    expect(s.calls.some((c) => c.op === 'admin_agent_connect' || c.op === 'admin_access_explain')).toBe(false);
+    fireEvent.click(within(form).getByRole('button', { name: 'Continue' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Create and show the config' }));
 
     expect(await screen.findByText(/Shown once/)).toBeTruthy();
@@ -1122,6 +1147,9 @@ describe('Connect agent', () => {
     expect(not.textContent).toContain('Beta — not found — checked');
     expect(screen.getByText('Isolation checked.')).toBeTruthy();
     expect(s.of('admin_agent_connection').every((i) => i.token_id === '01Tconn')).toBe(true);
+    // After creating: "X can see" from admin_access_explain (the effective access, spec §9.3.10).
+    expect(await screen.findByRole('region', { name: 'Project agent can see' })).toBeTruthy();
+    expect(s.of('admin_access_explain')[0]).toMatchObject({ principal: 'alice-project-agent' });
   });
 
   it('someone outside Brain as Manager: External, handle without a manager prefix, outside sent instead of owner', async () => {
@@ -1131,13 +1159,190 @@ describe('Connect agent', () => {
     change(within(form).getByLabelText('Manager'), '__outside');
     change(within(form).getByLabelText('Display name'), 'Erin Bot');
     expect((within(form).getByLabelText('Handle') as HTMLInputElement).value).toBe('erin-bot');
-    fireEvent.click(within(form).getByRole('button', { name: 'Create and show the config' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Continue' }));
     expect(await within(form).findByRole('alert')).toBeTruthy(); // the outside name is required
     change(within(form).getByLabelText('Manager’s name (outside Brain)'), 'Erin');
+    fireEvent.click(within(form).getByRole('button', { name: 'Continue' }));
+    // An outside agent gets no ambient line: only what is picked (here nothing).
+    expect(screen.getByText('No space picked')).toBeTruthy();
+    expect(screen.queryByText('plus whatever is shared with all agents')).toBeNull();
+    fireEvent.click(within(form).getByRole('button', { name: 'Continue' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Create and show the config' }));
     await screen.findByText(/Shown once/);
     const sent = s.of('admin_agent_connect')[0]!;
     expect(sent).toMatchObject({ name: 'erin-bot', outside: 'Erin', spaces: [] });
     expect(sent).not.toHaveProperty('owner');
+  });
+});
+
+// ---------------------------------------------------------------- What did … do? (W10; the audit tests of
+// review-screens.test.tsx moved here with their assertions, plus the grouped question)
+
+const entry = (id: number, over: Partial<AuditEntry> = {}): AuditEntry => ({
+  id,
+  ts: T,
+  principal: 'alphabot',
+  token_id: 'TOK1',
+  via: 'mcp',
+  op: 'read',
+  outcome: 'ok',
+  space: 'shared',
+  doc_id: 'DOC1',
+  rev: 3,
+  request_id: null,
+  ip: '10.0.0.5',
+  detail: null,
+  ...over,
+});
+
+function Where() {
+  const l = useLocation();
+  return <span hidden data-testid="location">{l.pathname + l.search}</span>;
+}
+const where = () => screen.getByTestId('location').textContent;
+
+function renderWhere(path: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+        <Where />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+function auditServer(audit: AuditEntry[] = [], groups: Record<string, unknown>[] = [], hidden = 0) {
+  const page = <X,>(xs: X[], cursor: unknown, limit: number) => {
+    const from = cursor ? Number(cursor) : 0;
+    return { items: xs.slice(from, from + limit), next: from + limit < xs.length ? String(from + limit) : undefined };
+  };
+  const s = adminServer({
+    extra: {
+      admin_audit_query: (i) => {
+        if (i.group === true) return { entries: [], groups: groups.filter((g) => !i.principal || g.principal === i.principal), hidden_count: i.hide_polling ? hidden : 0 };
+        let xs = audit;
+        if (i.principal) xs = xs.filter((x) => x.principal === i.principal);
+        if (i.op) xs = xs.filter((x) => x.op === i.op);
+        const r = page(xs, i.cursor, Number(i.limit ?? 100));
+        return { entries: r.items, ...(r.next ? { next_cursor: r.next } : {}) };
+      },
+      catalog: () => ({
+        ops: [
+          { name: 'read', family: 'read', effect: 'read' },
+          { name: 'search', family: 'read', effect: 'read' },
+          { name: 'write', family: 'write', effect: 'write' },
+          { name: 'handoff_send', family: 'mail', effect: 'write' },
+        ],
+        families: [],
+        outcomes: ['ok', 'not_found', 'forbidden'],
+        harnesses: [],
+        transports: [],
+        roles: [],
+        review_modes: [],
+        trust: [],
+      }),
+    },
+  });
+  s.state.principals.push(mkPrincipal('alphabot', { display_name: 'Alphabot' }));
+  return s;
+}
+
+describe('What did … do? (Audit)', () => {
+  it('without the admin capability there is no audit screen and no admin call', async () => {
+    for (const p of ['/admin/audit', '/manage/audit', '/manage/audit?view=calls']) {
+      const s = adminServer({ session: { name: 'carol', kind: 'human', trust: 'trusted', role: 'member', admin: false } });
+      renderAt(p);
+      expect(await screen.findByText('Not found.')).toBeTruthy();
+      expect(s.calls.some((c) => c.op.startsWith('admin_'))).toBe(false);
+      cleanup();
+    }
+  });
+
+  it('every call: lists entries, filters by the question and by clicking a value, pages by cursor', async () => {
+    const audit = [
+      entry(1, { op: 'search', detail: { query: 'plan', results: 3 } }),
+      entry(2, { principal: null, op: 'auth', outcome: 'unauthenticated', space: null, doc_id: null, token_id: null }),
+      ...Array.from({ length: 110 }, (_, n) => entry(10 + n, { principal: 'alice-helper', op: 'write' })),
+    ];
+    const s = auditServer(audit);
+    renderAt('/manage/audit?view=calls&days=all');
+    const list = await screen.findByRole('region', { name: 'Audit entries' });
+    expect(await within(list).findAllByTestId('audit-entry')).toHaveLength(100);
+    expect(within(list).getByText('query: plan · results: 3')).toBeTruthy();
+    expect(within(list).getByText('not signed in')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await waitFor(() => expect(within(list).getAllByTestId('audit-entry')).toHaveLength(112));
+    expect(s.of('admin_audit_query').at(-1)).toMatchObject({ cursor: '100' });
+
+    // Who: a picker of the principals (finite set), not free text.
+    const who = screen.getByRole('combobox', { name: 'Who' });
+    fireEvent.focus(who);
+    fireEvent.click(within(await screen.findByRole('listbox', { name: 'Who' })).getByRole('option', { name: /Alphabot/ }));
+    await waitFor(() => expect(s.of('admin_audit_query').at(-1)).toEqual({ principal: 'alphabot', limit: 100 }));
+    const l2 = await screen.findByRole('region', { name: 'Audit entries' });
+    await waitFor(() => expect(within(l2).getAllByTestId('audit-entry')).toHaveLength(1));
+    fireEvent.click(within(l2).getByRole('button', { name: 'search' }));
+    await waitFor(() => expect(s.of('admin_audit_query').at(-1)).toEqual({ principal: 'alphabot', op: 'search', limit: 100 }));
+    expect(screen.getByRole('heading', { level: 1, name: 'What did Alphabot do?' })).toBeTruthy();
+  });
+
+  it('time range goes to the server as ISO; Audit is in the sidebar (no admin tab bar)', async () => {
+    const s = auditServer();
+    renderWhere('/admin/audit?since=2026-11-01T00%3A00%3A00.000Z&view=calls');
+    const nav = await screen.findByRole('complementary', { name: 'Navigation' });
+    // /admin/audit redirects to the Manage task with its parameters; Manage is in the sidebar footer and lists Audit.
+    await waitFor(() => expect(where()).toBe('/manage/audit?since=2026-11-01T00%3A00%3A00.000Z&view=calls'));
+    expect(within(nav).getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/manage');
+    expect(screen.queryByRole('navigation', { name: 'Administration' })).toBeNull();
+    await waitFor(() => expect(s.of('admin_audit_query').at(-1)).toEqual({ since: '2026-11-01T00:00:00.000Z', limit: 100 }));
+    // A period from the sentence: since = now − 30 days, as ISO.
+    fireEvent.click(screen.getByRole('button', { name: /^Period:/ }));
+    const before = Date.now();
+    fireEvent.click(within(screen.getByRole('listbox', { name: 'Period' })).getByRole('option', { name: 'the last 30 days' }));
+    await waitFor(() => expect(where()).toBe('/manage/audit?days=30&view=calls'));
+    await waitFor(() => expect(s.of('admin_audit_query').at(-1)).toMatchObject({ limit: 100 }));
+    const since = String(s.of('admin_audit_query').at(-1)!.since);
+    expect(new Date(since).toISOString()).toBe(since);
+    expect(Math.abs(Date.parse(since) - (before - 30 * 86_400_000))).toBeLessThan(120_000);
+    fireEvent.click(within(nav).getByRole('link', { name: 'Manage' }));
+    const audit = await within(await screen.findByRole('navigation', { name: 'Manage' })).findByRole('link', { name: /^What did … do\?/ });
+    expect(audit.getAttribute('href')).toBe('/manage/audit');
+    fireEvent.click(audit);
+    // Grouped by default; "Show every call" is the entries table.
+    expect(await screen.findByRole('region', { name: 'Audit groups' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Show every call/ }));
+    expect(await screen.findByRole('region', { name: 'Audit entries' })).toBeTruthy();
+  });
+
+  it('asked as a question: grouped, polling hidden ("Show them"), sentences with titles, refusals tagged; operations from catalog', async () => {
+    const groups = [
+      { family: 'read', ops: ['read'], principal: 'alphabot', space: 'shared', doc_id: 'DOC1', doc_title: 'Backlog', count: 28, first_ts: T, last_ts: T, outcomes: ['ok'] },
+      { family: 'read', ops: ['read'], principal: 'alphabot', space: 'shared', doc_id: 'DOC2', count: 1, first_ts: T, last_ts: T, outcomes: ['not_found'] },
+    ];
+    const s = auditServer([], groups, 412);
+    renderAt('/manage/audit?principal=alphabot');
+    expect(await screen.findByRole('heading', { level: 1, name: 'What did Alphabot do?' })).toBeTruthy();
+    const region = await screen.findByRole('region', { name: 'Audit groups' });
+    expect(await within(region).findByText('Backlog')).toBeTruthy();
+    expect(within(region).getByText('29 calls, grouped')).toBeTruthy();
+    expect(within(region).getByText('28×')).toBeTruthy();
+    expect(within(region).getByText('refused · not_found')).toBeTruthy();
+    // The document without a title now: its logged id, never a title.
+    expect(within(region).getByText('DOC2')).toBeTruthy();
+    expect(s.of('admin_audit_query')[0]).toMatchObject({ principal: 'alphabot', group: true, hide_polling: true, limit: 100 });
+    expect(typeof s.of('admin_audit_query')[0]!.since).toBe('string');
+    expect(within(region).getByText(/412 calls hidden/)).toBeTruthy();
+    fireEvent.click(within(region).getByRole('button', { name: 'Show them' }));
+    await waitFor(() => expect(s.of('admin_audit_query').at(-1)).toMatchObject({ group: true, hide_polling: false }));
+    // Operation: only what catalog lists for this caller.
+    const op = screen.getByRole('combobox', { name: 'Operation' });
+    fireEvent.change(op, { target: { value: 'writ' } });
+    const opts = within(await screen.findByRole('listbox', { name: 'Operation' }));
+    expect(opts.getAllByRole('option').map((o) => o.textContent)).toEqual(['writeChanges']);
+    fireEvent.click(opts.getByRole('option'));
+    await waitFor(() => expect(s.of('admin_audit_query').at(-1)).toMatchObject({ op: 'write', group: true }));
+    expect(s.of('catalog')).toHaveLength(1);
   });
 });

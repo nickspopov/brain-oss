@@ -5,12 +5,15 @@ import { useMemo, useState, type ReactNode } from 'react';
 import type { Role } from '../api/types';
 import { GRANT_ROLE_LABEL, invalidateAdmin, ROLES } from '../lib/admin';
 import { newRequestId, requestIdFor } from '../lib/edit';
-import { Page, Select } from './controls';
+import { Select } from './controls';
 import { tx } from '../i18n';
+import { PageHead } from '../ui/PageHead';
+import '../pages/manage/manage.css';
 
-export const INPUT =
-  'w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30 dark:border-zinc-700 dark:bg-zinc-900';
-export const CARD = 'rounded-lg border border-zinc-200 p-3 dark:border-zinc-800';
+/** A text input or textarea on the tokens (pages/manage/manage.css). */
+export const INPUT = 'adm-inp';
+/** A raised card (ui.css `.box`). */
+export const CARD = 'box';
 
 export function Field({ label, hint, children, id }: { label: string; hint?: ReactNode; children: ReactNode; id: string }) {
   return (
@@ -19,7 +22,7 @@ export function Field({ label, hint, children, id }: { label: string; hint?: Rea
         {label}
       </label>
       {children}
-      {hint && <p className="text-xs text-zinc-500">{hint}</p>}
+      {hint && <p className="text-xs text-text-3">{hint}</p>}
     </div>
   );
 }
@@ -59,7 +62,7 @@ export function CopyButton({ text, label = tx.adminUi.copy }: { text: string; la
     }
   };
   return (
-    <button type="button" onClick={() => void copy()} className="rounded-md border border-zinc-300 px-2 py-1 text-xs hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-800">
+    <button type="button" onClick={() => void copy()} className="btn">
       {done ? tx.adminUi.copied : label}
     </button>
   );
@@ -78,17 +81,20 @@ export function RoleSelect({ value, onChange, label, id, allowEmpty }: { value: 
   );
 }
 
-/** Frame of an administration screen. Navigation is the sidebar only; access is checked by the route (App). */
-export function AdminFrame({ title, tabs, actions, children }: { title: string; tabs?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+/**
+ * Frame of a Manage task (pages/manage): eyebrow "Manage", the one display title, a lede, actions at the right, then
+ * tabs and the task. The task list beside it and the access check are the route's (App, ManageLayout).
+ */
+export function AdminFrame({ title, lede, tabs, actions, children }: { title: ReactNode; lede?: ReactNode; tabs?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
-    <Page>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-semibold">{title}</h1>
-        {actions}
+    <div className="adm-page">
+      <div className="adm-head">
+        <PageHead eyebrow={tx.shell.manage} title={title} lede={lede} />
+        {actions && <div className="adm-actions">{actions}</div>}
       </div>
       {tabs}
-      {children}
-    </Page>
+      <div className="adm-body">{children}</div>
+    </div>
   );
 }
 
@@ -153,7 +159,7 @@ export function HarnessField({ id, value, onChange, hint }: { id: string; value:
 
 export function Done({ children }: { children: ReactNode }) {
   return (
-    <p role="status" className="rounded-md border border-emerald-300 bg-emerald-50 p-2 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+    <p role="status" className="adm-done">
       {children}
     </p>
   );

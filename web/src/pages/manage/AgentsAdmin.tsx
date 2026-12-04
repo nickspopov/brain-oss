@@ -16,6 +16,7 @@ import { GRANT_ROLE_LABEL, LEVEL_LABEL as GRANT_LEVEL, targetText, tokenStatus, 
 import { formatTime, ROLE_LABEL } from '../../lib/format';
 import { accessLine, ENGINE_ROLE, LADDER_LABEL, ladderOptions, requiresApproval } from '../../lib/roles';
 import { routes } from '../../lib/routes';
+import { managePaths } from './paths';
 import { useSession } from '../../session';
 import { tx } from '../../i18n';
 
@@ -48,21 +49,14 @@ export type PeopleTab = 'agents' | 'people' | 'groups';
 /** Tabs of People & agents: Agents (default) | People | Groups. */
 export function PeopleTabs({ active }: { active: PeopleTab }) {
   const tabs: [PeopleTab, string, string][] = [
-    ['agents', tx.principals.agents, routes.admin.principals()],
-    ['people', tx.principals.people, `${routes.admin.principals()}?tab=people`],
-    ['groups', tx.access.groupsTitle, routes.admin.groups()],
+    ['agents', tx.principals.agents, managePaths.agents()],
+    ['people', tx.principals.people, managePaths.agents('people')],
+    ['groups', tx.access.groupsTitle, managePaths.groups()],
   ];
   return (
-    <nav aria-label={tx.principals.tabs} className="flex gap-1 border-b border-zinc-200 dark:border-zinc-800">
+    <nav aria-label={tx.principals.tabs} className="adm-tabs">
       {tabs.map(([key, label, to]) => (
-        <Link
-          key={key}
-          to={to}
-          aria-current={key === active ? 'page' : undefined}
-          className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${
-            key === active ? 'border-sky-600 font-medium' : 'border-transparent text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-          }`}
-        >
+        <Link key={key} to={to} aria-current={key === active ? 'page' : undefined}>
           {label}
         </Link>
       ))}
@@ -87,14 +81,17 @@ export function PrincipalsAdminPage() {
   };
   return (
     <AdminFrame
-      title={tx.principals.title}
+      title={tx.manage.agentsTitle}
+      lede={tx.manage.agentsLede}
       tabs={<PeopleTabs active={tab} />}
       actions={
+        // The create form offers managers from the list: only once it has loaded.
         !creating &&
+        q.data &&
         (tab === 'agents' ? (
           // Connect agent is the way in; "Add agent" stays for an agent without a token yet.
           <div className="flex flex-wrap gap-2">
-            <Link to={routes.admin.connectAgent()} className={BTN_PRIMARY}>
+            <Link to={managePaths.connect()} className={BTN_PRIMARY}>
               {tx.connect.button}
             </Link>
             <button type="button" className={BTN} onClick={() => setCreating(true)}>
@@ -113,7 +110,7 @@ export function PrincipalsAdminPage() {
       {q.isError && <ErrorView error={q.error} />}
       {q.data && (
         <>
-          <label className="flex items-center gap-1.5 text-sm text-zinc-600 dark:text-zinc-400">
+          <label className="flex items-center gap-1.5 text-sm text-text-2">
             <input type="checkbox" checked={showDisabled} onChange={(e) => toggleDisabled(e.target.checked)} />
             {tx.principals.showDisabled(hidden)}
           </label>
@@ -127,23 +124,23 @@ export function PrincipalsAdminPage() {
 function PrincipalList({ title, items, empty }: { title: string; items: AdminPrincipal[]; empty: string }) {
   return (
     <section aria-label={title}>
-      {items.length === 0 && <p className="text-sm text-zinc-500">{empty}</p>}
-      <ul className="divide-y divide-zinc-200 border-y border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+      {items.length === 0 && <p className="text-sm text-text-3">{empty}</p>}
+      <ul className="adm-list">
         {items.map((p) => {
           const manager = managerOf(p);
           return (
             <li key={p.id} className="px-1 py-2">
               {/* name · what it does · manager · last seen · status. */}
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <Link to={routes.admin.principal(p.name)} className="font-medium text-sky-700 hover:underline dark:text-sky-400">
+                <Link to={managePaths.agent(p.name)} className="font-medium text-accent hover:underline">
                   {p.display_name || p.name}
                 </Link>
-                {p.display_name !== p.name && <span className="text-sm text-zinc-500">{p.name}</span>}
-                {manager && <span className="text-sm text-zinc-500">{tx.principals.managedBy(manager)}</span>}
-                {p.last_seen && <span className="text-xs text-zinc-500">{tx.principals.lastSeenShort(formatTime(p.last_seen))}</span>}
+                {p.display_name !== p.name && <span className="text-sm text-text-3">{p.name}</span>}
+                {manager && <span className="text-sm text-text-3">{tx.principals.managedBy(manager)}</span>}
+                {p.last_seen && <span className="text-xs text-text-3">{tx.principals.lastSeenShort(formatTime(p.last_seen))}</span>}
                 <PrincipalBadges p={p} />
               </div>
-              {p.what_i_do && <p className="text-sm text-zinc-600 dark:text-zinc-400">{p.what_i_do}</p>}
+              {p.what_i_do && <p className="text-sm text-text-2">{p.what_i_do}</p>}
             </li>
           );
         })}
@@ -168,7 +165,7 @@ function CreatePrincipal({ kind, principals, onCancel }: { kind: 'agent' | 'huma
   const create = useAdminMutation(
     (i: Parameters<typeof admin.principalCreate>[0] & { request_id: string }) => admin.principalCreate(i),
     (out) =>
-      navigate(routes.admin.principal(out.principal.name), {
+      navigate(managePaths.agent(out.principal.name), {
         state: { notice: out.principal.kind === 'agent' ? tx.principals.agentCreated(out.principal.name) : tx.principals.created(out.principal.name) },
       }),
   );
@@ -234,7 +231,7 @@ function CreatePrincipal({ kind, principals, onCancel }: { kind: 'agent' | 'huma
           </Field>
         )}
       </div>
-      {external && <p className="text-xs text-zinc-500">{tx.principals.externalHint}</p>}
+      {external && <p className="text-xs text-text-3">{tx.principals.externalHint}</p>}
       {/* Trust only under Advanced (vocabulary lock). */}
       <details>
         <summary className="cursor-pointer text-sm font-medium">{tx.principalPage.tabs.advanced}</summary>
@@ -251,7 +248,7 @@ function CreatePrincipal({ kind, principals, onCancel }: { kind: 'agent' | 'huma
         </div>
       </details>
       {problem && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="text-sm text-err">
           {problem}
         </p>
       )}
@@ -293,22 +290,15 @@ export function PrincipalAdminPage() {
 function PrincipalTabs({ p, active }: { p: AdminPrincipal; active: PrincipalTab }) {
   const t = tx.principalPage.tabs;
   const tabs: [PrincipalTab, string, string][] = [
-    ['overview', t.overview, routes.admin.principal(p.name)],
-    ['access', t.access, routes.admin.principal(p.name, 'access')],
-    ...(p.kind !== 'human' ? ([['connection', t.connection, routes.admin.principal(p.name, 'connection')]] as [PrincipalTab, string, string][]) : []),
-    ['advanced', t.advanced, routes.admin.principal(p.name, 'advanced')],
+    ['overview', t.overview, managePaths.agent(p.name)],
+    ['access', t.access, managePaths.agent(p.name, 'access')],
+    ...(p.kind !== 'human' ? ([['connection', t.connection, managePaths.agent(p.name, 'connection')]] as [PrincipalTab, string, string][]) : []),
+    ['advanced', t.advanced, managePaths.agent(p.name, 'advanced')],
   ];
   return (
-    <nav aria-label={tx.principalPage.tabsLabel} className="flex gap-1 border-b border-zinc-200 dark:border-zinc-800">
+    <nav aria-label={tx.principalPage.tabsLabel} className="adm-tabs">
       {tabs.map(([key, label, to]) => (
-        <Link
-          key={key}
-          to={to}
-          aria-current={key === active ? 'page' : undefined}
-          className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${
-            key === active ? 'border-sky-600 font-medium' : 'border-transparent text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100'
-          }`}
-        >
+        <Link key={key} to={to} aria-current={key === active ? 'page' : undefined}>
           {label}
         </Link>
       ))}
@@ -322,7 +312,7 @@ function PrincipalAdmin({ p, all, tab }: { p: AdminPrincipal; all: AdminPrincipa
     <div className="space-y-5">
       <Notice />
       <div className="flex flex-wrap items-center gap-2">
-        {p.display_name !== p.name && <span className="text-sm text-zinc-500">{p.name}</span>}
+        {p.display_name !== p.name && <span className="text-sm text-text-3">{p.name}</span>}
         <PrincipalBadges p={p} detail />
       </div>
       <PrincipalTabs p={p} active={tab} />
@@ -353,10 +343,10 @@ function IssuedToken({ issued, p, onHide }: { issued: { token: string; info: Adm
   const q = useConnectGuide(p, p.kind === 'agent');
   const guide = q.data ? withToken(q.data.text, issued.token) : null;
   return (
-    <div role="status" className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950">
+    <div role="status" className="adm-once">
       <p className="font-medium">{tx.principals.issued(issued.info.label || issued.info.prefix)}</p>
       <div className="flex flex-wrap items-center gap-2">
-        <code aria-label={tx.principals.newToken} className="rounded bg-white px-2 py-1 font-mono text-xs break-all dark:bg-zinc-900">
+        <code aria-label={tx.principals.newToken} className="adm-code">
           {issued.token}
         </code>
         <CopyButton text={issued.token} label={tx.principals.copyToken} />
@@ -364,7 +354,7 @@ function IssuedToken({ issued, p, onHide }: { issued: { token: string; info: Adm
       {p.kind === 'agent' && guide !== null && (
         <details>
           <summary className="cursor-pointer">{tx.principals.guideWithToken}</summary>
-          <pre className="mt-2 overflow-x-auto rounded bg-white p-2 text-xs whitespace-pre-wrap dark:bg-zinc-900">{guide}</pre>
+          <pre className="adm-pre mt-2">{guide}</pre>
           <CopyButton text={guide} label={tx.principals.copyGuide} />
         </details>
       )}
@@ -386,7 +376,7 @@ function IssueToken({ p, onIssued }: { p: AdminPrincipal; onIssued: (t: { token:
     },
     { freshId: true },
   );
-  if (p.disabled) return <p className="text-sm text-zinc-500">{tx.principals.disabledNoTokens}</p>;
+  if (p.disabled) return <p className="text-sm text-text-3">{tx.principals.disabledNoTokens}</p>;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     issue.mutate({ principal: p.name, ...(label.trim() ? { label: label.trim() } : {}), days: days === 'never' ? null : Number(days) });
@@ -426,9 +416,9 @@ function TokenList({ p }: { p: AdminPrincipal }) {
   const q = useQuery({ queryKey: ['admin', 'tokens', p.name], queryFn: () => admin.tokenList(p.name) });
   if (q.isPending) return <Spinner />;
   if (q.isError) return <ErrorView error={q.error} />;
-  if (q.data.tokens.length === 0) return <p className="text-sm text-zinc-500">{tx.principals.noTokens}</p>;
+  if (q.data.tokens.length === 0) return <p className="text-sm text-text-3">{tx.principals.noTokens}</p>;
   return (
-    <ul className="divide-y divide-zinc-200 dark:divide-zinc-800" aria-label={tx.principals.tokens}>
+    <ul className="divide-y divide-line" aria-label={tx.principals.tokens}>
       {q.data.tokens.map((t) => (
         <TokenRow key={t.id} t={t} />
       ))}
@@ -447,7 +437,7 @@ function TokenRow({ t }: { t: AdminToken }) {
         <span className="font-medium">{t.label || tx.principals.noLabel}</span>
         <Badge tone={st.tone}>{st.text}</Badge>
       </div>
-      <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-zinc-500">
+      <div className="flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-text-3">
         <span>{tx.principals.issuedAt(formatTime(t.created_at))}</span>
         <span>{t.expires_at ? tx.principals.until(formatTime(t.expires_at)) : tx.principals.noExpiry}</span>
         <span>{t.last_used_at ? tx.principals.lastUsed(formatTime(t.last_used_at), t.last_used_ip) : tx.principals.neverUsed}</span>
@@ -515,7 +505,7 @@ function ExternalBox({ p, external }: { p: AdminPrincipal; external: NonNullable
       <Field id="ext-owner" label={tx.principals.outsideName} hint={tx.principals.externalOwnerHint}>
         <input id="ext-owner" className={INPUT} maxLength={100} value={f.owner_label} onChange={(e) => setF({ ...f, owner_label: e.target.value })} />
       </Field>
-      <p className="text-xs text-zinc-500">{tx.principals.externalLimitsHint}</p>
+      <p className="text-xs text-text-3">{tx.principals.externalLimitsHint}</p>
       <div className="grid gap-3 sm:grid-cols-2">
         {LIMIT_KEYS.map((k) => (
           <Field key={k} id={`ext-${k}`} label={LIMIT_LABEL[k]}>
@@ -523,9 +513,9 @@ function ExternalBox({ p, external }: { p: AdminPrincipal; external: NonNullable
           </Field>
         ))}
       </div>
-      <p className="text-xs text-zinc-500">{tx.principals.externalRevokeHint}</p>
+      <p className="text-xs text-text-3">{tx.principals.externalRevokeHint}</p>
       {problem && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="text-sm text-err">
           {problem}
         </p>
       )}
@@ -562,7 +552,7 @@ function ConnectGuide({ p }: { p: AdminPrincipal }) {
         </h2>
         <CopyButton text={text} />
       </div>
-      <pre aria-label={tx.principals.guideText} className="overflow-x-auto rounded bg-zinc-50 p-2 text-xs whitespace-pre-wrap dark:bg-zinc-900">
+      <pre aria-label={tx.principals.guideText} className="adm-pre">
         {text}
       </pre>
     </section>
@@ -574,7 +564,7 @@ function ConnectGuide({ p }: { p: AdminPrincipal }) {
 function Fact({ label, children }: { label: string; children: ReactNode }) {
   return (
     <>
-      <dt className="text-zinc-500">{label}</dt>
+      <dt className="text-text-3">{label}</dt>
       <dd>{children}</dd>
     </>
   );
@@ -588,8 +578,8 @@ function Overview({ p, all }: { p: AdminPrincipal; all: AdminPrincipal[] }) {
   return (
     <div className="space-y-5">
       <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-sm">
-        <Fact label={t.whatItDoes}>{p.what_i_do ?? <span className="text-zinc-500">{t.notFilled}</span>}</Fact>
-        <Fact label={t.contact}>{p.contact ? <span className="whitespace-pre-wrap">{p.contact}</span> : <span className="text-zinc-500">{t.notFilled}</span>}</Fact>
+        <Fact label={t.whatItDoes}>{p.what_i_do ?? <span className="text-text-3">{t.notFilled}</span>}</Fact>
+        <Fact label={t.contact}>{p.contact ? <span className="whitespace-pre-wrap">{p.contact}</span> : <span className="text-text-3">{t.notFilled}</span>}</Fact>
         <Fact label={t.manager}>
           {manager ?? '—'}
           {p.external && (
@@ -621,14 +611,14 @@ function LegacyCards({ p }: { p: AdminPrincipal }) {
       <h2 id="pr-card" className="font-semibold">
         {t.cardTitle}
       </h2>
-      {q.data.conflict && <p className="text-sm text-amber-800 dark:text-amber-300">{t.cardConflict}</p>}
+      {q.data.conflict && <p className="text-sm text-warn">{t.cardConflict}</p>}
       {cards.map((c) => {
         const contact = [c.contact, c.response_times].filter(Boolean).join(' ');
         return (
           <div key={c.doc_id} className="space-y-1 text-sm">
-            <p className="text-xs text-zinc-500">
+            <p className="text-xs text-text-3">
               {t.cardHint(`${c.space}/${c.path}`)}{' '}
-              <Link className="text-sky-700 hover:underline dark:text-sky-400" to={routes.doc(c.space, c.path)}>
+              <Link className="text-accent hover:underline" to={routes.doc(c.space, c.path)}>
                 {tx.common.open}
               </Link>
             </p>
@@ -733,9 +723,9 @@ function EditOverview({ p, all }: { p: AdminPrincipal; all: AdminPrincipal[] }) 
           )}
         </div>
       </div>
-      {external && !p.external && <p className="text-xs text-zinc-500">{tx.principals.externalHint}</p>}
+      {external && !p.external && <p className="text-xs text-text-3">{tx.principals.externalHint}</p>}
       {problem && (
-        <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="text-sm text-err">
           {problem}
         </p>
       )}
@@ -757,7 +747,7 @@ type ExplainSpaceOut = Awaited<ReturnType<typeof admin.accessExplain>>['spaces']
  * Guest: its own messages only" — with "Why?" for the rules behind it. This tab is "View as": it is what
  * the engine resolves for this principal (admin_access_explain), nothing is impersonated.
  */
-function AccessTab({ p }: { p: AdminPrincipal }) {
+export function AccessTab({ p }: { p: AdminPrincipal }) {
   const t = tx.principalPage;
   const q = useQuery({ queryKey: ['admin', 'explain', p.name, '', ''], queryFn: () => admin.accessExplain({ principal: p.name }) });
   const spaces = useQuery({ queryKey: ['admin', 'spaces'], queryFn: () => admin.spaceList(true) });
@@ -773,8 +763,8 @@ function AccessTab({ p }: { p: AdminPrincipal }) {
         <h2 id="ac-spaces" className="font-semibold">
           {t.spaces(member.length)}
         </h2>
-        {member.length === 0 && <p className="text-sm text-zinc-500">{t.noSpaces}</p>}
-        <ul className="divide-y divide-zinc-200 border-y border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800" aria-label={t.spaces(member.length)}>
+        {member.length === 0 && <p className="text-sm text-text-3">{t.noSpaces}</p>}
+        <ul className="adm-list" aria-label={t.spaces(member.length)}>
           {member.map((s) => (
             <AccessRow key={s.space} s={s} name={names.get(s.space) ?? s.space} />
           ))}
@@ -784,7 +774,7 @@ function AccessTab({ p }: { p: AdminPrincipal }) {
       {other.length > 0 && (
         <details>
           <summary className="cursor-pointer text-sm font-semibold">{t.notSees(other.length)}</summary>
-          <ul className="mt-2 space-y-1 text-sm text-zinc-600 dark:text-zinc-400">
+          <ul className="mt-2 space-y-1 text-sm text-text-2">
             {other.map((s) => (
               <li key={s.space}>{names.get(s.space) ?? s.space}</li>
             ))}
@@ -808,19 +798,19 @@ function AccessRow({ s, name }: { s: ExplainSpaceOut; name: string }) {
         </Link>
       </div>
       <details>
-        <summary className="cursor-pointer text-xs text-zinc-500">{t.why}</summary>
+        <summary className="cursor-pointer text-xs text-text-3">{t.why}</summary>
         {s.member?.superadmin ? (
-          <p className="mt-1 text-xs text-zinc-500">{GRANT_LEVEL.superadmin}</p>
+          <p className="mt-1 text-xs text-text-3">{GRANT_LEVEL.superadmin}</p>
         ) : rules.length === 0 ? (
-          <p className="mt-1 text-xs text-zinc-500">{t.whyNone}</p>
+          <p className="mt-1 text-xs text-text-3">{t.whyNone}</p>
         ) : (
-          <ul className="mt-1 list-disc pl-5 text-xs text-zinc-600 dark:text-zinc-400">
+          <ul className="mt-1 list-disc pl-5 text-xs text-text-2">
             {rules.map((g) => (
               <li key={g.id}>{t.whyLine(targetText(g), g.subject.type === 'group' ? tx.grants.group(g.subject.name) : g.subject.name, GRANT_ROLE_LABEL[g.role])}</li>
             ))}
           </ul>
         )}
-        <p className="mt-1 text-xs text-zinc-500">{t.changeIn(name)}</p>
+        <p className="mt-1 text-xs text-text-3">{t.changeIn(name)}</p>
       </details>
     </li>
   );
@@ -870,7 +860,7 @@ function AddToSpace({ p, spaces }: { p: AdminPrincipal; spaces: { slug: string; 
         {t.addToSpace}
       </button>
       {add.isSuccess && (
-        <p role="status" className="w-full text-sm text-emerald-700 dark:text-emerald-400">
+        <p role="status" className="w-full text-sm text-ok">
           {t.added(add.variables?.space ?? '')}
         </p>
       )}
@@ -895,9 +885,9 @@ function PathCheck({ p, spaces }: { p: AdminPrincipal; spaces: { slug: string; n
   });
   const target = q.data?.spaces[0]?.target;
   return (
-    <details className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
+    <details className="rounded-lg border border-line p-3">
       <summary className="cursor-pointer font-medium">{t.pathCheck}</summary>
-      <p className="mt-1 text-xs text-zinc-500">{t.pathCheckHint}</p>
+      <p className="mt-1 text-xs text-text-3">{t.pathCheckHint}</p>
       <form
         className="mt-2 flex flex-wrap items-end gap-2"
         aria-label={t.pathCheck}
@@ -974,20 +964,20 @@ function AdvancedTab({ p }: { p: AdminPrincipal }) {
         </div>
         {/* One administrator concept: this checkbox; the superadmin is shown on its own account only. */}
         {p.role === 'superadmin' ? (
-          <p className="text-sm text-zinc-500">{tx.account.superadmin}</p>
+          <p className="text-sm text-text-3">{tx.account.superadmin}</p>
         ) : superadmin ? (
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" checked={f.admin} onChange={(e) => set({ admin: e.target.checked })} />
             <span>
               <span className="font-medium">{t.administrator}</span>
-              <span className="block text-xs text-zinc-500">{tx.principals.adminHint}</span>
+              <span className="block text-xs text-text-3">{tx.principals.adminHint}</span>
             </span>
           </label>
         ) : (
-          <p className="text-sm text-zinc-500">{t.administratorReadonly(p.admin)}</p>
+          <p className="text-sm text-text-3">{t.administratorReadonly(p.admin)}</p>
         )}
         {problem && (
-          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          <p role="alert" className="text-sm text-err">
             {problem}
           </p>
         )}
