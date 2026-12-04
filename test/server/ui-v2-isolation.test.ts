@@ -510,13 +510,15 @@ describe('matrix: jump and catalog (W5), audit fields (W5)', () => {
       } while (cursor);
       return out;
     };
-    const title = (gs: AuditGroup[], id: string) => gs.filter((g) => g.doc_id === id).map((g) => g.doc_title ?? null);
+    // The contract requires the key to be absent (not null, not empty): an own `doc_title` key counts as present.
+    const title = (gs: AuditGroup[], id: string) => gs.filter((g) => g.doc_id === id).map((g) => (Object.hasOwn(g, 'doc_title') ? g.doc_title : 'ABSENT'));
     const forAlice = await groupsOf('alice');
     expect(title(forAlice, ju.docs.privateDoc)).toEqual([`Salary ${ju.canary.privateWord}`]);
+    expect(title(forAlice, ju.docs.alphaReadme)).toEqual(['Alpha readme']);
     for (const who of ['ops-admin', 'olga'] as const) {
       const gs = await groupsOf(who);
       // The logged id stays, the title does not.
-      expect(title(gs, ju.docs.privateDoc), who).toEqual([null]);
+      expect(title(gs, ju.docs.privateDoc), who).toEqual(['ABSENT']);
       expect(title(gs, ju.docs.alphaReadme), who).toEqual(['Alpha readme']);
       expect(JSON.stringify(gs), who).not.toContain(ju.canary.privateWord);
       expect(gs.map(({ doc_title: _t, ...g }) => g), who).toEqual(forAlice.map(({ doc_title: _t, ...g }) => g));
@@ -642,15 +644,110 @@ describe('human-caller walk as bob over REST', () => {
    * input in the copy; each broad input — every page, followed with bob's credential — free of canaries and equal to the
    * copy's. Paged ops are walked with limit 1 as well, so continuations are compared.
    */
+  /**
+   * jump's hidden-query arm (jump has no addressed input in `isolation.build`; §9.4 does not make it broad-only): a
+   * query that matches only hidden things — a canary word of a hidden document, a hidden title, the hidden identity's
+   * name — answers exactly like a query that matches nothing at all: the whole envelope (status, the API's headers,
+   * body, key order) equal, the successful empty result, and equal in the twin. alice (superadmin) gets a real hit for
+   * each of these queries, so they do name existing things.
+   */
+  const jumpExistenceArm = async (bob: Client, bobTwin: Client): Promise<void> => {
+    const empty = { docs: [], conversations: [], people: [], spaces: [] };
+    const none = `zqnomatch${u.canary.gammaWord.slice(-8)}`;
+    const alice = u.client('alice');
+    expect(await alice.call('jump', { query: none, limit: 10 })).toEqual(empty);
+    const queries = [u.canary.gammaWord, u.canary.privateWord, u.canary.hiddenWord, u.canary.beta.prefix, 'gammabot'];
+    for (const query of queries) {
+      const hit = await alice.call<JumpOut>('jump', { query, limit: 10 });
+      expect(hit.docs.length + hit.people.length + hit.spaces.length + hit.conversations.length, `alice: a real hit for ${query}`).toBeGreaterThan(0);
+      for (const limit of [{}, { limit: 1 }, { limit: 10 }]) {
+        const r = await bob.raw('jump', { query, ...limit });
+        const missing = await bob.raw('jump', { query: none, ...limit });
+        expect(r.status, query).toBe(200);
+        expect((r.body as { ok: true; result: unknown }).result, query).toEqual(empty);
+        expect(envelopeOf(r), `jump ${query} ≡ no-match`).toEqual(envelopeOf(missing));
+        expect(missingShape(r), `jump ${query} ≡ no-match (bytes)`).toBe(missingShape(missing));
+        expect(envelopeOf(r), `jump ${query} twin`).toEqual(envelopeOf(await bobTwin.raw('jump', { query, ...limit })));
+      }
+    }
+  };
+
+  /**
+   * Per-op state of the fields the op reads, beyond addHidden (which changes documents, proposals and mail):
+   * `common` seeds visible state in both worlds (before the copy); `hidden` varies, in this world only, exactly the
+   * state the op starts from — bob's marks (recents), bob's pins and others' home assignments (spaces) — and checks
+   * that the stored delta is real; `check` asserts bob's visible result (all pages) as the control.
+   */
+  interface OpState {
+    common(): void;
+    hidden(twin: Harness): void;
+    check(pages: ReturnType<typeof envelopeOf>[], input: Record<string, unknown>): void;
+  }
+  const stateFor: Record<string, OpState> = {
+    recents: (() => {
+      // bob's visible marks, interleaved by read_at with marks on documents he cannot read (this world only): a
+      // hidden mark newest of all, one between each two visible marks and one oldest of all.
+      const visible = () => [u.docs.alphaReadme, u.docs.teamPlan, u.docs.indexerDoc];
+      const hiddenDocs = () => [u.docs.gammaNote, u.docs.privateDoc, u.docs.teamHidden, u.docs.beta.secret.doc.id];
+      let t0 = 0;
+      return {
+        common() {
+          t0 = h.clock.now();
+          visible().forEach((id, i) => setReadMark(h.core.db, u.principals.bob.id, id, 1, t0 - (2 * i + 2) * MIN));
+        },
+        hidden(twin) {
+          hiddenDocs().forEach((id, i) => setReadMark(h.core.db, u.principals.bob.id, id, 1, t0 - (2 * i + 1) * MIN));
+          const marks = (db: Harness['core']['db']) => readMarksOf(db, u.principals.bob.id, t0).map((m) => m.doc_id);
+          expect(marks(h.core.db).filter((id) => !marks(twin.core.db).includes(id)).sort()).toEqual([...hiddenDocs()].sort());
+          expect(marks(h.core.db).length).toBe(marks(twin.core.db).length + hiddenDocs().length);
+        },
+        check(pages) {
+          const items = pages.flatMap((p) => (p.body as { result: { items: { doc: { id: string } }[] } }).result.items.map((i) => i.doc.id));
+          expect(items, 'recents: bob’s visible marks, newest read first, on every page').toEqual(visible());
+        },
+      };
+    })(),
+    spaces: {
+      common() {
+        // bob's stored pins: old-space (archived by then in a full run: kept in storage, hidden), proj-alpha, handoff.
+        for (const p of listPins(h.core.db, u.principals.bob.id)) deletePin(h.core.db, u.principals.bob.id, p.space_id);
+        for (const s of ['old-space', 'proj-alpha', 'handoff'] as const) placePin(h.core.db, u.principals.bob.id, u.spaces[s].id, null);
+      },
+      hidden(twin) {
+        // This world only: a hidden pin (proj-beta) between bob's visible ones, and homes of other principals — one in
+        // a space bob reads (bob-helper → proj-alpha), one in a space he cannot see (gammabot → proj-beta).
+        placePin(h.core.db, u.principals.bob.id, u.spaces['proj-beta'].id, u.spaces.handoff.id);
+        const home = h.core.db.prepare('UPDATE principals SET home_space_id = ? WHERE id = ?');
+        home.run(u.spaces['proj-alpha'].id, u.principals['bob-helper'].id);
+        home.run(u.spaces['proj-beta'].id, u.principals.gammabot.id);
+        const pins = (db: Harness['core']['db']) => listPins(db, u.principals.bob.id).map((p) => p.space_id);
+        expect(pins(h.core.db)).toEqual([u.spaces['old-space'].id, u.spaces['proj-alpha'].id, u.spaces['proj-beta'].id, u.spaces.handoff.id]);
+        expect(pins(twin.core.db)).toEqual([u.spaces['old-space'].id, u.spaces['proj-alpha'].id, u.spaces.handoff.id]);
+        const homes = (db: Harness['core']['db']) => db.prepare('SELECT name, home_space_id AS s FROM principals WHERE name IN (?, ?) ORDER BY name').all('bob-helper', 'gammabot');
+        expect(homes(h.core.db)).toEqual([{ name: 'bob-helper', s: u.spaces['proj-alpha'].id }, { name: 'gammabot', s: u.spaces['proj-beta'].id }]);
+        expect(homes(twin.core.db)).toEqual([{ name: 'bob-helper', s: null }, { name: 'gammabot', s: null }]);
+      },
+      check(pages) {
+        const spaces = (pages[0]!.body as { result: { spaces: { slug: string; kind?: string; home_of?: string; pinned?: true; pin_order?: number }[] } }).result.spaces;
+        const visiblePins = [...(u.spaces['old-space'].archived_at === null ? ['old-space'] : []), 'proj-alpha', 'handoff'];
+        expect(spaces.filter((s) => s.pinned).sort((a, b) => a.pin_order! - b.pin_order!).map((s) => [s.slug, s.pin_order]), 'spaces: dense pin_order over the visible pins').toEqual(visiblePins.map((s, i) => [s, i + 1]));
+        expect(spaces.filter((s) => s.kind !== undefined || s.home_of !== undefined), 'spaces: no other principal’s home').toEqual([]);
+      },
+    },
+  };
+
   const twinWalk = (op: string) => async (): Promise<void> => {
     const spec = getOp(op)!.isolation;
     if (spec.kind !== 'inputs') throw new Error(`${op}: no isolation inputs`);
     const hidden = target();
     const { addressed, broad } = spec.build({ ...hidden, queries: [...hidden.queries, u.canary.beta.title, u.canary.beta.prefix, 'gamma', 'Gamma notes', 'Private plan', 'Salary', 'walk'] });
     expect(addressed.length + broad.length, op).toBeGreaterThan(0);
+    const state = stateFor[op];
+    state?.common();
     const twin = await cloneHarness(h);
     try {
       await addHidden();
+      state?.hidden(twin);
       vi.useFakeTimers({ toFake: ['Date'] });
       twin.clock.advance(h.clock.now() - twin.clock.now());
       const bob = u.client('bob');
@@ -669,9 +766,11 @@ describe('human-caller walk as bob over REST', () => {
           expect(here[0]!.status, `${op} ${JSON.stringify(input)}`).toBe(200);
           for (const e of here) noLeak({ status: e.status, headers: {}, text: JSON.stringify(e), body: e.body as never }, markers, `${op} broad`);
           expect(here, `${op} broad twin ${JSON.stringify(input)}`).toEqual(await allPageEnvelopes(bobTwin, op, input));
+          state?.check(here, input);
           pages += here.length;
         }
       }
+      if (op === 'jump') await jumpExistenceArm(bob, bobTwin);
       // A continuation is part of the walk where the op pages (bob has more than one item there).
       if (op === 'today' || op === 'recents') expect(pages, op).toBeGreaterThan(broad.length * 2);
       // Positive control: the superadmin sees the added hidden revision in this world only, so the twins really differ.
@@ -713,7 +812,10 @@ describe('human-caller walk as bob over REST', () => {
         expect(envelopeOf(r), JSON.stringify(input)).toEqual(envelopeOf(await bobTwin.raw('admin_audit_query', input)));
       }
       let groups = 0;
+      // Someone read the protected documents (alice: a superadmin's read is logged with the id), so their groups exist.
+      for (const id of [u.docs.privateDoc, u.docs.gammaNote]) await u.client('alice').call('read', { id });
       for (const who of ['olga', 'ops-admin'] as const) {
+        const protectedFound = new Set<string>();
         for (const input of [{ group: true }, { group: true, hide_polling: true }, { group: true, principal: 'alphabot' }, { group: true, principal: 'gammabot' }, { group: true, space: 'proj-beta' }]) {
           for (const p of await allPageEnvelopes(u.client(who), 'admin_audit_query', { ...input, limit: 500 })) {
             expect(p.status).toBe(200);
@@ -722,9 +824,16 @@ describe('human-caller walk as bob over REST', () => {
             const text = JSON.stringify(gs);
             for (const m of [u.canary.privateWord, u.canary.gammaWord, u.canary.beta.prefix]) expect(text.includes(m), `${who} ${JSON.stringify(input)} ${m.slice(0, 9)}`).toBe(false);
             // A logged hidden id stays, without a title.
-            for (const g of gs) if (g.doc_id === u.docs.privateDoc || g.doc_id === u.docs.gammaNote) expect(g.doc_title, who).toBeUndefined();
+            for (const g of gs) {
+              if (g.doc_id === u.docs.privateDoc || g.doc_id === u.docs.gammaNote) {
+                expect(Object.hasOwn(g, 'doc_title'), `${who} ${g.doc_id}`).toBe(false);
+                protectedFound.add(g.doc_id);
+              }
+            }
           }
         }
+        // The protected groups themselves were found (not only unrelated ones), each with its logged id and no title.
+        expect([...protectedFound].sort(), who).toEqual([u.docs.privateDoc, u.docs.gammaNote].sort());
       }
       expect(groups).toBeGreaterThan(10);
     } finally {
