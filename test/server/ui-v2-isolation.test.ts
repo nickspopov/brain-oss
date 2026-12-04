@@ -5,6 +5,11 @@
 // catalog and audit cells and the remaining walks are written here. The human-caller walk covers every new op and
 // every op with new fields, as bob over REST, against a twin world without the hidden content. Also here: the world's
 // facts through 1.20 operations, and the M1 personal rows at the store layer.
+//
+// Scope (review of the matrix, "other gaps"): these cells register all eight new ops and the six additive-op walks on
+// the §9.4 world. They are not a certification of the seven separate §9.4.1 scenarios (T1–T7, each in its own file):
+// e.g. the generic twin here is copied after the hidden objects are seeded and does not vary pathbot's kind, so a green
+// matrix count alone is no evidence that the full T1 world and all of its callers were exercised.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { IsolationTarget } from '../../src/ops/define.js';
