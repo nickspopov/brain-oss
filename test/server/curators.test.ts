@@ -127,7 +127,7 @@ describe('curators, curation_unsorted_list and home spaces', () => {
       await alice.call('admin_home_space_create', { principal: 'alphabot', dry_run: false });
       // personal: nobody's home; no grant for curators.
       createSpace(h.core, { slug: 'personal', name: 'Personal' }, w.principals.alice.id);
-      await alice.call('write', { space: 'personal', path: 'unsorted/private.md', content: '# Private\n\nNick only\n', message: 'p' });
+      await alice.call('write', { space: 'personal', path: 'unsorted/private.md', content: '# Private\n\nAlice only\n', message: 'p' });
       const beta = w.client('betabot');
       await beta.call('write', { space: 'agent-betabot', path: 'unsorted/old.md', content: '# Old\n\nThe sandbox resets every Sunday.\n', message: 'a' });
       h.clock.advanceDays(20);
