@@ -14,16 +14,23 @@
 // recipient's note. A space admin's oversight shows the chips of every message, read-only. All of it
 // is read from the list envelope (status, received_at, resolved_at, note): showing never acks.
 //
+// `?message=<id>` opens the conversation holding that message (Today's "Open" on a message row).
+//
 // The global Inbox shows conversations you take part in; a space's Messages tab (`space`) shows every
 // conversation of that space you can read, including the ones you oversee as its admin.
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import type { HandoffMessage, HandoffRecipient } from '../api/types';
-import { Combobox, Menu, MENU_ITEM, Page, Select, type ComboOption } from '../components/controls';
-import { BTN, BTN_DANGER, BTN_PRIMARY } from '../components/edit';
+import { useSearchParams } from 'react-router';
 import { Markdown } from '../components/Markdown';
-import { Badge, ErrorView, Spinner, errorText } from '../components/ui';
+import { Button } from '../ui/Button';
+import { Combobox, type ComboOption } from '../ui/Combobox';
+import { ErrorView, Spinner, errorText } from '../ui/InlineError';
+import { Menu, MENU_ITEM } from '../ui/Menu';
+import { Page } from '../ui/Page';
+import { Select } from '../ui/Select';
+import { Badge } from '../ui/Tag';
 import { requestIdFor } from '../lib/edit';
 import { formatClock } from '../lib/format';
 import {
@@ -42,15 +49,15 @@ import {
 } from '../lib/inbox';
 import { useSession } from '../session';
 import { tx } from '../i18n';
+import './today/inbox.css';
 
 const t = tx.inboxPage;
-const INPUT = 'rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-sm dark:border-zinc-700 dark:bg-zinc-900';
 const TABS: InboxTab[] = ['inbox', 'sent', 'done'];
 
 export function InboxPage() {
   return (
     <Page>
-      <h1 className="text-xl font-semibold">{t.title}</h1>
+      <h1 className="inbox-title">{t.title}</h1>
       <ThreadView />
     </Page>
   );
@@ -85,47 +92,59 @@ export function ThreadView({ space }: { space?: string } = {}) {
     // The global Inbox: your own conversations; a space tab: everything of that space you can read.
     return space ? all : all.filter((th) => th.mine);
   }, [q.data, me, space]);
+  // `?message=<id>` (Today's "Open"): the conversation holding that message opens, in its tab.
+  const [params] = useSearchParams();
+  const wanted = space ? null : params.get('message');
+  const [opened, setOpened] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wanted || opened === wanted) return;
+    const th = threads.find((x) => x.messages.some((m) => m.id === wanted));
+    if (!th) return;
+    setOpened(wanted);
+    setSelected(th.id);
+    setTab(th.tab);
+    setComposing(false);
+  }, [wanted, opened, threads]);
   const shown = tab === 'sent' ? sentThreads(threads, me) : threads.filter((th) => th.tab === tab);
   const current = threads.find((th) => th.id === selected);
   const counts = Object.fromEntries(TABS.map((k) => [k, threads.filter((th) => th.tab === k && th.unread).length])) as Record<InboxTab, number>;
 
   return (
-    <div className="grid gap-4 md:grid-cols-[minmax(16rem,22rem)_1fr]">
-      <section aria-label={t.threads} className="min-w-0 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div role="tablist" aria-label={t.tabsLabel} className="flex gap-1 text-sm">
+    <div className="inbox">
+      <section aria-label={t.threads} className="inbox-list">
+        <div className="inbox-bar">
+          <div role="tablist" aria-label={t.tabsLabel} className="seg">
             {TABS.map((k) => (
               <button
                 key={k}
                 type="button"
                 role="tab"
                 aria-selected={tab === k}
-                className={`rounded-md px-2.5 py-1 ${tab === k ? 'bg-zinc-100 font-medium dark:bg-zinc-800' : 'text-zinc-600 hover:bg-zinc-50 dark:text-zinc-400 dark:hover:bg-zinc-900'}`}
                 onClick={() => setTab(k)}
               >
                 {t.tabs[k]}
-                {counts[k] > 0 && <span className="ml-1 text-xs text-sky-700 dark:text-sky-400">{counts[k]}</span>}
+                {counts[k] > 0 && <span className="inbox-n num">{counts[k]}</span>}
               </button>
             ))}
           </div>
           {!space && (
-            <button
-              type="button"
-              className={BTN_PRIMARY}
+            <Button
+              variant="primary"
+              icon="plus"
               onClick={() => {
                 setComposing(true);
                 setSelected(null);
               }}
             >
               {t.newMessage}
-            </button>
+            </Button>
           )}
         </div>
         {q.isPending && <Spinner />}
         {q.isError && <ErrorView error={q.error} />}
-        {q.data && shown.length === 0 && <p className="px-2 py-3 text-sm text-zinc-500">{space && threads.length === 0 ? t.spaceEmpty : t.empty[tab]}</p>}
+        {q.data && shown.length === 0 && <p className="inbox-empty">{space && threads.length === 0 ? t.spaceEmpty : t.empty[tab]}</p>}
         {shown.length > 0 && (
-          <ul className="divide-y divide-zinc-200 rounded-md border border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+          <ul className="card flush inbox-threads">
             {shown.map((th) => (
               <li key={th.id}>
                 <ThreadRow
@@ -142,9 +161,9 @@ export function ThreadView({ space }: { space?: string } = {}) {
             ))}
           </ul>
         )}
-        {q.data?.more && <p className="text-xs text-zinc-500">{t.more50}</p>}
+        {q.data?.more && <p className="inbox-hint">{t.more50}</p>}
       </section>
-      <section aria-label={current ? current.subject : t.newMessage} className="min-w-0">
+      <section aria-label={current ? current.subject : t.newMessage} className="inbox-pane">
         {composing ? (
           <NewMessage
             onDone={() => setComposing(false)}
@@ -157,7 +176,7 @@ export function ThreadView({ space }: { space?: string } = {}) {
         ) : current ? (
           <Conversation key={current.id} thread={current} me={me} />
         ) : (
-          <p className="rounded-md border border-dashed border-zinc-300 p-6 text-center text-sm text-zinc-500 dark:border-zinc-700">{t.pick}</p>
+          <p className="inbox-pick">{t.pick}</p>
         )}
       </section>
     </div>
@@ -172,7 +191,7 @@ export function StateChip({ m }: { m: HandoffMessage }) {
   const tone = s.kind === 'seen' ? 'info' : s.kind === 'updated' ? 'warn' : s.kind === 'done' ? 'ok' : s.kind === 'declined' ? 'danger' : 'neutral';
   const note = (s.kind === 'done' || s.kind === 'declined') && s.note ? ` — “${s.note}”` : '';
   return (
-    <span data-testid={`state-${m.id}`} data-state={s.kind} className="inline-flex">
+    <span data-testid={`state-${m.id}`} data-state={s.kind} className="inbox-chip">
       <Badge tone={tone} title={`${t.stateHint[s.kind](m.to)}${note}`}>
         <span className="sr-only">{t.stateLabel}: </span>
         {text}
@@ -190,24 +209,28 @@ function ThreadRow({ thread, me, active, showSpace, onOpen }: { thread: Thread; 
       data-testid={`thread-${thread.id}`}
       aria-current={active ? 'true' : undefined}
       onClick={onOpen}
-      className={`flex w-full flex-col gap-0.5 px-3 py-2 text-left text-sm ${active ? 'bg-sky-50 dark:bg-sky-950/40' : 'hover:bg-zinc-50 dark:hover:bg-zinc-900'}`}
+      className={`inbox-row${active ? ' on' : ''}`}
     >
-      <span className="flex items-baseline gap-2">
-        <span aria-hidden className={`inline-block h-2 w-2 shrink-0 rounded-full ${thread.unread ? 'bg-sky-600' : 'bg-transparent'}`} />
+      <span className="inbox-line">
+        <span aria-hidden className={`dot${thread.unread ? ' new' : ' none'}`} />
         {thread.unread && <span className="sr-only">{t.unread}</span>}
-        <span className={`truncate ${thread.unread ? 'font-semibold' : 'font-medium'}`}>{thread.other}</span>
+        <span className={`t1 inbox-who${thread.unread ? ' unread' : ''}`} title={thread.other}>
+          {thread.other}
+        </span>
         {thread.otherExternal && <Badge tone="warn">{t.externalBadge}</Badge>}
-        <span className="ml-auto shrink-0 text-xs text-zinc-500">{latest.age}</span>
+        <span className="inbox-age num">{latest.age}</span>
       </span>
-      <span className="flex items-baseline gap-2 pl-4">
-        <span className="min-w-0 truncate">{thread.subject}</span>
+      <span className="inbox-line inbox-in">
+        <span className="t1 inbox-subject" title={thread.subject}>
+          {thread.subject}
+        </span>
         {status && (
-          <span className="ml-auto shrink-0">
+          <span className="inbox-end">
             <StateChip m={status} />
           </span>
         )}
       </span>
-      <span className="truncate pl-4 text-xs text-zinc-500">
+      <span className="t1 inbox-in inbox-snip">
         {showSpace && thread.space !== 'handoff' ? `${t.inSpace(thread.space)} · ` : ''}
         {latest.snippet ?? ''}
       </span>
@@ -289,27 +312,27 @@ function Conversation({ thread, me }: { thread: Thread; me: string }) {
   };
 
   return (
-    <article className="flex flex-col gap-3 rounded-md border border-zinc-200 p-3 dark:border-zinc-800">
-      <header className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold">{thread.subject}</h2>
-          <p className="text-sm text-zinc-500">
+    <article className="card inbox-conv">
+      <header className="inbox-conv-head">
+        <div className="inbox-conv-title">
+          <h2>{thread.subject}</h2>
+          <p>
             {thread.other}
             {thread.space !== 'handoff' && ` · ${t.inSpace(thread.space)}`}
           </p>
         </div>
         {thread.mine && (
-          <div className="flex items-center gap-2">
-            <button type="button" className={BTN} onClick={() => composer.current?.focus()}>
+          <div className="inbox-acts">
+            <Button icon="reply" onClick={() => composer.current?.focus()}>
               {t.reply}
-            </button>
+            </Button>
             {snapshot.length > 0 && (
-              <button type="button" className={BTN_PRIMARY} disabled={done.isPending} onClick={() => done.mutate(snapshot)}>
+              <Button variant="primary" icon="check" disabled={done.isPending} onClick={() => done.mutate(snapshot)}>
                 {t.done}
-              </button>
+              </Button>
             )}
             {(toDecline || toWithdraw) && (
-              <Menu label={t.more} button="⋯">
+              <Menu label={t.more} button="⋯" buttonClass="btn quiet">
                 {(close) => (
                   <>
                     {toDecline && (
@@ -345,26 +368,26 @@ function Conversation({ thread, me }: { thread: Thread; me: string }) {
           </div>
         )}
       </header>
-      {!thread.mine && <p className="rounded-md bg-zinc-50 p-2 text-xs text-zinc-600 dark:bg-zinc-900 dark:text-zinc-400">{t.oversight}</p>}
+      {!thread.mine && <p className="inbox-note">{t.oversight}</p>}
       {declined && (
-        <div className="flex flex-wrap gap-2">
+        <div className="inbox-acts wrap">
           <input
             aria-label={t.note}
-            className={`${INPUT} min-w-60 flex-1`}
+            className="inp inbox-decline"
             placeholder={t.notePlaceholder}
             maxLength={500}
             value={declining ?? ''}
             onChange={(e) => setDeclining(e.target.value)}
           />
-          <button type="button" className={BTN_DANGER} disabled={!declining?.trim() || decline.isPending} onClick={() => decline.mutate({ m: declined, note: declining!.trim() })}>
+          <Button variant="danger" disabled={!declining?.trim() || decline.isPending} onClick={() => decline.mutate({ m: declined, note: declining!.trim() })}>
             {t.declineSend}
-          </button>
-          <button type="button" className={BTN} onClick={() => setDeclining(null)}>
+          </Button>
+          <Button variant="quiet" onClick={() => setDeclining(null)}>
             {t.cancel}
-          </button>
+          </Button>
         </div>
       )}
-      <ol className="flex flex-col gap-2" aria-label={thread.subject}>
+      <ol className="inbox-msgs" aria-label={thread.subject}>
         {order.map(({ m, depth }) => {
           const b = bodyById.get(m.id);
           const fromMe = m.from === me;
@@ -372,22 +395,22 @@ function Conversation({ thread, me }: { thread: Thread; me: string }) {
             <li
               key={m.id}
               data-testid={`msg-${m.id}`}
-              style={depth > 0 ? { marginLeft: `${Math.min(depth, 3) * 20}px` } : undefined}
-              className={`rounded-md border px-3 py-2 ${fromMe ? 'border-sky-200 bg-sky-50/60 dark:border-sky-900 dark:bg-sky-950/30' : 'border-zinc-200 dark:border-zinc-800'}`}
+              style={depth > 0 ? { marginLeft: `calc(${Math.min(depth, 3)} * var(--s5))` } : undefined}
+              className={`inbox-msg${fromMe ? ' mine' : ''}`}
             >
-              <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-zinc-500">
-                <span className="font-medium text-zinc-800 dark:text-zinc-200">{m.from}</span>
+              <div className="inbox-msg-head">
+                <span className="inbox-from">{m.from}</span>
                 {m.from_external && <Badge tone="warn">{t.externalBadge}</Badge>}
                 <span aria-hidden>→</span>
                 <span>{m.to}</span>
-                <span className="ml-auto">{formatClock(m.created_at)}</span>
+                <span className="inbox-end num">{formatClock(m.created_at)}</span>
               </div>
-              <div className="mt-1 text-sm">
-                {b?.isPending && <span className="text-zinc-500">{t.loadingBody}</span>}
+              <div className="inbox-body">
+                {b?.isPending && <span className="dim">{t.loadingBody}</span>}
                 {b?.isError && <ErrorView error={b.error} />}
                 {b?.data && <Markdown source={bodyOf(b.data.content)} env={{ space: m.space, docPath: m.path }} />}
               </div>
-              <div className="mt-1 flex flex-wrap gap-2 text-xs text-zinc-500">
+              <div className="inbox-msg-foot">
                 {fromMe || !thread.mine ? (
                   <>
                     <StateChip m={m} />
@@ -408,24 +431,24 @@ function Conversation({ thread, me }: { thread: Thread; me: string }) {
         })}
       </ol>
       {error !== null && (
-        <p role="alert" className="rounded-md bg-red-50 p-2 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-300">
+        <p role="alert" className="inbox-err">
           {errorText(error)}
         </p>
       )}
       {thread.mine && (
-        <form onSubmit={submit} aria-label={t.composer} className="flex flex-col gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+        <form onSubmit={submit} aria-label={t.composer} className="inbox-compose">
           <textarea
             ref={composer}
             aria-label={t.composer}
-            className={`${INPUT} min-h-20`}
+            className="inp inbox-ta"
             placeholder={t.composerPlaceholder(thread.other)}
             value={reply}
             onChange={(e) => setReply(e.target.value)}
           />
           <div>
-            <button type="submit" className={BTN_PRIMARY} disabled={send.isPending || !reply.trim()}>
+            <Button type="submit" variant="primary" disabled={send.isPending || !reply.trim()}>
               {t.send}
-            </button>
+            </Button>
           </div>
         </form>
       )}
@@ -466,9 +489,9 @@ function NewMessage({ onDone, onSent }: { onDone: () => void; onSent: (m: Handof
     if (draft.to) send.mutate(draft);
   };
   return (
-    <form onSubmit={submit} aria-label={t.newMessage} className="flex flex-col gap-3 rounded-md border border-zinc-200 p-3 dark:border-zinc-800">
-      <h2 className="text-lg font-semibold">{t.newMessage}</h2>
-      <div className="flex flex-col gap-1 text-sm">
+    <form onSubmit={submit} aria-label={t.newMessage} className="card inbox-conv">
+      <h2 className="inbox-h2">{t.newMessage}</h2>
+      <div className="inbox-field">
         <label htmlFor="msg-to">{t.toField}</label>
         {recipientsQ.isError ? (
           <ErrorView error={recipientsQ.error} />
@@ -489,7 +512,7 @@ function NewMessage({ onDone, onSent }: { onDone: () => void; onSent: (m: Handof
         )}
       </div>
       {chosen && chosen.spaces.length > 1 && (
-        <div className="flex flex-col gap-1 text-sm">
+        <div className="inbox-field">
           <label htmlFor="msg-space">{t.spaceField}</label>
           <div>
             <Select id="msg-space" value={draft.space ?? ''} onChange={(e) => setDraft({ ...draft, space: e.target.value })}>
@@ -502,26 +525,26 @@ function NewMessage({ onDone, onSent }: { onDone: () => void; onSent: (m: Handof
           </div>
         </div>
       )}
-      <label className="flex flex-col gap-1 text-sm">
+      <label className="inbox-field">
         {t.titleField}
-        <input className={INPUT} value={draft.title} required maxLength={200} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+        <input className="inp" value={draft.title} required maxLength={200} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
       </label>
-      <label className="flex flex-col gap-1 text-sm">
+      <label className="inbox-field">
         {t.bodyField}
-        <textarea className={`${INPUT} min-h-28`} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
+        <textarea className="inp inbox-ta tall" value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} />
       </label>
       {send.isError && (
-        <p role="alert" className="rounded-md bg-red-50 p-2 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-300">
+        <p role="alert" className="inbox-err">
           {errorText(send.error)}
         </p>
       )}
-      <div className="flex gap-2">
-        <button type="submit" className={BTN_PRIMARY} disabled={send.isPending || !draft.to}>
+      <div className="inbox-acts">
+        <Button type="submit" variant="primary" disabled={send.isPending || !draft.to}>
           {t.send}
-        </button>
-        <button type="button" className={BTN} onClick={onDone}>
+        </Button>
+        <Button variant="quiet" onClick={onDone}>
           {t.cancel}
-        </button>
+        </Button>
       </div>
     </form>
   );

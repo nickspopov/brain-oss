@@ -107,8 +107,8 @@ function renderAt(path: string, ui = <App />) {
 afterEach(() => cleanup());
 
 describe('the app follows the table', () => {
-  // The pending rows (/proposals, /proposals/:id: W7) keep rendering the v0.4.1 pages until W7 switches them on.
-  const live = ROWS.filter(([old]) => !old.startsWith('/proposals'));
+  // Every row of the table is live (W7 switched /proposals on); /proposals/:id (pending W8) has no ROWS entry.
+  const live = ROWS;
   it.each(live)('as an admin: %s lands on %s', async (old, next) => {
     server(ADMIN);
     renderAt(old);
@@ -126,11 +126,17 @@ describe('the app follows the table', () => {
     }
   });
 
-  it('/proposals and /proposals/:id still show the v0.4.1 pages (pending W7)', async () => {
+  it('/proposals lands on Today filtered to proposals (W7); /proposals/:id still shows the proposal (until Read shows ?proposal=, W8)', async () => {
     server(ADMIN, { proposal_list: () => ({ proposals: [] }) });
     renderAt('/proposals');
-    await screen.findByRole('heading', { level: 1, name: 'Proposals' });
-    expect(where()).toBe('/proposals');
+    await screen.findByRole('heading', { level: 2, name: 'Proposals waiting for you' });
+    expect(where()).toBe('/?only=proposals');
+    cleanup();
+    const proposal = { id: 'P1', space: 'proj-hive', path: 'notes/plan.md', doc_id: 'D1', status: 'open', base_rev: 1, author: { name: 'ops', kind: 'agent', trust: 'trusted' }, created_at: '2026-11-14T10:00:00.000Z', size: 1, message: '', human_required: false, content_hash: 'h' };
+    server(ADMIN, { proposal_get: () => ({ proposal, content: 'x\n', diff: '', stale: false }) });
+    renderAt('/proposals/P1');
+    expect(await screen.findByRole('link', { name: 'notes/plan.md' })).toBeTruthy();
+    expect(where()).toBe('/proposals/P1');
   });
 });
 

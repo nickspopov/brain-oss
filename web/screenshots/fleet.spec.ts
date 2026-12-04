@@ -149,13 +149,18 @@ test('owner tour', async ({ page }, info) => {
   if (QUIET) {
     // Quiet-state seed (SHOTS_STATE=quiet): the owner has answered every message, decided every proposal and sorted
     // the old notes. The screens where that shows; Today's quiet state joins with W7.
-    await visit('/', 'home', 'Home (index route), quiet seed.');
+    await visit('/', 'home', 'Today, quiet state (W7): nothing waits; handled this week, Since …, the rail.');
     await visit('/inbox', 'inbox', 'Inbox, quiet seed: nothing open for the owner.');
-    await visit('/proposals', 'proposals', 'Proposals, quiet seed: none open.');
+    await visit('/proposals', 'proposals', 'Old /proposals → Today’s proposals (/?only=proposals), quiet seed: none open.');
     await visit('/feed', 'feed', 'Activity feed, quiet seed.');
     await visit('/s/agent-steward', 'agent-home', 'An agent home (agent-steward), quiet seed: old notes sorted out of unsorted/.');
   } else {
-    await visit('/', 'home', 'Home (index route): the spaces list.');
+    await visit('/', 'home', 'Today (W7): the waiting list, Since your last visit, Changed documents, Agent activity.');
+    // W7 (for W11): Today's reply composer open under the first message row, and the j/k selection.
+    await step('today-reply', 'Today: Reply open under the first message (Suggestions + Composer).', async () => {
+      await page.locator('main ul[aria-label="Waiting for you"] > li.w').first().getByRole('button', { name: 'Reply' }).click();
+      await page.getByRole('textbox', { name: /^Reply to / }).fill('Go ahead at 12:00. Post the changelog link when it is live.');
+    }, '/');
     if (phone) await step('nav-drawer', 'Phone: the navigation drawer (☰) open.', async () => void (await page.getByRole('button', { name: 'Menu' }).first().click()), '/');
     await visit('/inbox', 'inbox', 'Inbox: mail to the owner.');
     await step('inbox-thread-ru', 'Inbox: a Russian message from steward opened.', async () => {
@@ -182,10 +187,12 @@ test('owner tour', async ({ page }, info) => {
     await visit('/s/proj-atlas/edit/round-2/retro-2026-11-28.md', 'editor', 'Editor on the Russian document.');
     await visit('/feed', 'feed', 'Activity feed.');
     await visit('/feed?attention=1', 'feed-attention', 'Activity feed: needs attention.');
-    await visit('/proposals', 'proposals', 'Proposals: three open.');
-    await step('proposal-detail', 'A proposal with its diff (long path).', async () => {
-      await page.locator('main a[href^="/proposals/"]').filter({ hasText: /onboarding/ }).first().click();
+    // W7 (for W11): /proposals is Today's proposals now; a proposal opens from its row's “Open document”.
+    await visit('/proposals', 'proposals', 'Old /proposals → Today’s proposals (/?only=proposals): the open ones, decided in place.');
+    await step('proposal-detail', 'A proposal with its diff (long path), from Today’s “Open document”.', async () => {
+      await page.locator('main li.w').filter({ hasText: /onboarding/i }).first().getByRole('link', { name: 'Open document' }).click();
     }, '/proposals');
+    await visit('/proposals?status=accepted', 'proposals-decided', 'Old /proposals?status=accepted → All activity’s proposals by status (W7 until W9).');
     await visit('/search?q=payout', 'search', 'Search “payout” across spaces.');
     await visit('/admin/agents', 'agents', 'People & agents: the agents list.');
     await visit('/admin/agents/coder', 'agent-page', 'An agent’s page (coder): overview.');

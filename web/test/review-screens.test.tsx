@@ -41,24 +41,6 @@ function change(n: number, over: Partial<ChangeItem> = {}): ChangeItem {
   };
 }
 
-function proposal(id: string, over: Partial<Proposal> = {}): Proposal {
-  return {
-    id,
-    space: 'shared',
-    path: 'plan.md',
-    doc_id: 'DOCPLAN',
-    base_rev: 3,
-    content_hash: 'h',
-    size: 20,
-    message: 'refine the plan',
-    author: author('alphabot', 'limited'),
-    status: 'open',
-    created_at: T,
-    human_required: false,
-    ...over,
-  };
-}
-
 const SPACES = [
   { slug: 'shared', name: 'Shared', description: '', role: 'admin', review_mode: 'off', executable: false, protected_paths: [] },
   { slug: 'recipes', name: 'Recipes', description: '', role: 'read', review_mode: 'off', executable: true, protected_paths: [] },
@@ -194,8 +176,10 @@ describe('change feed', () => {
     expect(where()).toBe('/activity');
     const nav = screen.getByRole('complementary', { name: 'Navigation' });
     fireEvent.click(within(nav).getByRole('link', { name: 'Today' }));
-    const toActivity = await screen.findByRole('link', { name: /All activity/ });
-    expect(toActivity.getAttribute('href')).toBe('/activity');
+    // W7: Today links to All activity from “Since …” and from Agent activity; every such link goes there.
+    const links = await screen.findAllByRole('link', { name: /All activity/ });
+    for (const a of links) expect(a.getAttribute('href')).toBe('/activity');
+    const toActivity = links[0]!;
     fireEvent.click(toActivity);
     expect(await within(await feedList()).findAllByTestId('feed-item')).toHaveLength(2);
     expect(where()).toBe('/activity');
@@ -246,112 +230,7 @@ describe('change feed', () => {
   });
 });
 
-describe('proposal queue', () => {
-  it('lists open proposals by default with a count in the sidebar; status tabs filter', async () => {
-    const s = server({ proposals: [proposal('P1'), proposal('P2', { status: 'accepted', path: 'done.md' }), proposal('P3', { human_required: true, space: 'recipes', path: 'r.md' })] });
-    renderAt('/proposals');
-    expect(await screen.findByText('plan.md')).toBeTruthy();
-    expect(screen.getByText('r.md')).toBeTruthy();
-    expect(screen.getByText('human only')).toBeTruthy();
-    expect(screen.queryByText('done.md')).toBeNull();
-    expect(s.of('proposal_list')).toContainEqual({ status: 'open', limit: 50 });
-    // UI v2 shell (W6): the open proposals count on the Today item (waiting for you), until `today` exists.
-    const nav = screen.getByRole('complementary', { name: 'Navigation' });
-    const count = await within(within(nav).getByRole('link', { name: /^Today/ })).findByLabelText('waiting for you: 2');
-    expect(count.textContent).toBe('2');
-    expect(count.getAttribute('title')).toBe('messages: 0 · open proposals: 2');
-    fireEvent.click(screen.getByRole('button', { name: 'Accepted' }));
-    expect(await screen.findByText('done.md')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'All' }));
-    await waitFor(() => expect(s.of('proposal_list').at(-1)).toEqual({ limit: 50 }));
-  });
-
-  it('a fresh proposal: diff, accept with a note → accepted, revision shown, request_id sent', async () => {
-    const s = server({ proposals: [proposal('P1')] });
-    renderAt('/proposals/P1');
-    const diff = await screen.findByLabelText('Difference between the current and the proposed version');
-    expect(within(diff).getByText('+new text')).toBeTruthy();
-    expect(within(diff).getByText('-old text')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Comment to the author'), { target: { value: 'thanks' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
-    expect(await screen.findByText('Accepted: revision 4.')).toBeTruthy();
-    const [input] = s.of('proposal_decide');
-    expect(input).toMatchObject({ id: 'P1', decision: 'accept', note: 'thanks' });
-    expect(input).not.toHaveProperty('expected_rev');
-    expect(String(input!.request_id)).toMatch(/^ui-/);
-    expect(await screen.findByText('accepted')).toBeTruthy();
-  });
-
-  it('a proposal over 1000 differing lines: no diff, a note instead (diff_truncated)', async () => {
-    server({
-      proposals: [proposal('P1')],
-      extra: { proposal_get: () => ({ proposal: proposal('P1'), content: 'new text\n', diff: '', diff_truncated: true, stale: false }) },
-    });
-    renderAt('/proposals/P1');
-    expect(await screen.findByText(/More than 1000 lines differ/)).toBeTruthy();
-    expect(screen.queryByLabelText('Difference between the current and the proposed version')).toBeNull();
-    expect(screen.getByLabelText('Proposed text').textContent).toBe('new text\n');
-  });
-
-  it('reject → rejected', async () => {
-    const s = server({ proposals: [proposal('P1')] });
-    renderAt('/proposals/P1');
-    fireEvent.click(await screen.findByRole('button', { name: 'Reject' }));
-    expect(await screen.findByText('Rejected.')).toBeTruthy();
-    expect(s.of('proposal_decide')[0]).toMatchObject({ id: 'P1', decision: 'reject' });
-  });
-
-  it('stale: warns, shows the current head and accepts only over it (expected_rev)', async () => {
-    const s = server({ proposals: [proposal('P1', { base_rev: 2 })], head: 5 });
-    renderAt('/proposals/P1');
-    expect(await screen.findByText(/The document changed after the proposal \(now at revision 5\)/)).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button', { name: 'Accept on top of rev 5' }));
-    expect(await screen.findByText('Accepted: revision 6.')).toBeTruthy();
-    expect(s.of('proposal_decide')[0]).toMatchObject({ decision: 'accept', expected_rev: 5 });
-  });
-
-  it('the head moves while deciding: conflict → refreshed, then accept over the new head', async () => {
-    const s = server({ proposals: [proposal('P1')], head: 3 });
-    renderAt('/proposals/P1');
-    await screen.findByRole('button', { name: 'Accept' });
-    s.state.head = 4; // someone wrote while the human was reading the diff
-    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
-    const over = await screen.findByRole('button', { name: 'Accept on top of rev 4' });
-    expect(s.state.proposals[0]!.status).toBe('open');
-    fireEvent.click(over);
-    expect(await screen.findByText('Accepted: revision 5.')).toBeTruthy();
-    expect(s.of('proposal_decide').map((i) => i.expected_rev)).toEqual([undefined, 4]);
-    // proposal_get is reread after the conflict: the diff is shown against the new head.
-    expect(s.of('proposal_get').length).toBeGreaterThanOrEqual(2);
-  });
-
-  it('own proposal: no accept, only withdraw', async () => {
-    const s = server({ session: CAROL, proposals: [proposal('P1', { author: { name: 'carol', kind: 'human', trust: 'trusted' } })] });
-    renderAt('/proposals/P1');
-    fireEvent.click(await screen.findByRole('button', { name: 'Withdraw' }));
-    await waitFor(() => expect(s.of('proposal_withdraw')).toHaveLength(1));
-    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull();
-    expect(await screen.findByText('withdrawn')).toBeTruthy();
-  });
-
-  it('a decided proposal has no decision bar; server errors are shown', async () => {
-    server({ proposals: [proposal('P1', { status: 'rejected', decided_by: { name: 'alice', kind: 'human', trust: 'admin' }, decision_note: 'not quite' })] });
-    renderAt('/proposals/P1');
-    expect(await screen.findByText(/Comment: not quite/)).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Decision' })).toBeNull();
-    cleanup();
-    server({ proposals: [proposal('P2')], extra: { proposal_decide: () => { throw new Fail(403, 'forbidden'); } } });
-    renderAt('/proposals/P2');
-    fireEvent.click(await screen.findByRole('button', { name: 'Accept' }));
-    expect(await screen.findByText('Not enough permissions.')).toBeTruthy();
-  });
-
-  it('unknown proposal → “Not found.”', async () => {
-    server();
-    renderAt('/proposals/NOPE');
-    expect(await screen.findByText('Not found.')).toBeTruthy();
-  });
-});
+// The proposal queue's tests moved to today-proposals.test.tsx (W7: Today's proposals and the proposal page).
 
 describe('export', () => {
   it('builds a head archive and offers the download link; full needs the admin role', async () => {

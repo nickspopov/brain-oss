@@ -207,8 +207,9 @@ describe('Inbox', () => {
     // Replies under the original, oldest first.
     const order = screen.getAllByTestId(/^msg-/).map((e) => e.dataset.testid);
     expect(order).toEqual(['msg-A', 'msg-R1', 'msg-R2']);
-    expect(screen.getByTestId('msg-R1').style.marginLeft).toBe('20px');
-    expect(screen.getByTestId('msg-R2').style.marginLeft).toBe('40px');
+    // Indent per reply depth, from the spacing token (W7 restyle: 20px/40px → one/two --s5 steps).
+    expect(screen.getByTestId('msg-R1').style.marginLeft).toBe('calc(1 * var(--s5))');
+    expect(screen.getByTestId('msg-R2').style.marginLeft).toBe('calc(2 * var(--s5))');
   });
 
   it('the sender sees the recipient state of each message: Sent before receipt, “Seen <time>” after', async () => {
