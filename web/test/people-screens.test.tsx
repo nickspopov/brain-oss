@@ -281,6 +281,47 @@ describe('the agent / person page (/people/:name)', () => {
     expect(s.calls.some((c) => c.op === 'handoff_inbox' && c.input.box === 'all')).toBe(false);
   });
 
+  // 0.5.0 acceptance: /admin/agents/coder → /people/coder where only team-coder exists showed a heading “coder” and
+  // fired admin_token_list (404). A principal that does not exist is a not-found state, with no admin calls for it.
+  it('an unknown principal: not found, no heading or actions for it, no admin call about it', async () => {
+    const ops = baseOps('alice');
+    ops.admin_principal_list = () => ({
+      principals: [
+        { id: '1', name: 'alice', display_name: 'Alice', kind: 'human', role: 'superadmin', trust: 'admin', admin: true, owner: null, harness: null, disabled: false, disabled_at: null, created_at: '' },
+        { id: '2', name: 'team-coder', display_name: 'Coder', kind: 'agent', role: 'member', trust: 'trusted', admin: false, owner: 'alice', harness: 'codex', disabled: false, disabled_at: null, created_at: '', home_space: 'agent-coder' },
+      ],
+    });
+    ops.admin_token_list = () => ({ tokens: [] });
+    const s = fakeServer(ALICE, ops);
+    renderAt('/people/coder');
+    expect(await screen.findByText('Not found.')).toBeTruthy();
+    await waitFor(() => expect(s.of('admin_principal_list').length).toBeGreaterThan(0));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole('heading', { level: 1, name: 'coder' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Manage agent|Access/ })).toBeNull();
+    // Only the lookup itself (the principal list, the people list) is an admin call; nothing about “coder”.
+    expect(s.calls.filter((c) => c.op.startsWith('admin_') && c.op !== 'admin_principal_list').map((c) => c.op)).toEqual([]);
+    expect(s.calls.some((c) => c.input.name === 'coder' && c.op.startsWith('admin_'))).toBe(false);
+  });
+
+  // 0.5.0 acceptance: the agent page showed `Coder: Brain **v0.5.0** is deployed…` — previews are plain text.
+  it('a conversation preview shows its markdown as plain text', async () => {
+    const ops = baseOps('carol');
+    ops.whoami = whoami('1.22');
+    ops.conversations = () => ({
+      threads: [
+        { thread_id: 'W2', title: 'Release', space: 'hive', participants: ['coder', 'carol'], count: 1, last_at: NOW - HOUR, last_from: 'coder', snippet: 'Brain **v0.5.0** is deployed, see [the notes](notes/r.md) and `npm run ci`', state: 'open', related: [], related_more: 0 },
+      ],
+    });
+    ops.digest = () => ({ days: [] });
+    fakeServer(CAROL, ops);
+    renderAt('/people/coder');
+    const convs = within(await screen.findByRole('list', { name: 'Conversations' }));
+    const row = convs.getByRole('link', { name: /Release/ });
+    expect(row.textContent).toMatch(/: Brain v0\.5\.0 is deployed, see the notes and npm run ci/);
+    expect(row.textContent).not.toMatch(/\*\*|\]\(|`/);
+  });
+
   it('a server at 1.20 is never probed for conversations, even one that would answer it: both blocks use the 1.20 fallback', async () => {
     const ops = baseOps('carol');
     ops.conversations = (i) => ({

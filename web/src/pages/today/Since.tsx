@@ -4,6 +4,8 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { DigestEvent, DigestObject, DigestOut } from '../../api/today';
 import { tx } from '../../i18n';
+import { noteText } from '../../lib/events';
+import { PersonName, useDisplayOf, type DisplayOf } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
 import { DigestDay, DigestEvent as Ev } from '../../ui/Digest';
@@ -25,8 +27,9 @@ function Obj({ o }: { o: DigestObject }) {
   return to ? <Link to={to}>{o.title}</Link> : <b>{o.title}</b>;
 }
 
-/** One event as a sentence: "**Ops** edited **Backlog** 3 times in Hive." */
+/** One event as a sentence: "**Ops** edited **Backlog** 3 times in Hive." (the actor by display name, handle as tooltip) */
 export function Sentence({ e, spaceName }: { e: DigestEvent; spaceName: (slug: string) => string }) {
+  const display = useDisplayOf();
   const objs = e.objects.map((o, i) => (
     <span key={o.id}>
       {i > 0 && ', '}
@@ -36,7 +39,7 @@ export function Sentence({ e, spaceName }: { e: DigestEvent; spaceName: (slug: s
   const where = e.verb === 'mail.thread' ? '' : t.inSpace(spaceName(e.space));
   return (
     <>
-      <b>{e.actor.name}</b> {t.verb[e.verb] ?? e.verb} {objs}
+      <PersonName handle={e.actor.name} display={display(e.actor.name)} /> {t.verb[e.verb] ?? e.verb} {objs}
       {e.objects_more > 0 && t.andMore(e.objects_more)}
       {e.verb === 'doc.edited' && t.times(e.count)}
       {e.from_path && t.fromPath(e.from_path)}
@@ -45,24 +48,24 @@ export function Sentence({ e, spaceName }: { e: DigestEvent; spaceName: (slug: s
   );
 }
 
-const lead = (e: DigestEvent) => <Avatar id={e.actor.name} name={e.actor.name} size="m" person={e.actor.kind === 'human'} ext={!!e.actor.external} />;
+const lead = (e: DigestEvent, display: DisplayOf) => <Avatar id={e.actor.name} name={display(e.actor.name)} size="m" person={e.actor.kind === 'human'} ext={!!e.actor.external} />;
 
+/** Flagged first; otherwise the note in words (`noteText`: never the raw template arguments). */
 function noteOf(e: DigestEvent): ReactNode {
   if (e.flagged) return t.flagged;
-  if (e.note) return e.note.args.join(' · ');
-  return undefined;
+  return noteText(e.note, e.count);
 }
 
 /** A short phrase of an event for a folded line: "Ops edited Backlog 3 times". */
-function phrase(e: DigestEvent): string {
-  return `${e.actor.name} ${t.verb[e.verb] ?? e.verb} ${e.objects[0]?.title ?? ''}${e.verb === 'doc.edited' ? t.times(e.count) : ''}`.trim();
+function phrase(e: DigestEvent, display: DisplayOf): string {
+  return `${display(e.actor.name)} ${t.verb[e.verb] ?? e.verb} ${e.objects[0]?.title ?? ''}${e.verb === 'doc.edited' ? t.times(e.count) : ''}`.trim();
 }
 
 /**
  * A folded line (`.ev.folded`, the look of DigestFolded): "3 already above · …" or "4 routine events · …"; a click
  * expands the events in place. Own component because DigestFolded's fixed label does not take the singular.
  */
-function Folded({ label, summary, events, spaceName, now }: { label: string; summary: string; events: DigestEvent[]; spaceName: (s: string) => string; now: number }) {
+function Folded({ label, summary, events, spaceName, now, display }: { label: string; summary: string; events: DigestEvent[]; spaceName: (s: string) => string; now: number; display: DisplayOf }) {
   const [open, setOpen] = useState(false);
   return (
     <li>
@@ -75,14 +78,14 @@ function Folded({ label, summary, events, spaceName, now }: { label: string; sum
           <b>{label}</b> · {summary}
         </p>
       </button>
-      {open && <ul>{events.map((e) => row(e, spaceName, now))}</ul>}
+      {open && <ul>{events.map((e) => row(e, spaceName, now, display))}</ul>}
     </li>
   );
 }
 
-function row(e: DigestEvent, spaceName: (s: string) => string, _now: number) {
+function row(e: DigestEvent, spaceName: (s: string) => string, _now: number, display: DisplayOf) {
   return (
-    <Ev key={e.id} time={clock(e.last_at)} timeTitle={iso(e.last_at)} lead={lead(e)} note={noteOf(e)} flag={e.flagged} routine={e.routine}>
+    <Ev key={e.id} time={clock(e.last_at)} timeTitle={iso(e.last_at)} lead={lead(e, display)} note={noteOf(e)} flag={e.flagged} routine={e.routine}>
       <Sentence e={e} spaceName={spaceName} />
     </Ev>
   );
@@ -94,6 +97,7 @@ export function notableOf(d: DigestOut | undefined): DigestEvent[] {
 }
 
 export function SinceDays({ data, now, spaceName, waitingIds }: { data: DigestOut; now: number; spaceName: (slug: string) => string; waitingIds: Set<string> }) {
+  const display = useDisplayOf();
   let budget = NOTABLE_MAX;
   const days = data.days.filter((d) => d.events.length > 0);
   if (days.length === 0) return <p className="today-empty">{t.nothingChanged}</p>;
@@ -107,13 +111,13 @@ export function SinceDays({ data, now, spaceName, waitingIds }: { data: DigestOu
         const take = notable.slice(0, Math.max(0, budget));
         budget -= take.length;
         if (!above.length && !take.length && !routine.length) return null;
-        const groups = [...routine].sort((a, b) => b.count - a.count).slice(0, 2).map(phrase);
+        const groups = [...routine].sort((a, b) => b.count - a.count).slice(0, 2).map((e) => phrase(e, display));
         return (
           <DigestDay key={d.date} label={dayLabel(d.date, now)}>
-            {above.length > 0 && <Folded label={t.alreadyAbove(above.length)} summary={above.slice(0, 2).map(phrase).join('; ')} events={above} spaceName={spaceName} now={now} />}
-            {take.map((e) => row(e, spaceName, now))}
+            {above.length > 0 && <Folded label={t.alreadyAbove(above.length)} summary={above.slice(0, 2).map((e) => phrase(e, display)).join('; ')} events={above} spaceName={spaceName} now={now} display={display} />}
+            {take.map((e) => row(e, spaceName, now, display))}
             {routine.length > 0 && (
-              <Folded label={t.routineEvents(routine.reduce((n, e) => n + e.count, 0))} summary={groups.join(' · ')} events={routine} spaceName={spaceName} now={now} />
+              <Folded label={t.routineEvents(routine.reduce((n, e) => n + e.count, 0))} summary={groups.join(' · ')} events={routine} spaceName={spaceName} now={now} display={display} />
             )}
           </DigestDay>
         );

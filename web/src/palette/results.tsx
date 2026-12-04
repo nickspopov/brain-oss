@@ -10,6 +10,7 @@ import { catalog, jump, type JumpOut } from '../api/manage';
 import { conversations, recents } from '../api/today';
 import type { SessionPrincipal, SpaceInfo } from '../api/types';
 import { tx } from '../i18n';
+import { plainText } from '../lib/plaintext';
 import { routes } from '../lib/routes';
 import { Avatar } from '../ui/Avatar';
 import { cx } from '../ui/cx';
@@ -101,7 +102,7 @@ export function jumpGroups(out: JumpOut, spaceName: (slug: string) => string, gu
         meta: folder ? `${spaceName(d.space)} · ${folder}` : spaceName(d.space),
         age: ageOf(d.updated_at, now),
         ageTitle: d.updated_at,
-        ...(d.snippet ? { snippet: d.snippet } : {}),
+        ...(d.snippet ? { snippet: plainText(d.snippet) } : {}),
         icon: 'doc' as const,
       };
     });

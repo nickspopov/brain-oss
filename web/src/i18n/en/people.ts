@@ -172,7 +172,9 @@ export const people = {
     from: (path: string) => ` from ${path}`,
     and: ' and ',
     andMore: (n: number) => ` and ${n} more`,
-    mailNote: (sent: number, received: number, until: string) => `${plural(sent, 'message', 'messages')} sent, ${received} received, until ${until}`,
+    /** "1 message sent"; "4 messages sent, 4 received, until 17:10" (no "0 received", no "until" for a lone message). */
+    mailNote: (sent: number, received: number, until: string) =>
+      [`${plural(sent, 'message', 'messages')} sent`, received > 0 ? `${received} received` : '', sent > 1 || received > 0 ? `until ${until}` : ''].filter(Boolean).join(', '),
     restored: 'restored from an earlier revision',
     flagged: 'Flagged for review',
     history: 'history',

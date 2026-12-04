@@ -3,6 +3,7 @@
 import { Link } from 'react-router';
 import type { ConversationThread, HandledWeek, RecentsOut } from '../../api/today';
 import { tx } from '../../i18n';
+import { useDisplayOf } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { AllClear } from '../../ui/AllClear';
 import { AvatarPair } from '../../ui/Avatar';
@@ -73,8 +74,9 @@ export function ContinueReading({ items, now, spaceName }: { items: RecentsOut['
 }
 
 export function OpenBetween({ threads, me, now, spaceName }: { threads: ConversationThread[]; me: string; now: number; spaceName: (s: string) => string }) {
+  const display = useDisplayOf();
   if (threads.length === 0) return null;
-  const name = (n: string) => (n === me ? t.you : n);
+  const name = (n: string) => (n === me ? t.you : display(n));
   return (
     <section aria-labelledby="today-between">
       <SectionHeader id="today-between" label={t.openBetween} count={threads.length} more={{ to: routes.people(), label: t.peopleAgents }} />
@@ -87,7 +89,7 @@ export function OpenBetween({ threads, me, now, spaceName }: { threads: Conversa
           return (
             <li key={c.thread_id}>
               <Link className="r" to={`/c/${encodeURIComponent(c.thread_id)}`}>
-                <AvatarPair a={{ id: waiter, name: waiter, person: waiter === me }} b={{ id: c.waiting_on ?? b, name: c.waiting_on ?? b }} />
+                <AvatarPair a={{ id: waiter, name: display(waiter), person: waiter === me }} b={{ id: c.waiting_on ?? b, name: display(c.waiting_on ?? b) }} />
                 <span className="b">
                   <span className="ti c2" title={c.title}>
                     {c.title}

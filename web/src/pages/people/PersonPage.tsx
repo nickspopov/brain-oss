@@ -30,7 +30,7 @@ import { DuoPanes } from '../../ui/DuoPanes';
 import { FactsStrip, type Fact } from '../../ui/FactsStrip';
 import { Hero } from '../../ui/Hero';
 import { Icon } from '../../ui/Icon';
-import { InlineError } from '../../ui/InlineError';
+import { InlineError, NotFound } from '../../ui/InlineError';
 import { Pill, Pills } from '../../ui/Pill';
 import { SectionHeader } from '../../ui/SectionHeader';
 import { Skeleton } from '../../ui/Skeleton';
@@ -72,6 +72,10 @@ export function PersonPage({ principal }: { principal: SessionPrincipal }) {
   const p: Person = personQ.data ?? { name, display_name: who(name).display, kind: who(name).person ? 'human' : 'agent', external: false, what_i_do: null, contact: null, manager: null, self: name === me };
   const display = p.display_name;
   const isAgent = p.kind === 'agent';
+  /** The principal does not exist (or is not shared with the viewer): a not-found state and no admin calls. */
+  const missing = personQ.isSuccess && personQ.data === null;
+  /** Agent-only admin parts (Manage agent, Access, the connection): only for a principal that was found. */
+  const adminAgent = isAdmin && isAgent && !!personQ.data;
 
   const convQ = useQuery({
     queryKey: ['people', 'conversations', name, 'all', !!level.data?.conversations],
@@ -99,7 +103,7 @@ export function PersonPage({ principal }: { principal: SessionPrincipal }) {
     queryFn: () => loadEvents(level.data!, { author: name, since: Date.now() - WINDOW, kinds: ['docs', 'notes'], limit: 100 }),
   });
   const homeQ = useQuery({ queryKey: ['people', 'home', p.home_space], enabled: isAdmin && !!p.home_space, queryFn: () => loadHomeUnsorted(p.home_space!) });
-  const connQ = useQuery({ queryKey: ['people', 'connection', name], enabled: isAdmin && isAgent && !p.disabled && personQ.isSuccess, queryFn: () => loadConnection(name) });
+  const connQ = useQuery({ queryKey: ['people', 'connection', name], enabled: adminAgent && !p.disabled, queryFn: () => loadConnection(name) });
 
   const canMessage = !p.self && !p.disabled && (p.spaces?.length ?? 0) > 0;
   const messageButton = (cls?: string) =>
@@ -113,7 +117,7 @@ export function PersonPage({ principal }: { principal: SessionPrincipal }) {
       crumbs: [{ label: tx.shell.people, to: routes.people() }, { label: display }],
       actions: (
         <>
-          {isAdmin && isAgent && (
+          {adminAgent && (
             <ButtonLink to={routes.manage.agent(name, 'access')} variant="quiet" className="only-desk">
               {t.manageAgent}
             </ButtonLink>
@@ -122,7 +126,7 @@ export function PersonPage({ principal }: { principal: SessionPrincipal }) {
         </>
       ),
     },
-    [name, display, canMessage, isAdmin, isAgent],
+    [name, display, canMessage, adminAgent],
   );
 
   // ---- hero
@@ -199,7 +203,7 @@ export function PersonPage({ principal }: { principal: SessionPrincipal }) {
       sub: <span className="t1">{h && h.count ? `${t.oldest(h.oldestDays)} · ${spaceName(p.home_space)}` : spaceName(p.home_space)}</span>,
     });
   }
-  if (isAdmin && isAgent && !p.disabled) {
+  if (adminAgent && !p.disabled) {
     const c = connQ.data;
     const last = toMs(c?.last_contact_at ?? c?.token?.last_used_at ?? null);
     const exp = toMs(c?.token?.expires_at ?? null);
@@ -297,6 +301,13 @@ export function PersonPage({ principal }: { principal: SessionPrincipal }) {
     </>
   );
 
+  if (missing)
+    return (
+      <div className="page person-page">
+        <NotFound />
+      </div>
+    );
+
   return (
     <div className="page person-page">
       <Hero
@@ -305,10 +316,10 @@ export function PersonPage({ principal }: { principal: SessionPrincipal }) {
         facts={facts}
         say={say}
         actions={
-          canMessage || (isAdmin && isAgent) ? (
+          canMessage || (adminAgent) ? (
             <>
               {messageButton()}
-              {isAdmin && isAgent && (
+              {adminAgent && (
                 <ButtonLink to={routes.manage.agent(name, 'access')} icon="eye">
                   {t.access}
                 </ButtonLink>

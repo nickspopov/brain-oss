@@ -33,6 +33,7 @@ import { Select } from '../ui/Select';
 import { Badge } from '../ui/Tag';
 import { requestIdFor } from '../lib/edit';
 import { formatClock } from '../lib/format';
+import { plainText } from '../lib/plaintext';
 import {
   bodyOf,
   buildThreads,
@@ -232,7 +233,7 @@ function ThreadRow({ thread, me, active, showSpace, onOpen }: { thread: Thread; 
       </span>
       <span className="t1 inbox-in inbox-snip">
         {showSpace && thread.space !== 'handoff' ? `${t.inSpace(thread.space)} · ` : ''}
-        {latest.snippet ?? ''}
+        {plainText(latest.snippet)}
       </span>
     </button>
   );

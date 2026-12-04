@@ -4,6 +4,8 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { TodayItem } from '../../api/today';
 import { tx } from '../../i18n';
+import { PersonName, useDisplayOf } from '../../lib/names';
+import { plainText } from '../../lib/plaintext';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
 import { Button, ButtonLink } from '../../ui/Button';
@@ -64,7 +66,8 @@ function Due({ it, now }: { it: TodayItem; now: number }) {
 }
 
 function Who({ name }: { name: string }) {
-  return <b>{name}</b>;
+  const display = useDisplayOf();
+  return <PersonName handle={name} display={display(name)} />;
 }
 
 /** One row of the list, chosen by kind and compactness. */
@@ -83,6 +86,7 @@ export function TodayRow({
   acts: RowActs;
   selected: boolean;
 }) {
+  const display = useDisplayOf();
   // An old row is one line; it opens to its full form while you act on it (reply, reject note, an error).
   const compact = (it.bucket === 'old' || it.bucket === 'unsorted') && !state.open && !state.error && !state.sent;
   const common = {
@@ -116,7 +120,8 @@ export function TodayRow({
     );
   }
   const from = it.from ?? '';
-  const avatar = <Avatar id={from} name={from} />;
+  const fromName = display(from);
+  const avatar = <Avatar id={from} name={fromName} />;
   const where = spaceName(it.space);
   if (it.kind === 'proposal' && it.proposal) {
     const p = it.proposal;
@@ -131,7 +136,7 @@ export function TodayRow({
         <WaitingRow
           {...common}
           compact
-          avatar={<Avatar id={from} name={from} size="m" />}
+          avatar={<Avatar id={from} name={fromName} size="m" />}
           title={<span title={it.title}>{it.title}</span>}
           kicker={kicker}
           actions={
@@ -194,12 +199,12 @@ export function TodayRow({
       <WaitingRow
         {...common}
         compact
-        avatar={<Avatar id={from} name={from} size="m" />}
+        avatar={<Avatar id={from} name={fromName} size="m" />}
         title={<span title={it.title}>{it.title}</span>}
         kicker={
           <>
             {kicker}
-            {it.snippet ? ` · “${it.snippet}”` : ''}
+            {it.snippet ? ` · “${plainText(it.snippet)}”` : ''}
           </>
         }
         actions={
@@ -219,7 +224,7 @@ export function TodayRow({
       kicker={kicker}
       title={it.title}
       due={<Due it={it} now={now} />}
-      text={it.snippet}
+      text={it.snippet ? plainText(it.snippet) : undefined}
       related={
         it.related && it.related.length > 0 ? (
           <>
@@ -271,7 +276,7 @@ export function TodayRow({
           {replying && (
             <>
               <Suggestions options={options} busy={state.busy === 'send'} onPick={(o) => acts.send(o, true)} />
-              <Composer to={from} thread={it.title} state={state.composer ?? (state.busy === 'send' ? 'sending' : 'idle')} onSend={acts.send} onCancel={acts.close} onRetryAck={acts.retryAck} />
+              <Composer to={fromName} thread={it.title} state={state.composer ?? (state.busy === 'send' ? 'sending' : 'idle')} onSend={acts.send} onCancel={acts.close} onRetryAck={acts.retryAck} />
             </>
           )}
         </>
