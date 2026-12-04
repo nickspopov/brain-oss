@@ -6,6 +6,24 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-04
+
+Fixes from the 0.5.0 acceptance run, all in the web UI. Contract 1.23 and the database are unchanged; no migration.
+
+### Fixed
+
+- **No write call to find out what the server offers.** The UI checked for pinned spaces by calling
+  `space_pin` with invalid input on every load of `/` and `/library`; it now reads `whoami.contract_version`
+  (1.21 or later), as the rest of the UI does. Loading Today or Library makes no write call.
+- **"Since your last visit" notes in words.** A mail line showed its raw arguments (`1 · 0 · 1796387710734`); it
+  now reads "1 message sent, 1 received, until 14:00".
+- **Previews are plain text.** Inline markdown (`**bold**`, links, code marks) is taken out of one-line previews on
+  Today, agent and person pages, the ⌘K palette and the Inbox list, by one shared helper.
+- **An unknown principal** (`/people/<name>` for a name that does not exist) shows a not-found page and makes no
+  admin calls.
+- **Display names in prose.** Today's sentences, waiting rows, rail and the people pages name principals by their
+  display name ("Coder wrote in …"), with the handle as the tooltip, through one shared formatter.
+
 ## [0.5.0] - 2026-12-04
 
 UI v2 and its API: contract 1.20 → 1.23, database migration 0014 (M1). One release for what was planned as four
@@ -207,7 +225,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/nickspopov/brain-oss/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/nickspopov/brain-oss/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/nickspopov/brain-oss/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/nickspopov/brain-oss/compare/v0.3.1...v0.4.0
