@@ -29,6 +29,7 @@ import { conversationGetOp, conversationsOp } from './agent/conversations.js';
 import { todayOp } from './agent/today.js';
 import { spacePinOp } from './agent/pins.js';
 import { recentsOp } from './agent/recents.js';
+import { digestOp } from './agent/digest.js';
 import { adminHomeSpaceCreateOp } from './admin/homespace.js';
 import { adminProfileGetOp, adminSpaceMembersOp } from './admin/members.js';
 import { adminSettingsGetOp, adminSettingsUpdateOp } from './admin/settings.js';
@@ -108,6 +109,7 @@ const ALL = [
   todayOp,
   spacePinOp,
   recentsOp,
+  digestOp,
   adminSpaceCreateOp,
   adminSpaceUpdateOp,
   adminSpaceArchiveOp,

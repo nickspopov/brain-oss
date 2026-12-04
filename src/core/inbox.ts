@@ -3,6 +3,7 @@
 // `<inbox space>/<principal name>/`; status is derived from the row and never stored in frontmatter.
 // Any space with the `inbox` setting is an inbox space; recipients, lists and hints
 // are per space and only ever cover inbox spaces the caller can see.
+import { decodeTime, encodeTime } from 'ulid';
 import type { Db } from '../db/open.js';
 import { recordMailEvent } from '../store/mailevents.js';
 import type { PrincipalRow, SpaceRow } from '../store/types.js';
@@ -343,6 +344,31 @@ export function messagesIn(ctx: AccessContext, threadId: string): MessageListRow
   return threadMessages(ctx, threadId)
     .filter((r) => spaces.has(r.space_id) && liveReadable(ctx, r))
     .sort((a, b) => (a.doc_id < b.doc_id ? -1 : a.doc_id > b.doc_id ? 1 : 0));
+}
+
+/**
+ * The eligible messages (exactly the rows of `eligible()`: mail-view spaces only, the read predicate in SQL, `roleAt`
+ * on every row, then `liveReadable`) whose `id_at` — the time of the ULID message id — lies in (since, until], oldest
+ * first; with `only`, one mail-view space. The window of the new views (digest): candidates are narrowed in SQL by
+ * the id's time prefix (case-insensitive), then `id_at` is decoded and checked exactly, so work follows the window,
+ * not the caller's whole mailbox.
+ */
+export function messagesInWindow(ctx: AccessContext, window: { since: number; until: number }, only?: string): (MessageListRow & { id_at: number })[] {
+  const { since, until } = window;
+  if (since >= until) return [];
+  const lo = encodeTime(since + 1, 10);
+  const hi = encodeTime(until + 1, 10);
+  const out: (MessageListRow & { id_at: number })[] = [];
+  for (const r of eligible(ctx, 'length(m.doc_id) = 26 AND upper(substr(m.doc_id, 1, 10)) >= ? AND upper(substr(m.doc_id, 1, 10)) < ?', [lo, hi], only)) {
+    let at: number;
+    try {
+      at = decodeTime(r.doc_id);
+    } catch {
+      continue;
+    }
+    if (at > since && at <= until) out.push({ ...r, id_at: at });
+  }
+  return out;
 }
 
 export interface ThreadGroup {

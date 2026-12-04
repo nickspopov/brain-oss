@@ -8866,6 +8866,317 @@
         "additionalProperties": false
       }
     },
+    "digest": {
+      "effect": "read",
+      "requires": "human",
+      "expose": [
+        "rest"
+      ],
+      "idempotent": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "since": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "until": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "author": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "space": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63
+          },
+          "kinds": {
+            "minItems": 1,
+            "maxItems": 4,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "docs",
+                "proposals",
+                "mail",
+                "notes"
+              ]
+            }
+          },
+          "per_actor": {
+            "type": "number",
+            "const": 1
+          },
+          "notable_only": {
+            "type": "boolean"
+          },
+          "tz": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "tz"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string"
+                },
+                "events": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string"
+                      },
+                      "actor": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "kind": {
+                            "type": "string",
+                            "enum": [
+                              "human",
+                              "agent",
+                              "system"
+                            ]
+                          },
+                          "trust": {
+                            "type": "string",
+                            "enum": [
+                              "admin",
+                              "trusted",
+                              "limited"
+                            ]
+                          },
+                          "external": {
+                            "type": "boolean",
+                            "const": true
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "verb": {
+                        "type": "string",
+                        "enum": [
+                          "doc.created",
+                          "doc.edited",
+                          "doc.moved",
+                          "doc.deleted",
+                          "doc.reverted",
+                          "proposal.made",
+                          "proposal.decided",
+                          "mail.thread",
+                          "note.left"
+                        ]
+                      },
+                      "objects": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "doc",
+                                "proposal",
+                                "message"
+                              ]
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "space": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "id",
+                            "title",
+                            "space"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "objects_more": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "space": {
+                        "type": "string"
+                      },
+                      "count": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "first_at": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "last_at": {
+                        "type": "integer",
+                        "minimum": -9007199254740991,
+                        "maximum": 9007199254740991
+                      },
+                      "routine": {
+                        "type": "boolean"
+                      },
+                      "flagged": {
+                        "type": "boolean"
+                      },
+                      "from_path": {
+                        "type": "string"
+                      },
+                      "note": {
+                        "type": "object",
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "args": {
+                            "type": "array",
+                            "items": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "args"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "waiting_item": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "actor",
+                      "verb",
+                      "objects",
+                      "objects_more",
+                      "space",
+                      "count",
+                      "first_at",
+                      "last_at",
+                      "routine",
+                      "flagged"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "date",
+                "events"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "by_space": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "space": {
+                      "type": "string"
+                    },
+                    "edits": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "space",
+                    "edits"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "by_space_more": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "sent": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "received": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "by_space",
+              "by_space_more",
+              "sent",
+              "received"
+            ],
+            "additionalProperties": false
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "days"
+        ],
+        "additionalProperties": false
+      }
+    },
     "edit": {
       "effect": "write",
       "requires": "any",
@@ -10553,6 +10864,10 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 200
+          },
+          "summary": {
+            "description": "Also return summary: totals by author and by week (Monday 00:00 UTC) over the whole history, at most the newest 10,000 revisions (partial: true beyond).",
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -10706,6 +11021,97 @@
           },
           "next_cursor": {
             "type": "string"
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "first_at": {
+                "type": "string"
+              },
+              "by_author": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "count"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "authors_more": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "by_week": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "week_start": {
+                      "type": "string"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "authors": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "authors_more": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "week_start",
+                    "count",
+                    "authors",
+                    "authors_more"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "weeks_more": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "partial": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "total",
+              "first_at",
+              "by_author",
+              "authors_more",
+              "by_week",
+              "weeks_more"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

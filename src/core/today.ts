@@ -22,7 +22,7 @@ import {
   type DocumentView,
   type ProposalAccess,
 } from './guard.js';
-import { boxMessages, getMessage, statusOf, visibleMessage, type MessageListRow, type MessageStatus } from './inbox.js';
+import { boxMessages, getMessage, isResolved, statusOf, visibleMessage, type MessageListRow, type MessageStatus } from './inbox.js';
 import { homeOwners } from './pins.js';
 import { getProposal } from './proposals.js';
 import { proposalOut } from './proposalview.js';
@@ -209,11 +209,22 @@ export interface WaitingMessage {
 export function waitingMessages(ctx: AccessContext): WaitingMessage[] {
   const out: WaitingMessage[] = [];
   for (const row of boxMessages(ctx, 'in', false)) {
-    if (!mailSpaceEligible(ctx, row.space_id)) continue;
-    const doc = exactDoc(ctx, row.doc_id);
-    if (doc) out.push({ row, doc });
+    const w = waitingMessageOf(ctx, row);
+    if (w) out.push(w);
   }
   return out;
+}
+
+/**
+ * S1 for one row (shared with digest's `waiting_item`): a message to the caller, not resolved at its current content
+ * (the row-level form of `boxMessages(ctx, 'in', false)`), in a space whose mail can be on Today, whose own document
+ * passes the exact-row check; otherwise undefined.
+ */
+export function waitingMessageOf(ctx: AccessContext, row: MessageListRow): WaitingMessage | undefined {
+  if (row.recipient_id !== ctx.principal.id || isResolved(statusOf(row))) return undefined;
+  if (!mailSpaceEligible(ctx, row.space_id)) return undefined;
+  const doc = exactDoc(ctx, row.doc_id);
+  return doc ? { row, doc } : undefined;
 }
 
 /**
@@ -223,12 +234,17 @@ export function waitingMessages(ctx: AccessContext): WaitingMessage[] {
  * (a creation has none).
  */
 export function decidableProposals(ctx: AccessContext): ProposalAccess[] {
-  return allVisibleProposals(ctx, 'open').filter(
-    (a) =>
-      atLeast(a.role, 'admin') &&
-      a.proposal.author_id !== ctx.principal.id &&
-      spaceEligible(ctx, a.space) &&
-      (a.proposal.doc_id === null || (a.doc !== undefined && a.doc.deleted_at === null)),
+  return allVisibleProposals(ctx, 'open').filter((a) => isDecidable(ctx, a));
+}
+
+/** S2 for one proposal the caller can see (shared with digest's `waiting_item`): the conditions of `decidableProposals`. */
+export function isDecidable(ctx: AccessContext, a: ProposalAccess): boolean {
+  return (
+    a.proposal.status === 'open' &&
+    atLeast(a.role, 'admin') &&
+    a.proposal.author_id !== ctx.principal.id &&
+    spaceEligible(ctx, a.space) &&
+    (a.proposal.doc_id === null || (a.doc !== undefined && a.doc.deleted_at === null))
   );
 }
 
