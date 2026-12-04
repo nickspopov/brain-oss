@@ -74,7 +74,11 @@ function TreeLevel({ space, path, activePath, onNavigate, level }: TreeProps & {
             <NavLink to={routes.doc(space, e.path)} onClick={onNavigate} className="tr" style={indent(level)} title={e.title || e.path}>
               <Icon name="doc" />
               <span className="ti t1">{e.title || baseName(e.path)}</span>
-              <Path path={level > 0 ? baseName(e.path) : e.path} copy={false} />
+              {/* The path is part of the link's name on every width; the visible one leaves the row below 1100 px. */}
+              <span className="sr-only">{level > 0 ? baseName(e.path) : e.path}</span>
+              <span aria-hidden="true" style={{ display: 'contents' }}>
+                <Path path={level > 0 ? baseName(e.path) : e.path} copy={false} />
+              </span>
               <span className="me" title={isoTitle(e.updated_at)}>
                 {tx.library.space.byWhen(e.author.name, shortWhen(e.updated_at))}
               </span>

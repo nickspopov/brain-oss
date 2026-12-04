@@ -96,7 +96,7 @@
 .editp .path-f{display:flex;flex-direction:column;gap:var(--s1);color:var(--text-2)}
 .cm-host{min-height:50vh;border-radius:var(--r-lg);background:var(--bg-raised);box-shadow:var(--shadow-card);overflow:hidden}
 .cm-loading{min-height:50vh;padding:var(--s3);border-radius:var(--r-lg);background:var(--bg-sunken);color:var(--text-3)}
-.conflict{display:flex;flex-direction:column;gap:var(--s4);padding:var(--s4);border-radius:var(--r-lg);background:var(--fill-warn);min-width:0}
+.conflict{display:flex;flex-direction:column;gap:var(--s4);padding:var(--s4);border-radius:var(--r-lg);background:var(--bg-raised);box-shadow:0 0 0 1px var(--warn);min-width:0}
 .conflict h2{font:var(--t-title)}
 .conflict h3{font:var(--t-head);margin-bottom:var(--s1)}
 .conflict .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s3)}

@@ -23,7 +23,7 @@
 .space-tabs a[aria-current=page]{color:var(--text);border-bottom-color:var(--text);font-weight:600}
 .lib-main .three .v{min-height:var(--s5)}
 .lib-main .card{margin-top:0}
-.tree .tr{border-top:1px solid var(--line);width:100%;text-align:left;color:var(--text)}
+.tree .tr{border-top:1px solid var(--line);width:100%;text-align:left;color:var(--text);position:relative}
 .tree>li:first-child>.tr{border-top:0}
 .tree .tr .n{margin-left:auto;flex:none;font:var(--t-small);color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
 .tree .tr:hover{background:var(--fill-hover)}
@@ -62,7 +62,4 @@
   .lib-main,.sframe{padding:var(--s5) var(--s4) var(--tabbar-clear)}
   .lib-main .sh .note{display:none}
   .tree .tr{height:var(--tap)}
-}
-@media (max-width:30em){
-  .tree .tr .path{display:none}
 }
