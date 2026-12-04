@@ -281,6 +281,30 @@ describe('the agent / person page (/people/:name)', () => {
     expect(s.calls.some((c) => c.op === 'handoff_inbox' && c.input.box === 'all')).toBe(false);
   });
 
+  it('a server still at 1.20 that has conversations (W3, no version bump): the Conversations block uses it; Recent work keeps the 1.20 fallback (no digest)', async () => {
+    const ops = baseOps('carol');
+    ops.conversations = (i) => ({
+      threads:
+        i.participant === 'coder'
+          ? [{ thread_id: 'W1', title: 'Webhook retries in the onboarding spec', space: 'hive', participants: ['ferry-bot', 'coder'], count: 1, last_at: new Date(NOW - 4 * DAY).toISOString(), last_from: 'ferry-bot', snippet: 'Can you check?', state: 'waiting', waiting_on: 'coder', waiting_since: new Date(NOW - 4 * DAY).toISOString(), related: [], related_more: 0 }]
+          : [],
+    });
+    const s = fakeServer(CAROL, ops);
+    renderAt('/people/coder');
+    const convs = within(await screen.findByRole('list', { name: 'Conversations' }));
+    expect(convs.getByText(/^not answered · 4 d$/)).toBeTruthy();
+    expect(convs.getByRole('link', { name: /Webhook retries/ }).getAttribute('href')).toBe('/c/W1');
+    // The fallback's thread (from handoff_inbox box all) is not there: the server's answer is.
+    expect(convs.queryByRole('link', { name: /How did you run design round 2\?/ })).toBeNull();
+    expect(s.of('conversations')[0]).toEqual({ limit: 1 });
+    expect(s.of('conversations')).toContainEqual({ participant: 'coder', state: 'all', limit: 20 });
+    // `digest` is not on such a server (contract < 1.22): never called; Recent work comes from the 1.20 ops (activity,
+    // and the listed mail for mail events).
+    expect((await screen.findAllByText(/^Edited /)).length).toBeGreaterThan(0);
+    expect(s.of('digest')).toEqual([]);
+    expect(s.of('activity').length).toBeGreaterThan(0);
+  });
+
   it('an admin sees Home and Connection; a disabled agent says so and offers no Message', async () => {
     const ops = baseOps('alice');
     const principals = [

@@ -154,6 +154,25 @@ describe('All activity (/activity)', () => {
     expect(s.calls.filter((c) => c.op === 'handoff_inbox').length).toBeGreaterThan(0);
   });
 
+  it('kind=proposals without a status is All activity’s Proposals filter; with a status (the old /proposals?status=…) the proposals by status (W7)', async () => {
+    const s = fakeServer(ALICE, ops());
+    renderAt('/activity');
+    await screen.findByRole('region', { name: 'Days' });
+    const pills = within(screen.getByRole('group', { name: 'Activity filters' }));
+    fireEvent.click(pills.getByRole('button', { name: 'Proposals' }));
+    expect(where()).toBe('/activity?kind=proposals');
+    expect(await screen.findByRole('region', { name: 'Days' })).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Activity filters' })).getByRole('button', { name: 'Proposals' }).getAttribute('aria-pressed')).toBe('true');
+    cleanup();
+    fakeServer(ALICE, ops());
+    renderAt('/activity?kind=proposals&status=accepted');
+    // W7's list by status: its status tabs, no activity filters; its tabs keep `status` in the address (also Open).
+    fireEvent.click(await screen.findByRole('button', { name: 'Awaiting decision' }));
+    await waitFor(() => expect(where()).toBe('/activity?kind=proposals&status=open'));
+    expect(screen.queryByRole('group', { name: 'Activity filters' })).toBeNull();
+    expect(s.of('proposal_list').length).toBeGreaterThan(0);
+  });
+
   it('with contract 1.22 the events come from digest (tz, window, author, kinds); nothing from activity', async () => {
     const s = fakeServer(
       ALICE,

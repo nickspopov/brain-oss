@@ -74,7 +74,7 @@ export function PersonPage({ principal }: { principal: SessionPrincipal }) {
   const isAgent = p.kind === 'agent';
 
   const convQ = useQuery({
-    queryKey: ['people', 'conversations', name, 'all', !!level.data?.v22],
+    queryKey: ['people', 'conversations', name, 'all', !!level.data?.conversations],
     enabled: level.isSuccess,
     queryFn: () => loadConversations(level.data!, { participant: name, state: 'all', limit: 20 }, me),
   });

@@ -54,12 +54,12 @@ export function PeoplePage({ principal }: { principal: SessionPrincipal }) {
 
   const peopleQ = useQuery({ queryKey: ['people', 'list', me, principal.admin], queryFn: () => loadPeople(me, principal.admin) });
   const waitingQ = useQuery({ queryKey: ['people', 'waiting', me], queryFn: () => waitingBySender(me) });
+  // The level query is shared with the agent page, the thread and All activity (one feature check per 5 minutes).
+  const level = useQuery({ queryKey: ['people', 'level'], queryFn: fetchLevel, staleTime: 5 * 60_000 });
   const lastQ = useQuery({
-    queryKey: ['people', 'last-acts'],
-    queryFn: async () => {
-      const level = await fetchLevel();
-      return loadEvents(level, { since: Date.now() - 30 * DAY_MS, per_actor: 1, notable_only: true, limit: 100 });
-    },
+    queryKey: ['people', 'last-acts', !!level.data?.v22],
+    enabled: level.isSuccess,
+    queryFn: () => loadEvents(level.data!, { since: Date.now() - 30 * DAY_MS, per_actor: 1, notable_only: true, limit: 100 }),
   });
   const spaceName = useSpaceNames();
   const who = whoFrom(peopleQ.data, me);

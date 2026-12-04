@@ -88,7 +88,7 @@ export function ThreadPage({ principal }: { principal: SessionPrincipal }) {
   const qc = useQueryClient();
   const spaceName = useSpaceNames();
   const level = useQuery({ queryKey: ['people', 'level'], queryFn: fetchLevel, staleTime: 5 * 60_000 });
-  const q = useQuery({ queryKey: ['thread', id, !!level.data?.v22], enabled: level.isSuccess, queryFn: () => loadThread(level.data!, id, me) });
+  const q = useQuery({ queryKey: ['thread', id, !!level.data?.conversations], enabled: level.isSuccess, queryFn: () => loadThread(level.data!, id, me) });
   const peopleQ = useQuery({ queryKey: ['people', 'list', me, principal.admin], queryFn: () => loadPeople(me, principal.admin) });
   const who = whoFrom(peopleQ.data, me);
   const th = q.data;

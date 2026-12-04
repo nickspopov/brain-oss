@@ -35,7 +35,7 @@ export function PersonConversationsPage({ principal }: { principal: SessionPrinc
   useTopBar({ crumbs: [{ label: tx.shell.people, to: routes.people() }, { label: display, to: routes.person(name) }, { label: tx.shell.conversations }], title: t.conversationsOf(display) }, [name, display]);
 
   const q = useInfiniteQuery({
-    queryKey: ['people', 'conversations-all', name, state, match.trim(), !!level.data?.v22],
+    queryKey: ['people', 'conversations-all', name, state, match.trim(), !!level.data?.conversations],
     enabled: level.isSuccess,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) => loadConversations(level.data!, { participant: name, state, ...(match.trim() ? { match: match.trim() } : {}), limit: 20, ...(pageParam ? { cursor: pageParam } : {}) }, me),
