@@ -281,6 +281,24 @@ describe('the agent / person page (/people/:name)', () => {
     expect(s.calls.some((c) => c.op === 'handoff_inbox' && c.input.box === 'all')).toBe(false);
   });
 
+  // 0.5.0 acceptance: the agent page showed `Coder: Brain **v0.5.0** is deployed…` — previews are plain text.
+  it('a conversation preview shows its markdown as plain text', async () => {
+    const ops = baseOps('carol');
+    ops.whoami = whoami('1.22');
+    ops.conversations = () => ({
+      threads: [
+        { thread_id: 'W2', title: 'Release', space: 'hive', participants: ['coder', 'carol'], count: 1, last_at: NOW - HOUR, last_from: 'coder', snippet: 'Brain **v0.5.0** is deployed, see [the notes](notes/r.md) and `npm run ci`', state: 'open', related: [], related_more: 0 },
+      ],
+    });
+    ops.digest = () => ({ days: [] });
+    fakeServer(CAROL, ops);
+    renderAt('/people/coder');
+    const convs = within(await screen.findByRole('list', { name: 'Conversations' }));
+    const row = convs.getByRole('link', { name: /Release/ });
+    expect(row.textContent).toMatch(/: Brain v0\.5\.0 is deployed, see the notes and npm run ci/);
+    expect(row.textContent).not.toMatch(/\*\*|\]\(|`/);
+  });
+
   it('a server at 1.20 is never probed for conversations, even one that would answer it: both blocks use the 1.20 fallback', async () => {
     const ops = baseOps('carol');
     ops.conversations = (i) => ({

@@ -131,6 +131,21 @@ describe('⌘K palette', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('a document snippet with markdown shows as plain text', async () => {
+    server({
+      jump: () => ({ docs: [{ ...JUMP.docs[0]!, snippet: 'the **payout** runs [weekly](cal.md)' }], conversations: [], people: [], spaces: [] }),
+    });
+    renderAt('/account');
+    await screen.findByRole('heading', { level: 1, name: 'Account' });
+    await press('k', { ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Search or jump to' });
+    fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'payout' } });
+    await within(dialog).findByRole('group', { name: 'Documents' });
+    const docRow = within(dialog).getByRole('option', { name: /Payout plan/ });
+    expect(docRow.textContent).toContain('the payout runs weekly');
+    expect(docRow.textContent).not.toMatch(/\*\*|\]\(/);
+  });
+
   it('actions come from catalog: only the ops this caller has; no results says so and offers the document text', async () => {
     server();
     renderAt('/account');

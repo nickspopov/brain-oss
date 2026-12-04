@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { TodayItem } from '../../api/today';
 import { tx } from '../../i18n';
+import { plainText } from '../../lib/plaintext';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
 import { Button, ButtonLink } from '../../ui/Button';
@@ -199,7 +200,7 @@ export function TodayRow({
         kicker={
           <>
             {kicker}
-            {it.snippet ? ` · “${it.snippet}”` : ''}
+            {it.snippet ? ` · “${plainText(it.snippet)}”` : ''}
           </>
         }
         actions={
@@ -219,7 +220,7 @@ export function TodayRow({
       kicker={kicker}
       title={it.title}
       due={<Due it={it} now={now} />}
-      text={it.snippet}
+      text={it.snippet ? plainText(it.snippet) : undefined}
       related={
         it.related && it.related.length > 0 ? (
           <>

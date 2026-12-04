@@ -550,3 +550,29 @@ describe('“Since your last visit” notes', () => {
     expect(since.textContent).not.toMatch(/\d · \d/);
   });
 });
+
+describe('previews are plain text', () => {
+  it('a waiting message shows its snippet without markdown, compact and full rows alike', async () => {
+    server({
+      contract: '1.21',
+      ops: {
+        today: () => ({
+          now: NOW,
+          visit: { visit_at: NOW, prev_visit_at: null },
+          counts: { messages: 2, proposals: 0, unsorted: 0, total: 2, new_since_visit: 2 },
+          items: [
+            item('M1', { title: 'Deployed', snippet: 'Brain **v0.5.0** is _live_ — see [notes](n.md)' }),
+            item('M2', { title: 'Old one', bucket: 'old', old: true, t: NOW - 20 * D, age_ms: 20 * D, snippet: '**Still** open?' }),
+          ],
+          handled_week: { messages: 0, proposals: 0 },
+        }),
+      },
+    });
+    renderAt('/');
+    const l = await list();
+    await waitFor(() => expect(rows(l)).toHaveLength(2));
+    expect(rowOf(l, 'Deployed').textContent).toContain('Brain v0.5.0 is live — see notes');
+    expect(rowOf(l, 'Old one').textContent).toContain('“Still open?”');
+    expect(l.textContent).not.toMatch(/\*\*|\]\(/);
+  });
+});

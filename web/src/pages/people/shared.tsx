@@ -7,6 +7,7 @@ import { api } from '../../api/client';
 import { toMs, type ConversationThread, type DigestDayOut, type DigestEvent, type Person } from '../../api/people';
 import { tx } from '../../i18n';
 import { noteText } from '../../lib/events';
+import { plainText } from '../../lib/plaintext';
 import { routes } from '../../lib/routes';
 import { Avatar, AvatarPair } from '../../ui/Avatar';
 import { ConversationRow } from '../../ui/ConversationRow';
@@ -340,7 +341,7 @@ export function ConvRow({ th, who, me, subject, spaceName, now = Date.now() }: {
       state={<span title={iso(since)}>{state}</span>}
       waiting={th.state !== 'closed'}
       meta={meta}
-      snippet={th.snippet ? `${name(th.last_from)}: ${th.snippet}` : undefined}
+      snippet={th.snippet ? `${name(th.last_from)}: ${plainText(th.snippet)}` : undefined}
     />
   );
 }
