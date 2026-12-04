@@ -7,6 +7,7 @@ import { api } from '../../api/client';
 import { toMs, type ConversationThread, type DigestDayOut, type DigestEvent, type Person } from '../../api/people';
 import { tx } from '../../i18n';
 import { noteText } from '../../lib/events';
+import { displayOf, PersonName } from '../../lib/names';
 import { plainText } from '../../lib/plaintext';
 import { routes } from '../../lib/routes';
 import { Avatar, AvatarPair } from '../../ui/Avatar';
@@ -89,9 +90,10 @@ export type WhoOf = (name: string) => Who;
 /** Names → display names and avatar kinds, from what the viewer was given (People list); unknown names stay handles. */
 export function whoFrom(people: Person[] | undefined, me?: string): WhoOf {
   const by = new Map((people ?? []).map((p) => [p.name, p]));
+  const display = displayOf(people);
   return (name: string) => {
     const p = by.get(name);
-    return { name, display: p?.display_name ?? name, person: p ? p.kind === 'human' : name === me, ext: !!p?.external, off: !!p?.disabled };
+    return { name, display: display(name), person: p ? p.kind === 'human' : name === me, ext: !!p?.external, off: !!p?.disabled };
   };
 }
 
@@ -189,7 +191,7 @@ export function EventSentence({ e, actor, links = true, spaceName, who }: { e: D
   const where = e.verb !== 'mail.thread' && e.space ? `${t.ev.inSpace}${spaceName(e.space)}` : '';
   return (
     <>
-      {actor && <b>{name}</b>}
+      {actor && <PersonName handle={e.actor.name} display={name} />}
       {actor ? ` ${verb} ` : `${cap(verb)} `}
       {objs}
       {more > 0 && t.ev.andMore(more)}

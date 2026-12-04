@@ -1,0 +1,52 @@
+// Names in prose (0.5.1): a principal is named by its display name — “Coder wrote in …”, not “nick-coder wrote in …” —
+// with the handle as secondary text (the tooltip). One formatter for every screen: `displayOf` over a directory the
+// viewer was given, `useDisplayOf` for the screens that have none of their own (Today), `PersonName` in sentences.
+import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { admin, api } from '../api/client';
+import { useSession } from '../session';
+
+export interface Named {
+  name: string;
+  display_name?: string | null;
+}
+/** Handle → the name to show in prose (the handle itself when no display name is known). */
+export type DisplayOf = (handle: string) => string;
+
+/** The display name of a handle from a directory (People list, principal list, recipients); unknown → the handle. */
+export function displayOf(directory: Iterable<Named> | undefined): DisplayOf {
+  const m = new Map<string, string>();
+  for (const p of directory ?? []) if (p.display_name) m.set(p.name, p.display_name);
+  return (handle) => m.get(handle) ?? handle;
+}
+
+/**
+ * Display names the viewer may see: admins from `admin_principal_list` (under the Library's key, the same call and
+ * answer as its agent homes), everyone else from `handoff_recipients` (whom they can message). While loading, or when
+ * the call fails, names stay handles.
+ */
+export function useDisplayOf(): DisplayOf {
+  const session = useSession().data;
+  const isAdmin = session?.admin === true;
+  const principals = useQuery({
+    queryKey: ['library', 'homes'],
+    queryFn: async () => (await admin.principalList(true)).principals,
+    enabled: !!session && isAdmin,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const recipients = useQuery({
+    queryKey: ['names', 'recipients'],
+    queryFn: async () => (await api.handoffRecipients()).recipients,
+    enabled: !!session && !isAdmin,
+    retry: false,
+    staleTime: 60_000,
+  });
+  const dir = isAdmin ? principals.data : recipients.data;
+  return useMemo(() => displayOf(dir), [dir]);
+}
+
+/** A name in a sentence: the display name in bold, the handle as its tooltip when the two differ. */
+export function PersonName({ handle, display }: { handle: string; display: string }) {
+  return <b title={display !== handle ? handle : undefined}>{display}</b>;
+}
