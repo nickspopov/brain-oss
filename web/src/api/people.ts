@@ -204,7 +204,13 @@ export interface ConversationGetOut {
 
 export const digest = (input: DigestInput) => call<DigestOut>('digest', input);
 export const conversations = (input: ConversationsInput) => call<ConversationsOut>('conversations', input);
-export const conversationGet = (input: ({ thread_id: string } | { id: string }) & { cursor?: string; limit?: number }) => call<ConversationGetOut>('conversation_get', input);
+/** Message body without its `# title` heading (the subject is shown above). */
+export const bodyOf = (content: string | undefined): string => (content ?? '').replace(/^\uFEFF?#[^\n]*\n+/, '');
+/** `conversation_get`; bodies come as the message documents (`# subject` first): shown without that heading, as in the fallback. */
+export const conversationGet = async (input: ({ thread_id: string } | { id: string }) & { cursor?: string; limit?: number }): Promise<ConversationGetOut> => {
+  const out = await call<ConversationGetOut>('conversation_get', input);
+  return { ...out, messages: out.messages.map((m) => ({ ...m, body: bodyOf(m.body) })) };
+};
 
 // ---------------------------------------------------------------- people (§9.1: handoff_recipients, profile_get, admin)
 
@@ -422,9 +428,6 @@ export async function loadConversations(level: ApiLevel, input: ConversationsInp
   const threads = filterThreads(threadsOf(await visibleMail()), input, me);
   return { threads: threads.slice(0, input.limit ?? 20), fallback: true };
 }
-
-/** Message body without its `# title` heading (the subject is shown above). */
-export const bodyOf = (content: string | undefined): string => (content ?? '').replace(/^\uFEFF?#[^\n]*\n+/, '');
 
 /**
  * One thread: `conversation_get` by thread id (then by message id: links from mail events carry a message id), or the

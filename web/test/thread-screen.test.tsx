@@ -244,7 +244,7 @@ describe('the thread (/c/:id)', () => {
           participants: ['coder', 'alice'],
           participants_more: 0,
           you: 'recipient',
-          messages: [{ id: 'T1', from: 'coder', to: 'alice', id_at: new Date(NOW - HOUR).toISOString(), updated_at: new Date(NOW - HOUR).toISOString(), rev: 1, title: 'From conversation_get', body: 'Body from the server.', truncated: false, status: 'new' }],
+          messages: [{ id: 'T1', from: 'coder', to: 'alice', id_at: new Date(NOW - HOUR).toISOString(), updated_at: new Date(NOW - HOUR).toISOString(), rev: 1, title: 'From conversation_get', body: '# From conversation_get\n\nBody from the server.', truncated: false, status: 'new' }],
           related: [],
           related_more: 0,
           related_docs: [],
@@ -257,7 +257,9 @@ describe('the thread (/c/:id)', () => {
     const s = fakeServer(ALICE, ops);
     renderAt('/c/T1');
     expect(await screen.findByRole('heading', { level: 1, name: 'From conversation_get' })).toBeTruthy();
+    // The body comes as the message document; its `# subject` heading is not repeated under the title.
     expect(screen.getByText('Body from the server.')).toBeTruthy();
+    expect(screen.queryByText(/# From conversation_get/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Reply' })).toBeTruthy();
     expect(s.of('conversations')).toEqual([{ limit: 1 }]);
     expect(s.of('conversation_get')[0]).toMatchObject({ thread_id: 'T1', limit: 50 });
