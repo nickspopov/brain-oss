@@ -18,6 +18,7 @@ import { RANDOM_ID } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
 import { buildUiWorld, DORA_RECEIVED, DORA_SENT, missingShape, NEW_OPS, type UiWorld } from '../helpers/uiworld.js';
 import type { RawResponse } from '../helpers/clients/index.js';
+import { conversationsMatrix } from '../helpers/matrix-conversations.js';
 import { digestMatrix } from '../helpers/matrix-digest.js';
 import { w2Matrix } from '../helpers/matrix-w2.js';
 
@@ -286,19 +287,16 @@ describe('matrix: digest (W4)', () => {
   for (const [name, check] of Object.entries(digestMatrix(() => du))) it(name, check);
 });
 
-describe('matrix: conversations (W3)', () => {
-  it.todo('conversations × proj-beta: space:proj-beta ≡ missing slug (empty)');
-  it.todo('conversations × thread between two others: absent; participant:alphabot = bob’s own visible threads filtered by alphabot, never the alice-helper one');
-  it.todo('conversations × ext-carol / erin: not_found');
-  it.todo('conversations × old-indexer: its thread with bob listed; waiting_on only from envelopes, never "disabled"');
-  it.todo('conversations × old-space: threads vanish after archiving');
-});
-
-describe('matrix: conversation_get (W3)', () => {
-  it.todo('conversation_get × thread between two others: the thread id or any of its message ids ≡ RANDOM_ID');
-  it.todo('conversation_get × ext-carol / erin: not_found');
-  it.todo('conversation_get × old-indexer: its thread with bob readable');
-  it.todo('conversation_get × old-space: ≡ missing after archiving');
+describe('matrix: conversations and conversation_get (W3), with their walks', () => {
+  // The same checks as test/server/conversations.test.ts (test/helpers/matrix-conversations.ts: its 'matrix:
+  // conversations (W3)', 'matrix: conversation_get (W3)', the walks and the archive cells), on a world of their own built
+  // by the same fixture (the §9.4 world plus W3's links, caps and the hidden link source).
+  const cw = conversationsMatrix();
+  beforeAll(cw.setup, 240_000);
+  afterAll(cw.teardown);
+  for (const [name, check] of Object.entries(cw.cells)) it(name, check);
+  for (const name of ['conversations', 'conversation_get'] as const) it(`walk ${name}: each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`, cw.walk(name));
+  for (const [name, check] of Object.entries(cw.archiveCells)) it(name, check);
 });
 
 describe('matrix: jump (W5)', () => {
@@ -328,6 +326,7 @@ describe('matrix: additive fields (W2–W5)', () => {
 // --- Human-caller walk (§9.4): as bob over REST, every new op and every op with new fields ---------------------------
 
 describe('human-caller walk as bob over REST', () => {
+  const SHARED_WALKS: readonly string[] = ['conversations', 'conversation_get'];
   /** The hidden target of the walk: proj-beta (bob is not in it), its documents, gammabot's proposal and the canaries. */
   const target = (): IsolationTarget => ({
     space: 'proj-beta',
@@ -370,6 +369,8 @@ describe('human-caller walk as bob over REST', () => {
   };
 
   for (const op of NEW_OPS) {
+    // Walked with the matrix cells of their op (each on its own world): conversations, conversation_get.
+    if (SHARED_WALKS.includes(op)) continue;
     if (op === 'digest') {
       it(`walk ${op}: each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`, async () => {
         const spec = getOp(op)!.isolation;
