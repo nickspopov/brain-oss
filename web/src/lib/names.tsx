@@ -1,4 +1,4 @@
-// Names in prose (0.5.1): a principal is named by its display name — “Coder wrote in …”, not “nick-coder wrote in …” —
+// Names in prose (0.5.1): a principal is named by its display name — “Coder wrote in …”, not “team-coder wrote in …” —
 // with the handle as secondary text (the tooltip). One formatter for every screen: `displayOf` over a directory the
 // viewer was given, `useDisplayOf` for the screens that have none of their own (Today), `PersonName` in sentences.
 import { useQuery } from '@tanstack/react-query';

@@ -281,14 +281,14 @@ describe('the agent / person page (/people/:name)', () => {
     expect(s.calls.some((c) => c.op === 'handoff_inbox' && c.input.box === 'all')).toBe(false);
   });
 
-  // 0.5.0 acceptance: /admin/agents/coder → /people/coder where only nick-coder exists showed a heading “coder” and
+  // 0.5.0 acceptance: /admin/agents/coder → /people/coder where only team-coder exists showed a heading “coder” and
   // fired admin_token_list (404). A principal that does not exist is a not-found state, with no admin calls for it.
   it('an unknown principal: not found, no heading or actions for it, no admin call about it', async () => {
     const ops = baseOps('alice');
     ops.admin_principal_list = () => ({
       principals: [
         { id: '1', name: 'alice', display_name: 'Alice', kind: 'human', role: 'superadmin', trust: 'admin', admin: true, owner: null, harness: null, disabled: false, disabled_at: null, created_at: '' },
-        { id: '2', name: 'nick-coder', display_name: 'Coder', kind: 'agent', role: 'member', trust: 'trusted', admin: false, owner: 'alice', harness: 'codex', disabled: false, disabled_at: null, created_at: '', home_space: 'agent-coder' },
+        { id: '2', name: 'team-coder', display_name: 'Coder', kind: 'agent', role: 'member', trust: 'trusted', admin: false, owner: 'alice', harness: 'codex', disabled: false, disabled_at: null, created_at: '', home_space: 'agent-coder' },
       ],
     });
     ops.admin_token_list = () => ({ tokens: [] });

@@ -578,16 +578,16 @@ describe('previews are plain text', () => {
 });
 
 describe('names in prose', () => {
-  // 0.5.0 acceptance: Today said “nick-coder wrote in …” where the agent page says “Coder”.
+  // 0.5.0 acceptance: Today said “team-coder wrote in …” where the agent page says “Coder”.
   it('Today names principals by display name, the handle as the tooltip: digest sentences, rows, the rail', async () => {
     const at = NOW - H;
     const principals = [
       { id: '1', name: 'alex', display_name: 'Alex', kind: 'human', role: 'superadmin', trust: 'admin', admin: true, owner: null, harness: null, disabled: false, disabled_at: null, created_at: '' },
-      { id: '2', name: 'nick-coder', display_name: 'Coder', kind: 'agent', role: 'member', trust: 'trusted', admin: false, owner: 'alex', harness: null, disabled: false, disabled_at: null, created_at: '' },
+      { id: '2', name: 'team-coder', display_name: 'Coder', kind: 'agent', role: 'member', trust: 'trusted', admin: false, owner: 'alex', harness: null, disabled: false, disabled_at: null, created_at: '' },
       { id: '3', name: 'ops', display_name: 'Ops bot', kind: 'agent', role: 'member', trust: 'trusted', admin: false, owner: 'alex', harness: null, disabled: false, disabled_at: null, created_at: '' },
     ];
-    const mail = { id: 'e1', actor: { name: 'nick-coder' }, verb: 'mail.thread', objects: [{ kind: 'message', id: 'MX', title: 'Deploy notes', space: 'proj-hive' }], objects_more: 0, space: 'proj-hive', count: 1, first_at: at, last_at: at, routine: false, flagged: false };
-    const edit = { id: 'e2', actor: { name: 'nick-coder', kind: 'agent' }, verb: 'doc.edited', objects: [{ kind: 'doc', id: 'D1', title: 'Backlog', space: 'proj-hive', path: 'backlog.md' }], objects_more: 0, space: 'proj-hive', count: 1, first_at: at, last_at: at, routine: false, flagged: false };
+    const mail = { id: 'e1', actor: { name: 'team-coder' }, verb: 'mail.thread', objects: [{ kind: 'message', id: 'MX', title: 'Deploy notes', space: 'proj-hive' }], objects_more: 0, space: 'proj-hive', count: 1, first_at: at, last_at: at, routine: false, flagged: false };
+    const edit = { id: 'e2', actor: { name: 'team-coder', kind: 'agent' }, verb: 'doc.edited', objects: [{ kind: 'doc', id: 'D1', title: 'Backlog', space: 'proj-hive', path: 'backlog.md' }], objects_more: 0, space: 'proj-hive', count: 1, first_at: at, last_at: at, routine: false, flagged: false };
     server({
       contract: '1.22',
       ops: {
@@ -601,13 +601,13 @@ describe('names in prose', () => {
     renderAt('/');
     const since = await screen.findByRole('region', { name: 'In the last 7 days' });
     await waitFor(() => expect(since.textContent).toContain('Coder wrote in'));
-    expect(since.textContent).not.toContain('nick-coder');
-    expect(within(since).getByText('Coder').getAttribute('title')).toBe('nick-coder');
+    expect(since.textContent).not.toContain('team-coder');
+    expect(within(since).getByText('Coder').getAttribute('title')).toBe('team-coder');
     const l = await list();
     await waitFor(() => expect(rowOf(l, 'Ready?').textContent).toContain('Ops bot asks you'));
     expect(within(rowOf(l, 'Ready?')).getByText('Ops bot').getAttribute('title')).toBe('ops');
     const agents = within(screen.getByRole('region', { name: 'Agent activity' }));
-    await waitFor(() => expect(agents.getByText('Coder').getAttribute('title')).toBe('nick-coder'));
-    expect(screen.getByRole('region', { name: 'Agent activity' }).textContent).not.toContain('nick-coder');
+    await waitFor(() => expect(agents.getByText('Coder').getAttribute('title')).toBe('team-coder'));
+    expect(screen.getByRole('region', { name: 'Agent activity' }).textContent).not.toContain('team-coder');
   });
 });

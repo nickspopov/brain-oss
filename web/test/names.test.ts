@@ -4,8 +4,8 @@ import { displayOf } from '../src/lib/names';
 
 describe('displayOf', () => {
   it('names by display name; an unknown handle, or one without a display name, stays the handle', () => {
-    const d = displayOf([{ name: 'nick-coder', display_name: 'Coder' }, { name: 'bare', display_name: '' }, { name: 'none', display_name: null }]);
-    expect(d('nick-coder')).toBe('Coder');
+    const d = displayOf([{ name: 'team-coder', display_name: 'Coder' }, { name: 'bare', display_name: '' }, { name: 'none', display_name: null }]);
+    expect(d('team-coder')).toBe('Coder');
     expect(d('bare')).toBe('bare');
     expect(d('none')).toBe('none');
     expect(d('coder')).toBe('coder');
