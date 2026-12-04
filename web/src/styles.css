@@ -100,9 +100,3 @@
 .md hr { border: 0; border-top: 1px solid var(--line); }
 .md img { max-width: 100%; }
 .md .md-image-link { color: var(--text-3); font-style: italic; }
-
-/* Screens not yet rebuilt (W7–W10): their secondary grey is lighter in the dark theme, where the original grey falls
-   short of 4.5:1 (axe in the smoke). Goes away with the last legacy screen. */
-.dark .text-zinc-500 {
-  color: var(--color-zinc-400);
-}

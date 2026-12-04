@@ -14,7 +14,7 @@ import { quoted } from './llmtext.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SUMMARY_MAX = 120;
-/** Nick's number: items older than this many days. */
+/** Age threshold in days: items older than this count as stale. */
 const STALE_DAYS = 14;
 const MAX_OFFSET = 100000;
 

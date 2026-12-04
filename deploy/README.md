@@ -56,8 +56,7 @@ All commands below run from the `deploy/` directory of a checkout on the host. T
    docker compose exec brain node dist/src/cli.js admin create --name alice      # asks for the password twice
    ```
 
-   Then sign in at https://brain.example.com and connect agents in the UI (People & agents → Agents → Connect
-   agent), or via the CLI:
+   Then sign in at https://brain.example.com and connect agents in the UI (Manage → Connect an agent), or via the CLI:
 
    ```sh
    docker compose exec brain node dist/src/cli.js principal create --name my-assistant --kind agent --trust limited --owner alice
@@ -122,8 +121,13 @@ crontab -e
 ```
 
 The tar holds the whole unencrypted database (documents, signing secrets of webhooks made before 1.17 in plain text,
-password and token hashes) and `secret.key` (the key that encrypts paging and `changes` cursors). Keep backups as private as the
-server, and copy them off the host encrypted (e.g. with `age` to object storage).
+password and token hashes) and `secret.key` (the key that encrypts paging and `changes` cursors). Since 0.5.0
+(migration 0014) it also holds each person's **reading record**: which document they last read completely and at
+which revision, with the time (kept 180 days in the live database), their last two Today visits and their pinned
+spaces. No operation, admin view or export shows this record to anyone but the person, but a backup holds it for
+every person, and a restore brings it back as it was (marks older than 180 days are ignored and then removed by the
+janitor). Purging a document removes its marks from the live database, not from older backups. Keep backups as
+private as the server, and copy them off the host encrypted (e.g. with `age` to object storage).
 
 The temporary copy counts against free space in the volume for a moment; it is not part of the import/export
 format.
@@ -192,6 +196,13 @@ cd deploy && docker compose build brain && docker compose up -d
 If the newer version ran a migration, the older code refuses to start (`database schema N is newer than code (M)`).
 Then roll back data too: restore the backup taken before the upgrade (see "Restore"), with the old code checked
 out. Writes made after that backup are lost, so keep the window between backup and upgrade short.
+
+**0.5.0 and migration 0014 (UI v2 personal state).** Upgrading from 0.4.1 is one-way for the binary: 0.4.1 refuses
+the migrated database, and the version guard must never be bypassed (an old writer must not run on a 0014
+database). Take a backup immediately before the upgrade (`./backup.sh`, as in "Upgrade") and keep it. There are two
+ways back: fix forward with a later 0.5.x release on the same schema (the usual path), or restore that pre-upgrade
+backup with 0.4.1 checked out, which loses every change since the upgrade — documents, mail, grants, audit and the
+new reading records, visits and pins. A later release without a migration rolls back to 0.5.0 by code alone.
 
 Tip: tag images before upgrading (`docker tag brain:local brain:prev`) — rollback is then
 `docker tag brain:prev brain:local && docker compose up -d --no-build`.

@@ -281,7 +281,7 @@ describe('the agent / person page (/people/:name)', () => {
     expect(s.calls.some((c) => c.op === 'handoff_inbox' && c.input.box === 'all')).toBe(false);
   });
 
-  it('a server still at 1.20 that has conversations (W3, no version bump): the Conversations block uses it; Recent work keeps the 1.20 fallback (no digest)', async () => {
+  it('a server at 1.20 is never probed for conversations, even one that would answer it: both blocks use the 1.20 fallback', async () => {
     const ops = baseOps('carol');
     ops.conversations = (i) => ({
       threads:
@@ -292,12 +292,11 @@ describe('the agent / person page (/people/:name)', () => {
     const s = fakeServer(CAROL, ops);
     renderAt('/people/coder');
     const convs = within(await screen.findByRole('list', { name: 'Conversations' }));
-    expect(convs.getByText(/^not answered · 4 d$/)).toBeTruthy();
-    expect(convs.getByRole('link', { name: /Webhook retries/ }).getAttribute('href')).toBe('/c/W1');
-    // The fallback's thread (from handoff_inbox box all) is not there: the server's answer is.
-    expect(convs.queryByRole('link', { name: /How did you run design round 2\?/ })).toBeNull();
-    expect(s.of('conversations')[0]).toEqual({ limit: 1 });
-    expect(s.of('conversations')).toContainEqual({ participant: 'coder', state: 'all', limit: 20 });
+    // The fallback's thread (from handoff_inbox box all) is there; the op the version does not promise is not asked.
+    expect(convs.getByRole('link', { name: /How did you run design round 2\?/ }).getAttribute('href')).toBe('/c/T1');
+    expect(convs.queryByRole('link', { name: /Webhook retries/ })).toBeNull();
+    expect(s.of('conversations')).toEqual([]);
+    expect(s.calls.some((c) => c.op === 'handoff_inbox' && c.input.box === 'all')).toBe(true);
     // `digest` is not on such a server (contract < 1.22): never called; Recent work comes from the 1.20 ops (activity,
     // and the listed mail for mail events).
     expect((await screen.findAllByText(/^Edited /)).length).toBeGreaterThan(0);

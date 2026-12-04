@@ -1,10 +1,9 @@
 // The People area's API (spec §9.3.4 `digest`, §9.3.5 `conversations`, §9.3.6 `conversation_get`; §9.1 the existing
 // `handoff_recipients`, `profile_get`, `admin_*` ops) and the fallback over the 1.20 ops for servers without them.
 //
-// Feature check: `whoami.contract_version` ≥ 1.22 has `digest`, `conversations` and `conversation_get` (§9.5).
-// `conversations` and `conversation_get` also exist on servers that still say 1.20 (W3 added them without a version
-// bump), so below 1.22 one `conversations({limit:1})` call tells whether they are there. Without an op, or when the
-// server answers that an op is unknown (`not_found`), the screens are built from 1.20 ops:
+// Feature check: `whoami.contract_version` ≥ 1.22 has `digest`, `conversations` and `conversation_get` (§9.5; every
+// release that has them, 0.5.0 and later, says 1.23). Below that, or when the server answers that an op is unknown
+// (`not_found`), the screens are built from 1.20 ops:
 // `handoff_inbox({box:'all', include_done:true})` (≤ 50 messages, people only) for conversations and threads, `read` for
 // message bodies, `activity` and `proposal_list` for work. Mail in spaces where the caller is only a Guest never enters
 // a conversation view (§9.0.2g): the fallback drops messages whose space is not an ordinary space of the caller.
@@ -43,7 +42,7 @@ export function localDay(t: number): string {
 export interface ApiLevel {
   /** `digest` (contract 1.22). */
   v22: boolean;
-  /** `conversations` and `conversation_get`: contract 1.22, or found by asking an older-numbered server once. */
+  /** `conversations` and `conversation_get` (contract 1.22; the same check as `v22`). */
   conversations: boolean;
 }
 export function atLeast(v: string | undefined, major: number, minor: number): boolean {
@@ -62,19 +61,7 @@ export async function fetchLevel(): Promise<ApiLevel> {
     return { v22: false, conversations: false };
   }
   const v22 = atLeast(contract, 1, 22);
-  return { v22, conversations: v22 || (await hasConversations()) };
-}
-/**
- * Below 1.22: does the server have `conversations` (and with it `conversation_get`)? An unknown op answers `not_found`
- * (so does an op outside the caller's tool set, e.g. for a Guest-only caller); any failure keeps the 1.20 fallback.
- */
-async function hasConversations(): Promise<boolean> {
-  try {
-    await conversations({ limit: 1 });
-    return true;
-  } catch {
-    return false;
-  }
+  return { v22, conversations: v22 };
 }
 /** The server does not know the op (an older server): `not_found` for an unknown op name. */
 export function isUnknownOp(err: unknown): boolean {
@@ -450,7 +437,7 @@ export async function loadThread(level: ApiLevel, id: string, me: string): Promi
       }
       return { ...first, messages: pages.flatMap((p) => p.messages), fallback: false };
     } catch (err) {
-      // The server has conversation_get (contract ≥ 1.22, or found by fetchLevel): not_found is a thread the viewer cannot see, and
+      // The server has conversation_get (contract ≥ 1.22): not_found is a thread the viewer cannot see, and
       // a hidden thread looks exactly like a missing one (§9.0.2a).
       if (err instanceof ApiError && err.code === 'not_found') return null;
       throw err;

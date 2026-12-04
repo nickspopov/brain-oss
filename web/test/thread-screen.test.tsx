@@ -225,15 +225,15 @@ describe('the thread (/c/:id)', () => {
     expect(s.calls.some((c) => (c.op === 'handoff_inbox' && c.input.box === 'all') || c.op === 'read')).toBe(false);
   });
 
-  it('a server still at 1.20 that has conversation_get (W3 added it without a version bump): the thread comes from it', async () => {
+  it('a 1.23 server (0.5.0, the first release with conversation_get): the thread comes from it, with no feature probe', async () => {
     const ops: Record<string, Handler> = {
-      whoami: whoami('1.20'),
+      whoami: whoami('1.23'),
       spaces: () => ({ spaces: SPACES }),
       handoff_recipients: () => ({ recipients: [] }),
       profile_get: () => {
         throw new Error('not_found');
       },
-      // The feature check asks `conversations` once (limit 1); `digest` stays unknown (not on this server).
+      // The feature check is the contract version alone: `conversations` is never probed (limit 1).
       conversations: () => ({ threads: [] }),
       conversation_get: (i) => {
         if (i.thread_id !== 'T1') throw new Error('not_found');
@@ -261,17 +261,17 @@ describe('the thread (/c/:id)', () => {
     expect(screen.getByText('Body from the server.')).toBeTruthy();
     expect(screen.queryByText(/# From conversation_get/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Reply' })).toBeTruthy();
-    expect(s.of('conversations')).toEqual([{ limit: 1 }]);
+    expect(s.of('conversations')).toEqual([]);
     expect(s.of('conversation_get')[0]).toMatchObject({ thread_id: 'T1', limit: 50 });
     // No fallback: neither the listed mail nor the bodies one by one.
     expect(s.calls.some((c) => (c.op === 'handoff_inbox' && c.input.box === 'all') || c.op === 'read')).toBe(false);
   });
 
-  it('a 1.20 server without conversations: one feature check, then the fallback (no conversation_get)', async () => {
+  it('a 1.20 server: the fallback, without probing conversations (no conversation_get)', async () => {
     const s = fakeServer(ALICE, fallbackOps('alice', T));
     renderAt('/c/T1');
     expect(await screen.findByRole('heading', { level: 1, name: 'How did you run design round 2?' })).toBeTruthy();
-    expect(s.of('conversations')).toEqual([{ limit: 1 }]);
+    expect(s.of('conversations')).toEqual([]);
     expect(s.of('conversation_get')).toEqual([]);
     expect(s.of('read').map((i) => i.id)).toEqual(['T1', 'T2', 'T3']);
   });

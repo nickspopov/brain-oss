@@ -23,6 +23,7 @@ import type { WriteResult } from '../helpers/api.js';
 import type { Client, RawResponse } from '../helpers/clients/index.js';
 import { RANDOM_ID } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
+import { digestMatrix } from '../helpers/matrix-digest.js';
 import { buildUiWorld, missingShape, type UiName, type UiSpace, type UiWorld, type WMsg } from '../helpers/uiworld.js';
 
 const TZ = 'Europe/Berlin';
@@ -843,68 +844,6 @@ describe('history.summary', () => {
 // --- §9.4 matrix, digest row (cells named as W1's it.todo in test/server/ui-v2-isolation.test.ts) ---------------------
 
 describe('matrix: digest (W4)', () => {
-  it('digest × proj-beta: author:gammabot ≡ author:no-such; space:proj-beta ≡ missing slug; no proj-beta event', async () => {
-    for (const extra of [{}, { per_actor: 1 }, { kinds: ['docs', 'notes', 'proposals'] }]) {
-      expect(missingShape(await rawDg('bob', { author: 'gammabot', ...extra }))).toBe(missingShape(await rawDg('bob', { author: 'no-such', ...extra })));
-      expect(missingShape(await rawDg('bob', { space: 'proj-beta', ...extra }))).toBe(missingShape(await rawDg('bob', { space: 'no-such-space', ...extra })));
-    }
-    for (const input of [{ limit: 100 }, { per_actor: 1, notable_only: true }, { author: 'alphabot' }, { author: 'bob-helper' }]) {
-      noLeak((await rawDg('bob', input)).text, u.hiddenForBob(), `digest ${JSON.stringify(input)}`);
-    }
-    // Positive control: alice sees gammabot's work.
-    expect(flat(await dg('alice', { author: 'gammabot' })).length).toBeGreaterThan(0);
-  });
-
-  it('digest × thread between two others: absent, also from totals and per_actor', async () => {
-    const hidden = [u.mail.privateRoot.id, u.mail.privateReply.id, u.mail.deniedRoot.id, u.mail.deniedReply.id, 'Private plan'];
-    for (const input of [{ limit: 100 }, { kinds: ['mail'] }, { per_actor: 1 }, { author: 'alice-helper' }, { author: 'alphabot' }]) {
-      noLeak((await rawDg('bob', input)).text, hidden, `digest ${JSON.stringify(input)}`);
-    }
-    // bob sees exactly one message from alphabot before this file's tests (the visible reply) and one to it (the
-    // visible root); the denied root/reply and the private thread are not counted.
-    const t = await dg('bob', { author: 'alphabot', until: idAt(u.mail.bobToMailbot.id)! + 1 });
-    expect(t.totals).toMatchObject({ sent: 1, received: 1 });
-    const ah = await dg('bob', { author: 'alice-helper', until: idAt(u.mail.bobToMailbot.id)! + 1, kinds: ['mail'] });
-    expect(ah.totals).toMatchObject({ sent: 1, received: 0 });
-    expect(flat(await dg('bob', { per_actor: 1 })).some((e) => e.verb === 'mail.thread')).toBe(false);
-  });
-
-  it('digest × ext-carol / erin: not_found', async () => {
-    for (const who of ['ext-carol', 'erin'] as const) {
-      const r = await u.client(who).raw('digest', { tz: TZ });
-      expect(r.body, who).toMatchObject({ ok: false, error: { code: 'not_found' } });
-    }
-    const erin = await u.session('erin');
-    expect((await erin.raw('digest', { tz: TZ })).body).toMatchObject({ ok: false, error: { code: 'not_found' } });
-    // Every agent: unknown op (plain, curator, admin-capable).
-    for (const who of ['bob-helper', 'alice-assistant', 'ops-admin', 'alphabot'] as const) {
-      expect((await u.client(who).raw('digest', { tz: TZ })).body, who).toMatchObject({ ok: false, error: { code: 'not_found' } });
-    }
-  });
-
-  it('digest × old-indexer: its earlier proj-alpha edits stay; its per_actor row is there with a notable visible event, with no disabled marker', async () => {
-    const evs = await allEvents(u.client('bob'));
-    expect(ofObject(evs, u.docs.indexerDoc)).toEqual([expect.objectContaining({ verb: 'doc.created', routine: false, actor: { name: 'old-indexer', kind: 'agent', trust: 'trusted' } })]);
-    const r = await rawDg('bob', { per_actor: 1, notable_only: true, limit: 100 });
-    const row = flat((r.body as { ok: true; result: DigestOut }).result).find((e) => e.actor.name === 'old-indexer');
-    expect(row).toMatchObject({ verb: 'doc.created', objects: [{ id: u.docs.indexerDoc }] });
-    expect(r.text).not.toMatch(/disabled/i);
-    expect((await u.client('old-indexer').raw('digest', { tz: TZ })).status).toBe(401);
-  });
-
-  it('digest × old-space: events vanish after archiving', async () => {
-    const ids = [u.mail.oldSpaceToBob.id, u.docs.oldProposal, u.docs.oldDoc];
-    const before = await allEvents(u.client('bob'));
-    for (const id of ids) expect(ofObject(before, id).length, id).toBeGreaterThan(0);
-    // Waiting items of bob are marked (already above): the message to him and the proposal he can decide.
-    expect(ofObject(before, u.mail.oldSpaceToBob.id)[0]!.waiting_item).toBe(u.mail.oldSpaceToBob.id);
-    expect(ofObject(before, u.docs.oldProposal).find((e) => e.verb === 'proposal.made')!.waiting_item).toBe(u.docs.oldProposal);
-    u.archiveOldSpace();
-    const r = await rawDg('bob', { limit: 100 });
-    const after = await allEvents(u.client('bob'));
-    expect(after.some((e) => e.space === 'old-space' || e.objects.some((o) => o.space === 'old-space'))).toBe(false);
-    noLeak(r.text, ids, 'digest after archiving');
-    // alice-helper's one message bob could see was in old-space.
-    expect((await dg('bob', { author: 'alice-helper', kinds: ['mail'] })).totals).toMatchObject({ sent: 0, received: 0 });
-  });
+  // The cells themselves are shared with test/server/ui-v2-isolation.test.ts (test/helpers/matrix-digest.ts).
+  for (const [name, check] of Object.entries(digestMatrix(() => u))) it(name, check);
 });

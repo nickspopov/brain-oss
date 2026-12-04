@@ -11,7 +11,7 @@ authenticated call and shows what it sees and which spaces it does not see (`adm
 `admin_agent_connection`). The bundle is not stored: to see a token again, issue a new one.
 
 The server also produces the guide for an existing agent: the `admin_connect_guide` operation (`principal`, `harness`,
-`transport`) — in the UI it is the “Connection guide” on the agent’s Connection tab. The token never gets into that guide.
+`transport`) — in the UI it is the “Connection guide” on the agent’s Connection tab (Manage → Agents and people). The token never gets into that guide.
 
 ## Common to all
 
@@ -128,7 +128,7 @@ while :; do
 done
 ```
 
-The “What this is” text that `start_here` shows is edited by the owner in the UI (Administration → Settings) or with
+The “What this is” text that `start_here` shows is edited by the owner in the UI (Manage → Settings) or with
 `admin_settings_update`.
 
 Paths are case-insensitive: `admin/agents.md` and `admin/AGENTS.md` are the same document, so writing one when the

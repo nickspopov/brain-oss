@@ -19,7 +19,7 @@ const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isConte
  */
 export function AppShell({ principal }: { principal: SessionPrincipal }) {
   const phone = useMedia(PHONE_QUERY);
-  const waiting = useWaiting();
+  const waiting = useWaiting(principal.name);
   const navigate = useNavigate();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
