@@ -3,6 +3,7 @@
 // these tests satisfy carry the exact it.todo names of test/server/ui-v2-isolation.test.ts (listed in W3-NOTES.md).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { contextFor } from '../../src/core/guard.js';
+import { authenticateToken } from '../../src/core/tokens.js';
 import { callerOps } from '../../src/ops/orient.js';
 import { getOp, listOps, outputJsonSchema } from '../../src/ops/registry.js';
 import { getMessageMeta } from '../../src/store/messagemeta.js';
@@ -11,7 +12,8 @@ import type { IsolationTarget } from '../../src/ops/define.js';
 import { makeClient, type RawResponse } from '../helpers/clients/index.js';
 import { RANDOM_ID } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
-import { buildUiWorld, missingShape, type UiWorld, type WMsg } from '../helpers/uiworld.js';
+import { allPageEnvelopes, cloneHarness } from '../helpers/twin.js';
+import { buildUiWorld, missingShape, sessionLogin, uiPassword, type UiWorld, type WMsg } from '../helpers/uiworld.js';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -166,6 +168,89 @@ describe('handoff_send: options, due_at, related_to', () => {
     const again = await bob.raw('handoff_send', input);
     expect(again.text).toBe(first.text);
     expect(stored()).toEqual(before);
+  });
+
+  it('a 1.20 saved response (a receipt from before the upgrade) replays byte-identically from both of bob\'s credentials; nothing new is stored', async () => {
+    const token = u.client('bob');
+    const session = await u.session('bob');
+    // The message bob sent before the upgrade (no request_id); its receipt is written below as 1.20 wrote it.
+    const sent = await token.call<Record<string, unknown> & { message: Record<string, unknown> }>('handoff_send', { to: 'alphabot', title: 'Saved 1.20 fixture', body: 'x' });
+    // 1.20's handoff_send output keys (release 0.4.1, ed836f5, src/ops/agent/handoff.ts SendOutput/HandoffMessageSchema).
+    const SEND_KEYS_120 = ['doc', 'message', 'recipient_external', 'recipient_last_seen'];
+    const MESSAGE_KEYS_120 = ['id', 'space', 'canonical_space', 'path', 'title', 'from', 'to', 'from_external', 'to_external', 'status', 'rev', 'content_rev', 'thread_id', 'reply_to', 'created_at', 'changed_at', 'age', 'received_rev', 'received_at', 'resolution', 'resolved_at', 'resolved_by', 'note', 'snippet'];
+    const pick = (o: Record<string, unknown>, keys: readonly string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => keys.includes(k)));
+    const saved = { ...pick(sent, SEND_KEYS_120), message: pick(sent.message, MESSAGE_KEYS_120) };
+    expect(Object.keys(saved.message).sort()).toEqual([...MESSAGE_KEYS_120].sort());
+    const savedJson = JSON.stringify(saved);
+    // sha256 of 1.20's canonical input JSON without request_id: {"body":"x","title":"Saved 1.20 fixture","to":"alphabot"}.
+    const HASH_120 = '995d678e2e1fba96ac364a98667bd379544238358d86594e633001dc93b4becc';
+    const key = 'w3-120-fixture-0001';
+    h.core.db
+      .prepare('INSERT INTO idempotency (principal_id, request_id, op, input_hash, response, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(u.principals.bob.id, key, 'handoff_send', HASH_120, savedJson, h.clock.now() - DAY);
+    const before = stored();
+    for (const [name, c] of [['token', token], ['session', session]] as const) {
+      const r = await c.raw('handoff_send', { to: 'alphabot', title: 'Saved 1.20 fixture', body: 'x', request_id: key });
+      expect(r.status, name).toBe(200);
+      expect(r.text, name).toBe(`{"ok":true,"result":${savedJson}}`);
+      expect(stored(), name).toEqual(before);
+    }
+    // The same key with a 1.21 field is refused on request_id before the lookup; the receipt is untouched.
+    const refused = await session.raw('handoff_send', { to: 'alphabot', title: 'Saved 1.20 fixture', body: 'x', request_id: key, options: ['A'] });
+    expect(refused.status).toBe(400);
+    expect(errorOf(refused).details).toEqual({ issues: [{ path: 'request_id', message: 'request_id cannot be combined with options, due_at or related_to' }] });
+    expect(stored()).toEqual(before);
+    expect(h.core.db.prepare('SELECT response FROM idempotency WHERE principal_id = ? AND request_id = ?').get(u.principals.bob.id, key)).toEqual({ response: savedJson });
+  });
+
+  it('T2 N1: two histories (linked X / linked Y), both targets revoked; bob\'s second credential gets the same refusal on request_id before and after a target-only purge, no receipt; the legacy key replays', async () => {
+    const session = await u.session('bob');
+    const writeDoc = async (c: { call<T>(op: string, input?: unknown): Promise<T> }, path: string) =>
+      (await c.call<{ doc: { id: string } }>('write', { space: 'proj-alpha', path, content: `# ${path}\n`, message: 'seed' })).doc.id;
+    const x = await writeDoc(session, 'team/n1-x.md');
+    const y = await writeDoc(session, 'team/n1-y.md');
+    const legacyInput = { to: 'alphabot', title: 'N1 legacy', body: 'n1', request_id: 'w3-n1-legacy-0001' };
+    const legacy = await session.raw('handoff_send', legacyInput);
+    expect(legacy.status).toBe(200);
+    // History B: a copy of this world now. History A: the send linked X; history B: the same send linked Y.
+    const twin = await cloneHarness(h);
+    try {
+      const histories = [
+        { name: 'A', h, target: x, session },
+        { name: 'B', h: twin, target: y, session: await sessionLogin(twin, 'bob', uiPassword('bob')) },
+      ];
+      const aliceOf = (hh: Harness) => makeClient('rest', hh, u.tokens.alice);
+      for (const hist of histories) {
+        const m = await hist.session.call<Sent>('handoff_send', { to: 'alphabot', title: 'N1 linked', body: 'n1', related_to: [{ kind: 'doc', id: hist.target }] });
+        // Both targets revoked (trashed) in both histories; the sent message stays readable.
+        for (const id of [x, y]) await hist.session.call('delete', { id });
+        expect((await hist.session.raw('read', { id: m.message.id })).status).toBe(200);
+      }
+      const extras = [{ related_to: [{ kind: 'doc', id: x }] }, { options: ['A'] }, { due_at: due(DAY) }, { related_to: [] }];
+      const refusals = async (hh: Harness) => {
+        const token = makeClient('rest', hh, u.tokens.bob);
+        const out: string[] = [];
+        for (const extra of extras) {
+          const rid = `w3-n1-${Object.keys(extra)[0]}-0001`;
+          const r = await token.raw('handoff_send', { to: 'alphabot', title: 'N1 again', body: 'n1', request_id: rid, ...extra });
+          expect(r.status).toBe(400);
+          expect(errorOf(r).details).toEqual({ issues: [{ path: 'request_id', message: 'request_id cannot be combined with options, due_at or related_to' }] });
+          expect((hh.core.db.prepare('SELECT count(*) AS n FROM idempotency WHERE request_id = ?').get(rid) as { n: number }).n).toBe(0);
+          out.push(missingShape(r));
+        }
+        return out;
+      };
+      const beforePurge = [await refusals(h), await refusals(twin)];
+      expect(beforePurge[1]).toEqual(beforePurge[0]);
+      // Target-only purge (the message and its link row stay).
+      for (const hh of [h, twin]) for (const id of [x, y]) await aliceOf(hh).call('admin_purge', { id, reason: 'n1 target-only purge' });
+      const afterPurge = [await refusals(h), await refusals(twin)];
+      expect(afterPurge).toEqual(beforePurge);
+      // The legacy key replays exactly as saved, from the second credential, in both histories.
+      for (const hh of [h, twin]) expect((await makeClient('rest', hh, u.tokens.bob).raw('handoff_send', legacyInput)).text).toBe(legacy.text);
+    } finally {
+      await twin.close();
+    }
   });
 
   it('an ack field is invalid_input (strict schema; Send and mark done is two calls)', async () => {
@@ -415,6 +500,22 @@ describe('handoff_wait, start_here and the agent tool list are unchanged', () =>
     }
   });
 
+  it('an actual external inbound message: handoff_wait.newest names its id, the external flag and no title (1.20 redaction)', async () => {
+    const title = 'Zq carol external subject';
+    const m = (await u.client('ext-carol').call<Sent>('handoff_send', { to: 'bob', title, body: 'From carol.', space: 'handoff' })).message;
+    const bob = u.client('bob');
+    const wait = await bob.raw<{ status: string; newest: { id: string; from: string; title: string | null; external: boolean } | null }>('handoff_wait', { minutes: 1 });
+    expect(wait.status).toBe(200);
+    const out = (wait.body as { ok: true; result: { status: string; newest: { id: string; from: string; title: string | null; external: boolean } } }).result;
+    expect(out.status).toBe('mail');
+    expect(out.newest).toMatchObject({ id: m.id, from: 'ext-carol', title: null, external: true });
+    expect(Object.keys(out.newest).sort()).toEqual(['canonical_space', 'external', 'from', 'id', 'space', 'title']);
+    expect(wait.text).not.toContain(title);
+    for (const s of ['"options"', '"due_at"', '"related"']) expect(wait.text).not.toContain(s);
+    // Positive control: the message itself is bob's to read, with its title.
+    expect((await bob.call<{ doc: { title: string } }>('read', { id: m.id })).doc.title).toBe(title);
+  });
+
   it('a plain agent’s tool set is unchanged: 19 names on REST, 18 on MCP; no new op for any agent', () => {
     const p = u.principals['bob-helper'];
     const principal = { id: p.id, name: p.name, kind: 'agent' as const, role: p.role, trust: p.trust, admin: false };
@@ -427,6 +528,66 @@ describe('handoff_wait, start_here and the agent tool list are unchanged', () =>
     const adminNames = callerOps({ ...contextFor(h.core, admin), caller: { principal: admin, via: 'rest', ip: null } }).map((o) => o.name);
     for (const op of ['conversations', 'conversation_get']) expect(adminNames).not.toContain(op);
     expect(listOps().filter((o) => o.name === 'conversations' || o.name === 'conversation_get').every((o) => o.requires === 'human')).toBe(true);
+  });
+
+  it('agent tool names per adapter equal the independently captured 1.20 names (plain, curator, delegated-admin agent); no new op is callable', async () => {
+    // Captured from release 0.4.1 (contract 1.20, ed836f5) with the same principals and grants: callerOps per adapter
+    // and the actual REST (openapi.json) and MCP (tools/list) discovery. Not derived from the code under test.
+    const BASE_120: Record<'bob-helper' | 'alice-assistant' | 'ops-admin', Record<'rest' | 'mcp' | 'mcpl' | 'rest-http' | 'mcp-http', string[]>> = {
+      'bob-helper': {
+        'rest-http': ['activity', 'delete', 'edit', 'handoff_ack', 'handoff_inbox', 'handoff_recipients', 'handoff_send', 'handoff_wait', 'history', 'list', 'move', 'profile_get', 'profile_update', 'read', 'revert', 'search', 'start_here', 'whoami', 'write'],
+        'mcp-http': ['activity', 'delete', 'edit', 'handoff_ack', 'handoff_inbox', 'handoff_send', 'handoff_wait', 'history', 'list', 'move', 'profile_get', 'profile_update', 'read', 'revert', 'search', 'start_here', 'whoami', 'write'],
+        'rest': ['activity', 'delete', 'edit', 'handoff_ack', 'handoff_inbox', 'handoff_recipients', 'handoff_send', 'handoff_wait', 'history', 'list', 'move', 'profile_get', 'profile_update', 'read', 'revert', 'search', 'start_here', 'whoami', 'write'],
+        'mcp': ['activity', 'delete', 'edit', 'handoff_ack', 'handoff_inbox', 'handoff_send', 'handoff_wait', 'history', 'list', 'move', 'profile_get', 'profile_update', 'read', 'revert', 'search', 'start_here', 'whoami', 'write'],
+        'mcpl': ['activity', 'delete', 'edit', 'handoff_ack', 'handoff_inbox', 'handoff_send', 'handoff_wait', 'history', 'list', 'move', 'profile_get', 'profile_update', 'read', 'revert', 'search', 'start_here', 'whoami', 'write'],
+      },
+      'alice-assistant': {
+        'rest-http': ['activity', 'curation_unsorted_list', 'delete', 'edit', 'handoff_ack', 'handoff_inbox', 'handoff_recipients', 'handoff_send', 'handoff_wait', 'history', 'list', 'move', 'profile_get', 'profile_update', 'proposal_decide', 'proposal_get', 'proposal_list', 'read', 'revert', 'search', 'start_here', 'whoami', 'write'],
+        'mcp-http': ['activity', 'curation_unsorted_list', 'delete', 'edit', 'handoff_ack', 'handoff_inbox', 'handoff_send', 'handoff_wait', 'history', 'list', 'move', 'profile_get', 'profile_update', 'proposal_decide', 'proposal_get', 'proposal_list', 'read', 'revert', 'search', 'start_here', 'whoami', 'write'],
+        'rest': ['activity', 'curation_unsorted_list', 'delete', 'edit', 'handoff_ack', 'handoff_inbox', 'handoff_recipients', 'handoff_send', 'handoff_wait', 'history', 'list', 'move', 'profile_get', 'profile_update', 'proposal_decide', 'proposal_get', 'proposal_list', 'read', 'revert', 'search', 'start_here', 'whoami', 'write'],
+        'mcp': ['activity', 'curation_unsorted_list', 'delete', 'edit', 'handoff_ack', 'handoff_inbox', 'handoff_send', 'handoff_wait', 'history', 'list', 'move', 'profile_get', 'profile_update', 'proposal_decide', 'proposal_get', 'proposal_list', 'read', 'revert', 'search', 'start_here', 'whoami', 'write'],
+        'mcpl': ['activity', 'curation_unsorted_list', 'delete', 'edit', 'handoff_ack', 'handoff_inbox', 'handoff_send', 'handoff_wait', 'history', 'list', 'move', 'profile_get', 'profile_update', 'proposal_decide', 'proposal_get', 'proposal_list', 'read', 'revert', 'search', 'start_here', 'whoami', 'write'],
+      },
+      'ops-admin': {
+        'rest-http': ['activity', 'admin_access_explain', 'admin_agent_connect', 'admin_agent_connection', 'admin_audit_query', 'admin_connect_guide', 'admin_grant_list', 'admin_grant_remove', 'admin_grant_set', 'admin_group_create', 'admin_group_delete', 'admin_group_list', 'admin_group_members_set', 'admin_group_update', 'admin_home_space_create', 'admin_principal_create', 'admin_principal_disable', 'admin_principal_enable', 'admin_principal_list', 'admin_principal_update', 'admin_profile_get', 'admin_purge', 'admin_settings_get', 'admin_settings_update', 'admin_space_archive', 'admin_space_create', 'admin_space_list', 'admin_space_members', 'admin_space_unarchive', 'admin_space_update', 'admin_spaces_preview', 'admin_token_issue', 'admin_token_list', 'admin_token_revoke', 'changes', 'diff', 'export', 'history', 'list', 'profile_get', 'profile_update', 'proposal_get', 'proposal_list', 'read', 'search', 'spaces', 'start_here', 'whoami'],
+        'mcp-http': ['activity', 'admin_access_explain', 'admin_agent_connect', 'admin_agent_connection', 'admin_audit_query', 'admin_connect_guide', 'admin_grant_list', 'admin_grant_remove', 'admin_grant_set', 'admin_group_create', 'admin_group_delete', 'admin_group_list', 'admin_group_members_set', 'admin_group_update', 'admin_home_space_create', 'admin_principal_create', 'admin_principal_disable', 'admin_principal_enable', 'admin_principal_list', 'admin_principal_update', 'admin_profile_get', 'admin_purge', 'admin_settings_get', 'admin_settings_update', 'admin_space_archive', 'admin_space_create', 'admin_space_list', 'admin_space_members', 'admin_space_unarchive', 'admin_space_update', 'admin_spaces_preview', 'admin_token_issue', 'admin_token_list', 'admin_token_revoke', 'changes', 'diff', 'export', 'history', 'list', 'profile_get', 'profile_update', 'proposal_get', 'proposal_list', 'read', 'search', 'spaces', 'start_here', 'whoami'],
+        'rest': ['activity', 'admin_access_explain', 'admin_agent_connect', 'admin_agent_connection', 'admin_audit_query', 'admin_connect_guide', 'admin_grant_list', 'admin_grant_remove', 'admin_grant_set', 'admin_group_create', 'admin_group_delete', 'admin_group_list', 'admin_group_members_set', 'admin_group_update', 'admin_home_space_create', 'admin_principal_create', 'admin_principal_disable', 'admin_principal_enable', 'admin_principal_list', 'admin_principal_update', 'admin_profile_get', 'admin_purge', 'admin_settings_get', 'admin_settings_update', 'admin_space_archive', 'admin_space_create', 'admin_space_list', 'admin_space_members', 'admin_space_unarchive', 'admin_space_update', 'admin_spaces_preview', 'admin_token_issue', 'admin_token_list', 'admin_token_revoke', 'changes', 'diff', 'export', 'history', 'list', 'profile_get', 'profile_update', 'proposal_get', 'proposal_list', 'read', 'search', 'spaces', 'start_here', 'whoami'],
+        'mcp': ['activity', 'admin_access_explain', 'admin_agent_connect', 'admin_agent_connection', 'admin_audit_query', 'admin_connect_guide', 'admin_grant_list', 'admin_grant_remove', 'admin_grant_set', 'admin_group_create', 'admin_group_delete', 'admin_group_list', 'admin_group_members_set', 'admin_group_update', 'admin_home_space_create', 'admin_principal_create', 'admin_principal_disable', 'admin_principal_enable', 'admin_principal_list', 'admin_principal_update', 'admin_profile_get', 'admin_purge', 'admin_settings_get', 'admin_settings_update', 'admin_space_archive', 'admin_space_create', 'admin_space_list', 'admin_space_members', 'admin_space_unarchive', 'admin_space_update', 'admin_spaces_preview', 'admin_token_issue', 'admin_token_list', 'admin_token_revoke', 'changes', 'diff', 'export', 'history', 'list', 'profile_get', 'profile_update', 'proposal_get', 'proposal_list', 'read', 'search', 'spaces', 'start_here', 'whoami'],
+        'mcpl': ['activity', 'admin_access_explain', 'admin_agent_connect', 'admin_agent_connection', 'admin_audit_query', 'admin_connect_guide', 'admin_grant_list', 'admin_grant_remove', 'admin_grant_set', 'admin_group_create', 'admin_group_delete', 'admin_group_list', 'admin_group_members_set', 'admin_group_update', 'admin_home_space_create', 'admin_principal_create', 'admin_principal_disable', 'admin_principal_enable', 'admin_principal_list', 'admin_principal_update', 'admin_profile_get', 'admin_purge', 'admin_settings_get', 'admin_settings_update', 'admin_space_archive', 'admin_space_create', 'admin_space_list', 'admin_space_members', 'admin_space_unarchive', 'admin_space_update', 'admin_spaces_preview', 'admin_token_issue', 'admin_token_list', 'admin_token_revoke', 'changes', 'diff', 'export', 'history', 'list', 'profile_get', 'profile_update', 'proposal_get', 'proposal_list', 'read', 'search', 'spaces', 'start_here', 'whoami'],
+      },
+    };
+    const restHttp = async (token: string) => {
+      const r = await fetch(`${h.url}/api/v1/openapi.json`, { headers: { authorization: `Bearer ${token}` } });
+      const d = (await r.json()) as { paths: Record<string, { post?: { operationId: string } }> };
+      return Object.entries(d.paths).filter(([p]) => p.startsWith('/api/v1/ops/')).map(([, v]) => v.post!.operationId).sort();
+    };
+    const mcpHttp = async (token: string) => {
+      const r = await fetch(`${h.url}/mcp/v1`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18', authorization: `Bearer ${token}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      });
+      return ((await r.json()) as { result: { tools: { name: string }[] } }).result.tools.map((t) => t.name).sort();
+    };
+    for (const name of ['bob-helper', 'alice-assistant', 'ops-admin'] as const) {
+      const token = u.tokens[name];
+      const principal = authenticateToken(h.core, token, null)!.principal;
+      for (const via of ['rest', 'mcp', 'mcpl'] as const) {
+        const got = callerOps({ ...contextFor(h.core, principal), caller: { principal, via, ip: null } }).map((o) => o.name).sort();
+        expect(got, `${name} ${via}`).toEqual(BASE_120[name][via]);
+      }
+      expect(await restHttp(token), `${name} rest-http`).toEqual(BASE_120[name]['rest-http']);
+      expect(await mcpHttp(token), `${name} mcp-http`).toEqual(BASE_120[name]['mcp-http']);
+      // Not callable either: every new op answers exactly like an unknown op, on REST and on MCP.
+      for (const adapter of ['rest', 'mcp'] as const) {
+        const c = makeClient(adapter, h, token);
+        const unknown = await c.raw('no_such_op', {});
+        for (const op of ['conversations', 'conversation_get', 'jump', 'catalog']) {
+          const r = await c.raw(op, {});
+          expect({ status: r.status, body: r.body }, `${name} ${adapter} ${op}`).toEqual({ status: unknown.status, body: unknown.body });
+        }
+      }
+    }
   });
 });
 
@@ -444,15 +605,38 @@ describe('human-caller walk as bob over REST (ops with new fields)', () => {
       };
       const bob = await u.session('bob');
       const { addressed, broad } = op.isolation.build(target);
-      for (const a of addressed) {
-        const hidden = await bob.raw(name, a.input);
-        const missing = await bob.raw(name, a.missing);
-        expect(missingShape(hidden), JSON.stringify(a.input)).toBe(missingShape(missing));
-        for (const m of hiddenMarkers()) expect(hidden.text.toLowerCase().includes(m.toLowerCase()), m).toBe(false);
-      }
-      for (const b of broad) {
-        const r = await bob.raw(name, b);
-        for (const m of hiddenMarkers()) expect(r.text.toLowerCase().includes(m.toLowerCase()), `${name} broad leaks ${m}`).toBe(false);
+      // The frozen twin: a copy of this world now (clocks aligned); then only this world gets more hidden content —
+      // a private thread linking bob's visible thread, a reply in the private thread, a proj-beta document.
+      const twin = await cloneHarness(h);
+      try {
+        twin.clock.advance(h.clock.now() - twin.clock.now());
+        const tag = `walk-${name}`;
+        const extra = (await u.client('alphabot').call<Sent>('handoff_send', { to: 'alice-helper', title: `${u.mail.privateRoot.title} ${tag}`, body: u.canary.beta.body, related_to: [{ kind: 'message', id: u.mail.visibleRoot.id }] })).message;
+        await u.client('alphabot').call('handoff_send', { to: 'alice-helper', title: `${u.canary.beta.title} ${tag}`, body: 'x', reply_to: u.mail.privateRoot.id });
+        await u.client('alice').call('write', { space: 'proj-beta', path: `${tag}.md`, content: `# ${u.canary.beta.title} ${tag}\n\n${u.canary.beta.body}\n`, message: 'seed' });
+        const bobTwin = await sessionLogin(twin, 'bob', uiPassword('bob'));
+        const markers = [...hiddenMarkers(), extra.id];
+        for (const a of addressed) {
+          const hidden = await bob.raw(name, a.input);
+          const missing = await bob.raw(name, a.missing);
+          expect(missingShape(hidden), JSON.stringify(a.input)).toBe(missingShape(missing));
+          for (const m of markers) expect(hidden.text.toLowerCase().includes(m.toLowerCase()), m).toBe(false);
+          // Equal to the world without the added hidden content (refusals write nothing in either world).
+          expect(missingShape(await bobTwin.raw(name, a.input)), `${name} twin ${JSON.stringify(a.input)}`).toBe(missingShape(hidden));
+        }
+        for (const b of broad) {
+          const here = await allPageEnvelopes(bob, name, b as Record<string, unknown>);
+          for (const e of here) {
+            const text = JSON.stringify(e.body).toLowerCase();
+            for (const m of markers) expect(text.includes(m.toLowerCase()), `${name} broad leaks ${m}`).toBe(false);
+          }
+          expect(here, `${name} broad twin ${JSON.stringify(b)}`).toEqual(await allPageEnvelopes(bobTwin, name, b as Record<string, unknown>));
+        }
+        // Positive control: alice sees the added private thread, so the twins really differ.
+        const all = await u.client('alice').call<Inbox>('handoff_inbox', { box: 'all', include_done: true, space: 'handoff' });
+        expect(all.messages.map((m) => m.id)).toContain(extra.id);
+      } finally {
+        await twin.close();
       }
     });
   }

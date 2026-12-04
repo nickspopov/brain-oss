@@ -25,6 +25,13 @@ export const THREAD_PAGE_BYTES = 512 * 1024;
 export const BODY_MAX_BYTES = 64 * 1024;
 export const PARTICIPANTS_MAX = 10;
 export const RELATED_PARTICIPANTS_MAX = 2;
+/** Body prefix read for a snippet: a heading line (a title is ≤ 1,500 bytes) and 300 code points (≤ 1,200 bytes). */
+export const SNIPPET_READ_BYTES = 8 * 1024;
+/**
+ * Bytes the REST adapter adds around a result: `{"ok":true,"result":` + `}`. The people-only UI ops carry no legacy
+ * `handoff` hint (`OpDef.peopleOnlyUi`), so this is the whole envelope; the page budgets bound the finished HTTP body.
+ */
+export const REST_ENVELOPE_BYTES = Buffer.byteLength('{"ok":true,"result":}', 'utf8');
 
 /** The time encoded in a message id (ULID): send time here, import time after import(as-new), the original after restore. */
 export function idAt(id: string): number {
@@ -48,6 +55,16 @@ function updatedAtOf(ctx: AccessContext, rows: readonly MessageListRow[]): Map<s
     for (const r of found) out.set(r.id, r.updated_at);
   }
   return out;
+}
+
+/** The newest `updated_at` of these rows (0 for none): a loop, never `Math.max(...rows)` (argument-count limit). */
+export function newestUpdate(rows: readonly MessageListRow[], updated: Map<string, number>): number {
+  let max = 0;
+  for (const r of rows) {
+    const t = updated.get(r.doc_id) ?? 0;
+    if (t > max) max = t;
+  }
+  return max;
 }
 
 /** Names in order of first appearance (sender, then recipient of each row, oldest first). */
@@ -92,7 +109,7 @@ interface ThreadCore {
  * open one is not received at its current content, open when it is); waiting_on = recipient of the newest open visible
  * message, from its envelope only.
  */
-function threadCore(thread_id: string, rows: MessageListRow[], updated: Map<string, number>): ThreadCore {
+export function threadCore(thread_id: string, rows: MessageListRow[], updated: Map<string, number>): ThreadCore {
   const first = rows[0]!;
   const newest = rows[rows.length - 1]!;
   const open = rows.filter((r) => !isResolved(statusOf(r)));
@@ -105,7 +122,7 @@ function threadCore(thread_id: string, rows: MessageListRow[], updated: Map<stri
     space: first.space_slug,
     participants: participantsOf(rows),
     count: rows.length,
-    last_at: Math.max(...rows.map((r) => updated.get(r.doc_id) ?? 0)),
+    last_at: newestUpdate(rows, updated),
     last_from: newest.sender_name,
     state,
     ...(newestOpen ? { waiting_on: newestOpen.recipient_name, waiting_since: updated.get(newestOpen.doc_id) ?? 0 } : {}),
@@ -130,6 +147,81 @@ function linkTargets(ctx: AccessContext, sources: readonly MessageListRow[], own
     }
   }
   return { threads, docs };
+}
+
+// --- The one body reader and the page builder ------------------------------------------------------------------
+
+export interface LiveBody {
+  text: string;
+  truncated: boolean;
+  /** UTF-8 bytes of `text`: what the caller's `read_bytes` budget is charged. */
+  bytes: number;
+}
+
+/**
+ * The one body reader of the mail views — `conversation_get` bodies and `conversations` snippets (§9.3.5–9.3.6): the
+ * exact document id of an eligible row through `requireDoc(ctx, {id}, 'read')` at its live head, at most `maxBytes`
+ * cut at a code-point boundary. Side-effect free: no read state (`noteRead`), no read mark, no audit target; callers
+ * charge `bytes` to `read_bytes`. Returns `undefined` when the guard refuses the row (or answers for another document):
+ * callers fail closed and never emit the row's metadata with an empty body.
+ */
+export function readLiveBody(ctx: AccessContext, row: Pick<MessageListRow, 'doc_id'>, maxBytes: number): LiveBody | undefined {
+  let access;
+  try {
+    access = requireDoc(ctx, { id: row.doc_id }, 'read');
+  } catch (err) {
+    if (err instanceof OpError) return undefined;
+    throw err;
+  }
+  if (access.doc.id !== row.doc_id) return undefined;
+  if (access.doc.kind !== 'text') return { text: '', truncated: false, bytes: 0 };
+  const part = sliceUtf8(readTextBlob(ctx.core, access.doc.content_hash) ?? '', 0, maxBytes);
+  return { text: part.text, truncated: part.next !== undefined, bytes: Buffer.byteLength(part.text, 'utf8') };
+}
+
+const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v), 'utf8');
+
+/**
+ * One page built item by item under a hard byte budget on the finished REST body (`REST_ENVELOPE_BYTES` + the JSON of
+ * `shape(items, cursor)`), with the real cursor counted whenever an item has a successor. A page holds ≤ `limit` items,
+ * ends at the last item that fits whole and always holds at least one; `next` is the index of the first item not
+ * returned (its cursor is `cursorAt(next)`). The finished candidate page is measured once more and shortened if it
+ * were still over the budget, so the bound does not rest on the estimate.
+ */
+export function fitPage<T>(opts: {
+  budget: number;
+  total: number;
+  start: number;
+  limit: number;
+  item: (i: number) => T;
+  /** The part of an item that goes into the page (default: the item itself); its JSON is what an item costs. */
+  view?: (item: T) => unknown;
+  shape: (items: T[], cursor: string | undefined) => unknown;
+  cursorAt: (i: number) => string;
+}): { items: T[]; next: number | undefined; cursor: string | undefined } {
+  const { budget, total, start, limit, item, shape, cursorAt } = opts;
+  const view = opts.view ?? ((x: T) => x);
+  const pageBytes = (items: T[], cursor: string | undefined) => REST_ENVELOPE_BYTES + bytes(shape(items, cursor));
+  const empty = pageBytes([], undefined);
+  const cursorCost = start < total ? pageBytes([], cursorAt(start)) - empty : 0;
+  const items: T[] = [];
+  let used = empty;
+  let i = start;
+  for (; i < total && items.length < limit; i++) {
+    const it = item(i);
+    const cost = bytes(view(it)) + (items.length > 0 ? 1 : 0);
+    const successor = i + 1 < total ? cursorCost : 0;
+    if (items.length > 0 && used + cost + successor > budget) break;
+    items.push(it);
+    used += cost;
+  }
+  let cursor = i < total ? cursorAt(i) : undefined;
+  while (items.length > 1 && pageBytes(items, cursor) > budget) {
+    items.pop();
+    i--;
+    cursor = cursorAt(i);
+  }
+  return { items, next: i < total ? i : undefined, cursor };
 }
 
 // --- conversations -------------------------------------------------------------------------------------------------
@@ -213,9 +305,12 @@ function relatedThreadHead(ctx: AccessContext, threadId: string): MessageListRow
   return messagesIn(ctx, threadId);
 }
 
-function threadOut(ctx: AccessContext, t: ThreadCore): ThreadOut {
+/** One index entry; `undefined` when the newest visible row's body is refused by the guard (the caller fails closed). */
+function threadOut(ctx: AccessContext, t: ThreadCore): { item: ThreadOut; bodyBytes: number } | undefined {
   const newest = t.rows[t.rows.length - 1]!;
-  const body = newest.doc_kind === 'text' ? readTextBlob(ctx.core, newest.content_hash) : undefined;
+  const body = readLiveBody(ctx, newest, SNIPPET_READ_BYTES);
+  if (!body) return undefined;
+  const snippet = snippet300(body.text);
   const { threads } = linkTargets(ctx, t.rows, t.thread_id);
   const related: { thread_id: string; title: string }[] = [];
   let more = 0;
@@ -225,7 +320,7 @@ function threadOut(ctx: AccessContext, t: ThreadCore): ThreadOut {
     if (related.length < RELATED_MAX) related.push({ thread_id: x.thread_id, title: rows[0]!.title });
     else more++;
   }
-  return {
+  const item: ThreadOut = {
     thread_id: t.thread_id,
     title: t.title,
     space: t.space,
@@ -233,32 +328,45 @@ function threadOut(ctx: AccessContext, t: ThreadCore): ThreadOut {
     count: t.count,
     last_at: iso(t.last_at),
     last_from: t.last_from,
-    snippet: snippet300(body),
+    snippet,
     state: t.state,
     ...(t.waiting_on !== undefined ? { waiting_on: t.waiting_on, waiting_since: iso(t.waiting_since ?? 0) } : {}),
     related,
     related_more: more,
   };
+  return { item, bodyBytes: Buffer.byteLength(snippet, 'utf8') };
 }
 
-const bytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v), 'utf8');
-
-/** One page of threads: ≤ limit and ≤ 256 KB, ending at the last whole thread; the cursor is the offset of the next. */
-export function conversations(ctx: AccessContext, f: ConversationsFilter, limit: number, cursor: string | undefined): ConversationsOut {
+/**
+ * One page of threads: ≤ limit and ≤ 256 KB as a finished REST body (real cursor included), ending at the last whole
+ * thread; the cursor is the offset of the next. Snippets come from the shared live-head reader; their bytes are
+ * returned for the caller's `read_bytes` budget. A snippet the guard refuses fails the call closed (`internal`).
+ */
+export function conversations(
+  ctx: AccessContext,
+  f: ConversationsFilter,
+  limit: number,
+  cursor: string | undefined,
+): { out: ConversationsOut; bodyBytes: number } {
   const params = conversationsParams(f);
   const offset = cursor !== undefined ? openCursor(ctx, 'conversations', cursor, params) : 0;
   const all = eligibleThreads(ctx, f);
-  const threads: ThreadOut[] = [];
-  let used = bytes({ threads: [], next_cursor: 'x'.repeat(64) });
-  let i = offset;
-  for (; i < all.length && threads.length < limit; i++) {
-    const item = threadOut(ctx, all[i]!);
-    const size = bytes(item) + 1;
-    if (threads.length > 0 && used + size > CONVERSATIONS_PAGE_BYTES) break;
-    threads.push(item);
-    used += size;
-  }
-  return { threads, ...(i < all.length ? { next_cursor: sealCursor(ctx, 'conversations', i, params) } : {}) };
+  const page = fitPage({
+    budget: CONVERSATIONS_PAGE_BYTES,
+    total: all.length,
+    start: offset,
+    limit,
+    item: (i) => {
+      const t = threadOut(ctx, all[i]!);
+      if (!t) throw new OpError('internal');
+      return t;
+    },
+    view: (x) => x.item,
+    shape: (items, c) => ({ threads: items.map((x) => x.item), ...(c !== undefined ? { next_cursor: c } : {}) }),
+    cursorAt: (i) => sealCursor(ctx, 'conversations', i, params),
+  });
+  const out: ConversationsOut = { threads: page.items.map((x) => x.item), ...(page.cursor !== undefined ? { next_cursor: page.cursor } : {}) };
+  return { out, bodyBytes: page.items.reduce((n, x) => n + x.bodyBytes, 0) };
 }
 
 // --- conversation_get ----------------------------------------------------------------------------------------------
@@ -315,24 +423,12 @@ export function threadRows(ctx: AccessContext, ref: { thread_id?: string | undef
   return rows;
 }
 
-/** The body of one message read as the caller (live head), ≤ 64 KB cut at a code-point boundary. */
-function bodyOf(ctx: AccessContext, r: MessageListRow): { body: string; truncated: boolean } {
-  let access;
-  try {
-    access = requireDoc(ctx, { id: r.doc_id }, 'read');
-  } catch (err) {
-    if (err instanceof OpError) return { body: '', truncated: false };
-    throw err;
-  }
-  if (access.doc.kind !== 'text') return { body: '', truncated: false };
-  const text = readTextBlob(ctx.core, access.doc.content_hash) ?? '';
-  const part = sliceUtf8(text, 0, BODY_MAX_BYTES);
-  return { body: part.text, truncated: part.next !== undefined };
-}
-
-function messageOutOf(ctx: AccessContext, r: MessageListRow, updated: Map<string, number>): ThreadMessageOut {
+/** One message of a thread page; its body from the shared live-head reader, `undefined` when the guard refuses it. */
+function messageOutOf(ctx: AccessContext, r: MessageListRow, updated: Map<string, number>): { item: ThreadMessageOut; bodyBytes: number } | undefined {
+  const body = readLiveBody(ctx, r, BODY_MAX_BYTES);
+  if (!body) return undefined;
   const meta = getMessageMeta(ctx.core.db, r.doc_id);
-  return {
+  const item: ThreadMessageOut = {
     id: r.doc_id,
     from: r.sender_name,
     to: r.recipient_name,
@@ -340,18 +436,21 @@ function messageOutOf(ctx: AccessContext, r: MessageListRow, updated: Map<string
     updated_at: iso(updated.get(r.doc_id) ?? 0),
     rev: r.head_rev,
     title: r.title,
-    ...bodyOf(ctx, r),
+    body: body.text,
+    truncated: body.truncated,
     status: statusOf(r),
     ...(r.note !== null ? { note: r.note } : {}),
     ...(r.sender_external === 1 ? { external_from: { owner: r.sender_owner_label } } : {}),
     ...(meta?.options != null ? { options: meta.options } : {}),
     ...(meta?.due_at != null ? { due_at: iso(meta.due_at) } : {}),
   };
+  return { item, bodyBytes: body.bytes };
 }
 
 /**
- * One page of a thread, oldest first (id_at, then id): ≤ limit messages and ≤ 512 KB including the headers; a page
- * ends at the last whole message and always holds at least one. `related`/`related_docs` are built from the links of
+ * One page of a thread, oldest first (id_at, then id): ≤ limit messages and ≤ 512 KB as a finished REST body (headers,
+ * the real cursor and the envelope included, `fitPage`); a page ends at the last whole message and always holds at
+ * least one. `related`/`related_docs` are built from the links of
  * every eligible message of the thread (not only the page) and are the same on every page. Returns the page and the
  * body bytes to charge to the caller's read budget.
  */
@@ -387,7 +486,7 @@ export function conversationGet(
       participants: tnames.slice(0, RELATED_PARTICIPANTS_MAX),
       participants_more: Math.max(0, tnames.length - RELATED_PARTICIPANTS_MAX),
       count: trows.length,
-      last_at: iso(Math.max(...trows.map((r) => tupd.get(r.doc_id) ?? 0))),
+      last_at: iso(newestUpdate(trows, tupd)),
     });
   }
   const head: Omit<ConversationOut, 'messages' | 'next_cursor'> = {
@@ -402,19 +501,7 @@ export function conversationGet(
     related_docs: docs.slice(0, RELATED_MAX),
     related_docs_more: Math.max(0, docs.length - RELATED_MAX),
   };
-  const messages: ThreadMessageOut[] = [];
-  let used = bytes(head) + bytes({ messages: [], next_cursor: 'x'.repeat(64) });
-  let bodyBytes = 0;
-  let i = offset;
-  for (; i < rows.length && messages.length < limit; i++) {
-    const m = messageOutOf(ctx, rows[i]!, updated);
-    const size = bytes(m) + 1;
-    if (messages.length > 0 && used + size > THREAD_PAGE_BYTES) break;
-    messages.push(m);
-    used += size;
-    bodyBytes += Buffer.byteLength(m.body, 'utf8');
-  }
-  const out: ConversationOut = {
+  const shape = (messages: ThreadMessageOut[], c: string | undefined): ConversationOut => ({
     thread_id: head.thread_id,
     title: head.title,
     space: head.space,
@@ -422,11 +509,31 @@ export function conversationGet(
     participants_more: head.participants_more,
     you: head.you,
     messages,
-    ...(i < rows.length ? { next_cursor: sealCursor(ctx, 'thread', i, params) } : {}),
+    ...(c !== undefined ? { next_cursor: c } : {}),
     related: head.related,
     related_more: head.related_more,
     related_docs: head.related_docs,
     related_docs_more: head.related_docs_more,
-  };
+  });
+  const page = fitPage({
+    budget: THREAD_PAGE_BYTES,
+    total: rows.length,
+    start: offset,
+    limit,
+    item: (i) => {
+      // Fail closed: a row whose body the guard refuses ends the call as missing, never as metadata with no body.
+      const m = messageOutOf(ctx, rows[i]!, updated);
+      if (!m) throw notFound();
+      return m;
+    },
+    view: (x) => x.item,
+    shape: (items, c) => shape(items.map((x) => x.item), c),
+    cursorAt: (i) => sealCursor(ctx, 'thread', i, params),
+  });
+  const out = shape(
+    page.items.map((x) => x.item),
+    page.cursor,
+  );
+  const bodyBytes = page.items.reduce((n, x) => n + x.bodyBytes, 0);
   return { out, bodyBytes };
 }

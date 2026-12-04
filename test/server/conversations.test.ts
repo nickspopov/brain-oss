@@ -11,7 +11,8 @@ import type { IsolationTarget } from '../../src/ops/define.js';
 import { makeClient, type RawResponse } from '../helpers/clients/index.js';
 import { ALICE_PASSWORD, buildWorld, RANDOM_ID } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
-import { buildUiWorld, missingShape, sessionLogin, type SessionClient, type UiWorld, type WMsg } from '../helpers/uiworld.js';
+import { allPageEnvelopes, cloneHarness, envelopeOf } from '../helpers/twin.js';
+import { buildUiWorld, missingShape, sessionLogin, uiPassword, type SessionClient, type UiWorld, type WMsg } from '../helpers/uiworld.js';
 
 let h: Harness;
 let u: UiWorld;
@@ -360,6 +361,11 @@ describe('dora (mixed Guest): no handoff mail in the new views', () => {
     const dora = await u.session('dora');
     const handoffThreads = new Set(doraIds().map((m) => m.thread_id));
     for (const input of [{}, { space: 'handoff' }, { participant: 'dora' }, { participant: 'bob' }, { participant: 'alphabot' }, { with: 'alice' }, { state: 'open' }, { state: 'waiting' }, { state: 'closed' }, { exclude_waiting_on_me: true }, { match: 'Dora request' }, { match: 'For dora' }]) {
+      // The whole HTTP envelope of every page, not only `result`: no legacy hint (it counts the Guest inbox).
+      for (const e of await allPageEnvelopes(dora, 'conversations', { ...input, limit: 50 })) {
+        expect(e.status, JSON.stringify(input)).toBe(200);
+        expect(Object.keys(e.body as object).sort(), JSON.stringify(input)).toEqual(['ok', 'result']);
+      }
       const threads = await allThreads(dora, input);
       for (const t of threads) {
         expect(t.space, JSON.stringify(input)).toBe('studio');
@@ -433,7 +439,7 @@ describe('bounds (T7)', () => {
     let prev = root;
     for (let i = 1; i < 10; i++) prev = await send(i % 2 === 1 ? 'alphabot' : 'bob', { to: i % 2 === 1 ? 'bob' : 'alphabot', title: `Big ${i}`, body: big, reply_to: prev.id });
     const p1 = await bob.raw<Conv>('conversation_get', { id: root.id, limit: 20 });
-    expect(Buffer.byteLength(p1.text, 'utf8')).toBeLessThanOrEqual(512 * 1024 + 1024);
+    expect(Buffer.byteLength(p1.text, 'utf8')).toBeLessThanOrEqual(512 * 1024);
     const c1 = (p1.body as { ok: true; result: Conv }).result;
     expect(c1.messages.length).toBeGreaterThan(1);
     expect(c1.messages.length).toBeLessThan(10);
@@ -444,6 +450,49 @@ describe('bounds (T7)', () => {
     // Oldest first by id_at, then id.
     const all = [...c1.messages, ...c2.messages];
     expect(all.map((m) => m.id)).toEqual([...all.map((m) => m.id)].sort());
+  });
+
+  it('the exact 512 KiB ceiling on the finished HTTP body (real cursor included): a page of exactly 524,288 bytes is kept, one byte more defers the last message, which starts the next page', async () => {
+    const big = 'b'.repeat(63 * 1024);
+    /** A thread of 8 big messages, then `filler` (body of `fillerBytes` ASCII bytes), then a big tail that never fits. */
+    const thread = async (tag: string, fillerBytes: number) => {
+      const ids: string[] = [];
+      let prev: WMsg | undefined;
+      for (let i = 0; i < 10; i++) {
+        const fromBob = i % 2 === 0;
+        const body = i === 8 ? 'f'.repeat(fillerBytes) : big;
+        prev = await send(fromBob ? 'bob' : 'alphabot', { to: fromBob ? 'alphabot' : 'bob', title: `${tag} ${i}`, body, ...(prev ? { reply_to: prev.id } : {}) });
+        ids.push(prev.id);
+      }
+      return ids;
+    };
+    const page = async (ids: string[]) => {
+      const r = await bob.raw<Conv>('conversation_get', { id: ids[0], limit: 20 });
+      expect(r.status).toBe(200);
+      return { size: Buffer.byteLength(r.text, 'utf8'), conv: (r.body as { ok: true; result: Conv }).result };
+    };
+    const CEILING = 512 * 1024;
+    // Probe: the same shape with a 1-byte filler gives the size of the first nine messages plus the real cursor.
+    const probe = await page(await thread('Probe', 1));
+    expect(probe.conv.messages).toHaveLength(9);
+    expect(probe.conv.next_cursor).toBeDefined();
+    const room = CEILING - probe.size;
+    expect(room).toBeGreaterThan(100);
+    // Exactly at the ceiling: kept whole.
+    const exactIds = await thread('Exact', 1 + room);
+    const exact = await page(exactIds);
+
+    expect(exact.conv.messages.map((m) => m.id)).toEqual(exactIds.slice(0, 9));
+    expect(exact.conv.next_cursor).toBeDefined();
+    expect(exact.size).toBe(CEILING);
+    // One byte over: the filler is deferred and starts the next page.
+    const overIds = await thread('Overs', 2 + room);
+    const over = await page(overIds);
+    expect(over.size).toBeLessThanOrEqual(CEILING);
+    expect(over.conv.messages.map((m) => m.id)).toEqual(overIds.slice(0, 8));
+    const next = await bob.call<Conv>('conversation_get', { id: overIds[0], limit: 20, cursor: over.conv.next_cursor });
+    expect(next.messages.map((m) => m.id)).toEqual(overIds.slice(8));
+    expect(next.next_cursor).toBeUndefined();
   });
 
   it('a body over 64 KB is cut at a code-point boundary (truncated); a snippet is ≤ 300 code points and never splits one', async () => {
@@ -470,6 +519,30 @@ describe('bounds (T7)', () => {
   });
 });
 
+describe('jump matches a thread on its eligible subjects (§9.3.8: threadsFor(ctx, {match}))', () => {
+  interface JumpOut {
+    conversations: { thread_id: string; title: string; participants: string[]; space: string }[];
+  }
+  it('a query present only in a visible reply finds the thread, titled by its oldest visible message', async () => {
+    const root = await send('bob', { to: 'alphabot', title: 'Kiwi orchard root' });
+    await send('alphabot', { to: 'bob', title: 'Zq mango reply', reply_to: root.id });
+    const j = await bob.call<JumpOut>('jump', { query: 'zq mango', limit: 10 });
+    expect(j.conversations).toEqual([{ thread_id: root.thread_id, title: 'Kiwi orchard root', participants: ['bob', 'alphabot'], space: 'handoff' }]);
+    // The same thread as conversations({match}).
+    expect((await allThreads(bob, { match: 'zq mango' })).map((t) => t.thread_id)).toEqual([root.thread_id]);
+  });
+
+  it('the inverse: a query present only in a denied reply finds nothing for bob, the thread for alice', async () => {
+    const q = 'visible root (denied';
+    expect(u.mail.deniedReply.title.toLowerCase()).toContain(q);
+    expect(u.mail.visibleRoot.title.toLowerCase()).not.toContain(q);
+    expect((await bob.call<JumpOut>('jump', { query: q, limit: 10 })).conversations).toEqual([]);
+    expect(await allThreads(bob, { match: q })).toEqual([]);
+    const alice = await u.session('alice');
+    expect((await alice.call<JumpOut>('jump', { query: q, limit: 10 })).conversations.map((c) => [c.thread_id, c.title])).toEqual([[u.mail.visibleRoot.thread_id, u.mail.visibleRoot.title]]);
+  });
+});
+
 describe('human-caller walk as bob over REST (new ops)', () => {
   for (const name of ['conversations', 'conversation_get'] as const) {
     it(`walk ${name}: each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`, async () => {
@@ -485,12 +558,39 @@ describe('human-caller walk as bob over REST (new ops)', () => {
       };
       const { addressed, broad } = op.isolation.build(target);
       expect(addressed.length + broad.length).toBeGreaterThan(0);
-      for (const a of addressed) {
-        const hidden = await bob.raw(name, a.input);
-        expect(missingShape(hidden), JSON.stringify(a.input)).toBe(missingShape(await bob.raw(name, a.missing)));
-        noLeak(hidden, hiddenMarkers(), `${name} addressed`);
+      // The frozen twin: a copy of this world now; then only this world gets more hidden content — another private
+      // thread whose subjects match the broad queries and link bob's visible thread, a reply in the private thread,
+      // a reply in bob's visible thread denied to him, and a proj-beta document.
+      const twin = await cloneHarness(h);
+      try {
+        const tag = `w${name.length}`;
+        const extra = await send('alphabot', { to: 'alice-helper', title: `${u.mail.privateRoot.title} ${tag}`, related_to: [{ kind: 'message', id: u.mail.visibleRoot.id }] });
+        await send('alphabot', { to: 'alice-helper', title: `${u.canary.beta.title} ${tag}`, reply_to: u.mail.privateRoot.id });
+        const deniedMore = await send('alphabot', { to: 'bob', title: `${u.mail.deniedRoot.title} ${tag}`, reply_to: u.mail.deniedRootReply.id });
+        u.grant('handoff', 'bob', 'none', { docId: deniedMore.id });
+        await write('alice', 'proj-beta', `walk/${tag}.md`, `# ${u.canary.beta.title} ${tag}\n\n${u.canary.beta.body}\n`);
+        const bobTwin = await sessionLogin(twin, 'bob', uiPassword('bob'));
+        const markers = [...hiddenMarkers(), extra.id, deniedMore.id];
+        for (const a of addressed) {
+          const hidden = await bob.raw(name, a.input);
+          expect(missingShape(hidden), JSON.stringify(a.input)).toBe(missingShape(await bob.raw(name, a.missing)));
+          noLeak(hidden, markers, `${name} addressed`);
+          expect(envelopeOf(hidden), `${name} addressed twin ${JSON.stringify(a.input)}`).toEqual(envelopeOf(await bobTwin.raw(name, a.input)));
+        }
+        for (const b of broad) {
+          for (const limit of [1, 50]) {
+            const input = { ...(b as Record<string, unknown>), limit };
+            const here = await allPageEnvelopes(bob, name, input);
+            for (const e of here) noLeak({ status: e.status, headers: {}, text: JSON.stringify(e.body), body: e.body as never }, markers, `${name} broad`);
+            // Equal to the world without the added hidden content: counts, order, continuations, whole envelopes.
+            expect(here, `${name} broad twin ${JSON.stringify(input)}`).toEqual(await allPageEnvelopes(bobTwin, name, input));
+          }
+        }
+        // Positive control: alice sees the added content, so the twins really differ.
+        expect((await (await u.session('alice')).call<Threads>('conversations', { match: tag, limit: 50 })).threads.length).toBeGreaterThan(0);
+      } finally {
+        await twin.close();
       }
-      for (const b of broad) noLeak(await bob.raw(name, b), hiddenMarkers(), `${name} broad`);
     });
   }
 });

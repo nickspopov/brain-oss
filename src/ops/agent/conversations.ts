@@ -55,8 +55,13 @@ export const conversationsOp = defineOp({
   expose: ['rest'],
   featureSet: 'brain.read',
   idempotent: false,
-  handler: (ctx, input) =>
-    conversations(
+  peopleOnlyUi: true,
+  handler: (ctx, input) => {
+    // Snippets are body text: they come from the shared live-head reader and are charged to `read_bytes` like `read`.
+    const limiter = ctx.core.limiter;
+    const wait = limiter.blocked('read_bytes', ctx.principal.id);
+    if (wait > 0) throw new OpError('rate_limited', { retry_after_ms: wait });
+    const { out, bodyBytes } = conversations(
       ctx,
       {
         participant: input.participant,
@@ -68,7 +73,10 @@ export const conversationsOp = defineOp({
       },
       input.limit ?? 20,
       input.cursor,
-    ),
+    );
+    limiter.charge('read_bytes', ctx.principal.id, bodyBytes);
+    return out;
+  },
   isolation: {
     kind: 'inputs',
     build: (hidden) => ({
@@ -142,6 +150,7 @@ export const conversationGetOp = defineOp({
   expose: ['rest'],
   featureSet: 'brain.read',
   idempotent: false,
+  peopleOnlyUi: true,
   handler: (ctx, input) => {
     // Bodies are charged to the same per-principal byte budget as `read`.
     const limiter = ctx.core.limiter;

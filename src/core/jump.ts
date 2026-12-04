@@ -109,21 +109,29 @@ function idAt(id: string): number {
 }
 
 /**
- * Threads of the caller for `jump` (§9.3.5 rules, as far as `jump` shows them): W3's thread index `threadsFor(ctx)`
- * (src/core/inbox.ts) — live messages the caller can read in its visible inbox spaces over the guarded `visible()`,
- * every space that is message-only for the caller skipped first (§9.0.2g). A thread is built from its eligible rows
- * only: title = subject of the oldest visible message by `id_at`, then id; participants = that message's sender
- * and recipient (names from the envelope); space = its space. Matching stays on that title (ranked below).
+ * Threads of the caller for `jump` (§9.3.8): `threadsFor(ctx, {match: q})` — W3's thread index (src/core/inbox.ts),
+ * live messages the caller can read in its visible inbox spaces over the guarded `visible()`, every space that is
+ * message-only for the caller skipped first (§9.0.2g) — so a thread matches on any of its eligible subjects (a visible
+ * reply included, a denied one never). Each thread is built from its eligible rows only: title = subject of the oldest
+ * visible message by `id_at`, then id; participants = that message's sender and recipient (names from the envelope);
+ * space = its space; `subjects` = every eligible subject, which `ranked` scores (best class over them), ties broken on
+ * the title and the thread id within these eligible threads.
  */
-function threadsForJump(ctx: AccessContext): JumpConversation[] {
-  const out: JumpConversation[] = [];
-  for (const { thread_id: threadId, rows } of threadsFor(ctx)) {
+function threadsForJump(ctx: AccessContext, q: string): (JumpConversation & { subjects: string[] })[] {
+  const out: (JumpConversation & { subjects: string[] })[] = [];
+  for (const { thread_id: threadId, rows } of threadsFor(ctx, { match: q })) {
     const oldest = rows.reduce((a, b) => {
       const ta = idAt(a.doc_id);
       const tb = idAt(b.doc_id);
       return tb < ta || (tb === ta && b.doc_id < a.doc_id) ? b : a;
     });
-    out.push({ thread_id: threadId, title: oldest.title, participants: [oldest.sender_name, oldest.recipient_name], space: oldest.space_slug });
+    out.push({
+      thread_id: threadId,
+      title: oldest.title,
+      participants: [oldest.sender_name, oldest.recipient_name],
+      space: oldest.space_slug,
+      subjects: rows.map((r) => r.title),
+    });
   }
   return out;
 }
@@ -204,9 +212,9 @@ export function jump(ctx: AccessContext & { core: Core }, input: JumpInput): Jum
     conversations:
       q === ''
         ? []
-        : ranked(threadsForJump(ctx), q, (t) => [t.title], (t) => t.title, (t) => t.thread_id)
+        : ranked(threadsForJump(ctx, q), q, (t) => t.subjects, (t) => t.title, (t) => t.thread_id)
             .slice(0, limit)
-            .map((t) => ({ ...t, title: cutCodePoints(t.title, JUMP_TEXT_MAX) })),
+            .map((t) => ({ thread_id: t.thread_id, title: cutCodePoints(t.title, JUMP_TEXT_MAX), participants: t.participants, space: t.space })),
     people: q === '' ? [] : peopleFor(ctx, admin, q, limit),
     spaces: q === '' ? [] : spacesFor(ctx, admin, q, limit),
   };

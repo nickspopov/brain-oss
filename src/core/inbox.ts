@@ -9,7 +9,7 @@ import type { PrincipalRow, SpaceRow } from '../store/types.js';
 import { readTextBlob } from './blobs.js';
 import type { Core } from './context.js';
 import { iso } from './docview.js';
-import { atLeast, contextForRow, isMessageOnly, roleAt, visibleSpaces, type AccessContext } from './guard.js';
+import { atLeast, contextForRow, isMessageOnly, readableDocsFilter, roleAt, visibleSpaces, type AccessContext } from './guard.js';
 import { AGENTS_DIR, closestName, HANDOFF_SPACE, isInboxSpace, recipientNote } from './handoff.js';
 import { pathKey } from './paths.js';
 
@@ -293,16 +293,32 @@ export function mailViewSpaceIds(ctx: AccessContext, only?: string): string[] {
     .map((s) => s.id);
 }
 
-/** Rows of `visible()` restricted to the mail-view spaces (one `visible()` call per space), ordered by id = id_at, id. */
+/**
+ * Rows of `visible()` restricted to the mail-view spaces (one `visible()` call per space), ordered by id = id_at, id.
+ * The candidate SQL already carries the established read predicate (`readableDocsFilter`: the caller's grants and the
+ * mail rule — other people's mail only for a space Admin), so another pair's mail in a shared inbox is never
+ * materialized for an unrelated reader; `visible()` still applies `roleAt` to every row it returns.
+ */
 function eligible(ctx: AccessContext, where: string, params: unknown[], only?: string): MessageListRow[] {
-  const rows = mailViewSpaceIds(ctx, only).flatMap((id) => visible(ctx, where, params, 'm.doc_id', id));
+  const rows: MessageListRow[] = [];
+  for (const id of mailViewSpaceIds(ctx, only)) {
+    const readable = readableDocsFilter(ctx, [id]);
+    rows.push(...visible(ctx, `(${where}) AND (${readable.sql})`, [...params, ...readable.params], 'm.doc_id', id));
+  }
   // A ULID orders by its time first, so ordering by id is ordering by (id_at, id).
   return rows.sort((a, b) => (a.doc_id < b.doc_id ? -1 : a.doc_id > b.doc_id ? 1 : 0));
 }
 
-/** The visible messages of one thread for the new views, oldest first (id_at, then id); empty ≡ missing. */
+/**
+ * The visible messages of one thread for the new views, oldest first (id_at, then id); empty ≡ missing. This is the
+ * §9.3.6 helper itself: `threadMessages(ctx, thread_id)` without the spaces that are message-only for the caller
+ * (the same eligibility as `threadsFor`, which `eligible()` narrows in SQL as well).
+ */
 export function messagesIn(ctx: AccessContext, threadId: string): MessageListRow[] {
-  return eligible(ctx, 'm.thread_id = ?', [threadId]);
+  const spaces = new Set(mailViewSpaceIds(ctx));
+  return threadMessages(ctx, threadId)
+    .filter((r) => spaces.has(r.space_id))
+    .sort((a, b) => (a.doc_id < b.doc_id ? -1 : a.doc_id > b.doc_id ? 1 : 0));
 }
 
 export interface ThreadGroup {
