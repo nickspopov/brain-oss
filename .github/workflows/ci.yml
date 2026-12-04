@@ -1,9 +1,10 @@
 name: CI
 
 on:
-  # Every branch push: a change is merged into main only after its branch is green.
+  # One run per change: pull requests run CI on their branch; main runs it again after each merge.
+  # (Running on every branch push as well doubled every PR's runs.)
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
 
 permissions:

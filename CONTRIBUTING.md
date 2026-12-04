@@ -75,7 +75,7 @@ Layer boundaries (adapters → ops → core → store → db) are enforced by ES
    the body. Anything users or operators will notice gets a line under "Unreleased" in [CHANGELOG.md](CHANGELOG.md).
 3. Check locally: `npm run ci` passes. If the change affects how the server behaves, also run it (`BRAIN_DEV=1`, a
    throwaway data directory, demo users such as alice and bob) and try the change by hand.
-4. Push the branch. CI runs on every branch push; wait for it to pass.
+4. Push the branch and open a pull request. CI runs on the pull request (and on main after the merge); wait for it to pass.
 5. Merge into `main`, fast-forward if possible, otherwise with a merge commit; push `main`, then delete the branch
    (`git push origin --delete fix/<topic>`). `main` is never force-pushed and published history is never rewritten.
 
