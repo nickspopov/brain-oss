@@ -3,14 +3,14 @@
 import { useState, type FormEvent } from 'react';
 import { api, ApiError } from '../api/client';
 import type { SessionPrincipal } from '../api/types';
+import { INPUT } from '../components/admin';
 import { BTN_PRIMARY } from '../components/edit';
 import { tx } from '../i18n';
+import { Avatar } from '../ui/Avatar';
+import { PageHead } from '../ui/PageHead';
 
 /** Same minimum as the server (core/password.ts MIN_PASSWORD_LENGTH). */
 export const MIN_PASSWORD_LENGTH = 12;
-
-const INPUT =
-  'w-full rounded-md border border-zinc-300 bg-white px-3 py-2 outline-none focus:border-sky-500 focus:ring-2 focus:ring-sky-500/30 dark:border-zinc-700 dark:bg-zinc-900';
 
 function changeErrorText(err: unknown): string {
   if (!(err instanceof ApiError)) return tx.errors.generic;
@@ -54,19 +54,22 @@ export function AccountPage({ principal }: { principal: SessionPrincipal }) {
   };
 
   return (
-    <div className="max-w-[720px] px-6 py-6 space-y-6">
-      <h1 className="text-xl font-semibold">{tx.account.title}</h1>
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-zinc-500">{tx.account.name}</dt>
-        <dd className="font-mono">{principal.name}</dd>
-      </dl>
+    <div className="lpage doc">
+      <PageHead title={tx.account.title} lede={tx.manage.account.lede} />
+      <div className="flex items-center gap-3">
+        <Avatar id={principal.name} name={principal.name} size="l" person={principal.kind === 'human'} />
+        <dl className="grid min-w-0 grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt className="text-text-3">{tx.account.name}</dt>
+          <dd className="min-w-0 font-mono break-all">{principal.name}</dd>
+        </dl>
+      </div>
       {/* One administrator concept: a muted line; superadmin once, on the owner's own account. */}
       {principal.role === 'superadmin' ? (
-        <p className="text-sm text-zinc-500">{tx.account.superadmin}</p>
+        <p className="text-sm text-text-3">{tx.account.superadmin}</p>
       ) : (
-        principal.admin && <p className="text-sm text-zinc-500">{tx.account.administrator}</p>
+        principal.admin && <p className="text-sm text-text-3">{tx.account.administrator}</p>
       )}
-      <form onSubmit={submit} className="space-y-4 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800" aria-labelledby="account-password">
+      <form onSubmit={submit} className="box space-y-4" aria-labelledby="account-password">
         <h2 id="account-password" className="font-semibold">
           {tx.account.changePassword}
         </h2>
@@ -83,7 +86,7 @@ export function AccountPage({ principal }: { principal: SessionPrincipal }) {
             {tx.account.next}
           </label>
           <input id="account-new" type="password" autoComplete="new-password" required maxLength={1024} value={next} onChange={(e) => setNext(e.target.value)} className={INPUT} aria-describedby="account-hint" />
-          <p id="account-hint" className="text-xs text-zinc-500">
+          <p id="account-hint" className="text-xs text-text-3">
             {tx.account.hint(MIN_PASSWORD_LENGTH)}
           </p>
         </div>
@@ -94,12 +97,12 @@ export function AccountPage({ principal }: { principal: SessionPrincipal }) {
           <input id="account-repeat" type="password" autoComplete="new-password" required maxLength={1024} value={repeat} onChange={(e) => setRepeat(e.target.value)} className={INPUT} />
         </div>
         {error && (
-          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
+          <p role="alert" className="text-sm text-err">
             {error}
           </p>
         )}
         {done && (
-          <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">
+          <p role="status" className="text-sm text-ok">
             {done}
           </p>
         )}

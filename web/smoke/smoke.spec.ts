@@ -125,7 +125,20 @@ test('login, spaces, tree, read, search', async ({ page }, info) => {
 
   // Search is reached from the shell: the sidebar's Find (⌘K) on desktop, the Search tab on the phone.
   if (isPhone(info)) await tabs.getByRole('link', { name: 'Search' }).click();
-  else await sidebar.getByRole('button', { name: /^Search or jump to/ }).click();
+  else {
+    // Desktop (W10): Find opens the ⌘K palette; its footer leads to the document text search.
+    await sidebar.getByRole('button', { name: /^Search or jump to/ }).click();
+    const palette = page.getByRole('dialog', { name: 'Search or jump to' });
+    await expect(palette).toBeVisible();
+    await a11y(page, 'palette');
+    await palette.getByRole('combobox', { name: 'Search or jump to' }).fill('welcome');
+    await expect(palette.getByRole('option', { name: /Welcome|welcome/ }).first()).toBeVisible();
+    await palette.getByRole('combobox', { name: 'Search or jump to' }).press('Escape');
+    await expect(palette).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+k');
+    await expect(palette).toBeVisible();
+    await palette.getByRole('link', { name: /^Search document text/ }).click();
+  }
   await expect(page).toHaveURL(/\/search/);
   await page.getByRole('main').getByRole('searchbox', { name: 'Query' }).fill('knowledge');
   await page.getByRole('main').getByRole('searchbox', { name: 'Query' }).press('Enter');
@@ -179,11 +192,15 @@ test('issue a token shown once', async ({ page }, info) => {
 
 test('connect agent: bundle once, Connected only after the agent calls, negative probe', async ({ page }, info) => {
   const s = state();
-  await login(page, '/admin/agents');
+  await login(page, '/manage/agents');
   await page.getByRole('link', { name: 'Connect agent' }).click();
   await page.getByLabel('Display name').fill(`Smoke ${info.project.name}`);
   await page.getByLabel('Handle').fill(`smoke-connect-${info.project.name}`);
+  // Three steps (W10): Who is it → What may it see (with the form-only summary) → Hand it over.
+  await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('checkbox', { name: /^Shared/ }).check();
+  await expect(page.getByLabel('You are granting')).toContainText('Shared as Viewer');
+  await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('button', { name: 'Create and show the config' }).click();
   const token = (await page.getByLabel('Brain token').textContent()) ?? '';
   expect(token).toMatch(/^brn_/);
@@ -250,10 +267,14 @@ test('export a space and download the archive', async ({ page }) => {
 });
 
 test('audit under Advanced', async ({ page }) => {
+  // W10: /admin/audit is Manage → What did … do?, grouped; "Show every call" is the entries table.
   await login(page, '/admin/audit');
+  await expect(page.getByRole('region', { name: 'Audit groups' })).toBeVisible();
+  await a11y(page, 'audit grouped');
+  await page.getByRole('button', { name: /Show every call/ }).click();
   await expect(page.getByTestId('audit-entry').first()).toBeVisible();
-  await page.getByLabel('Operation').fill('write');
-  await page.getByRole('button', { name: 'Find' }).click();
+  await page.getByRole('combobox', { name: 'Operation' }).fill('write');
+  await page.getByRole('option', { name: /^write/ }).first().click();
   await expect(page).toHaveURL(/op=write/);
   await expect(page.getByTestId('audit-entry').first()).toContainText('write');
   await a11y(page, 'audit');

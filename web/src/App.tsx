@@ -2,7 +2,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router';
 import { api } from './api/client';
 import type { SessionPrincipal } from './api/types';
-import { tx } from './i18n';
 import { proposalTarget, redirectTarget } from './lib/redirects';
 import { routes } from './lib/routes';
 import { AccountPage } from './pages/AccountPage';
@@ -24,16 +23,17 @@ import { PeoplePage } from './pages/people/PeoplePage';
 import { PersonConversationsPage } from './pages/people/PersonConversationsPage';
 import { PersonPage } from './pages/people/PersonPage';
 import { ThreadPage } from './pages/thread/ThreadPage';
-import { ExplainRedirect, GroupsAdminPage } from './pages/admin/AccessAdmin';
-import { AuditAdminPage } from './pages/admin/AuditAdmin';
-import { ConnectAgentPage } from './pages/admin/ConnectAgent';
-import { PrincipalAdminPage, PrincipalsAdminPage } from './pages/admin/PrincipalsAdmin';
-import { SettingsAdminPage } from './pages/admin/SettingsAdmin';
+import { AccessPage } from './pages/manage/Access';
+import { PrincipalAdminPage, PrincipalsAdminPage } from './pages/manage/AgentsAdmin';
+import { AuditPage } from './pages/manage/Audit';
+import { ConnectAgentPage } from './pages/manage/Connect';
+import { GroupsAdminPage } from './pages/manage/Groups';
+import { ManageLayout } from './pages/manage/ManageLayout';
+import { SettingsAdminPage } from './pages/manage/Settings';
+import { PaletteHost } from './palette/Palette';
 import { useSession } from './session';
 import { AppShell } from './ui/AppShell';
 import { ErrorView, NotFound, Spinner } from './ui/InlineError';
-import { PageHead } from './ui/PageHead';
-import { TaskList } from './ui/TaskList';
 
 /**
  * /proposals/:id redirects to Read's `?proposal=` (lib/redirects.ts, the row marked `pending: 'W8'`) once Read shows
@@ -62,14 +62,21 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<Navigate to="/" replace />} />
-      <Route element={<AppShell principal={principal} />}>
+      <Route
+        element={
+          // The ⌘K palette (W10) over every screen of the shell.
+          <PaletteHost principal={principal}>
+            <AppShell principal={principal} />
+          </PaletteHost>
+        }
+      >
         {/* Today: the waiting list (W7, spec §6). */}
         <Route index element={<TodayPage principal={principal} />} />
         <Route path="activity" element={<ActivityRoute principal={principal} />} />
         <Route path="library" element={<SpacesPage />} />
         <Route path="library/homes" element={<SpacesPage />} />
         <Route path="library/archived" element={<SpacesPage />} />
-        <Route path="search" element={<SearchPage />} />
+        <Route path="search" element={<SearchPage principal={principal} />} />
         <Route path="inbox" element={<InboxPage />} />
         <Route path="c/:thread" element={<ThreadPage principal={principal} />} />
         <Route path="export" element={<ExportPage />} />
@@ -88,15 +95,20 @@ export function App() {
         <Route path="people/:name" element={<PersonPage principal={principal} />} />
         <Route path="people/:name/conversations" element={<PersonConversationsPage principal={principal} />} />
         <Route path="manage" element={adminOnly}>
-          <Route index element={<ManageInterim />} />
-          <Route path="connect" element={<ConnectAgentPage />} />
-          <Route path="audit" element={<AuditAdminPage />} />
-          <Route path="access" element={<ExplainRedirect />} />
-          <Route path="agents/:name/:tab" element={<PrincipalAdminPage />} />
-          <Route path="groups" element={<GroupsAdminPage />} />
+          {/* Manage (W10): the task list beside the task; /manage itself opens the first task on desktop. */}
+          <Route element={<ManageLayout />}>
+            <Route index element={null} />
+            <Route path="connect" element={<ConnectAgentPage />} />
+            <Route path="audit" element={<AuditPage />} />
+            <Route path="access" element={<AccessPage />} />
+            <Route path="agents" element={<PrincipalsAdminPage />} />
+            <Route path="agents/:name" element={<PrincipalAdminPage />} />
+            <Route path="agents/:name/:tab" element={<PrincipalAdminPage />} />
+            <Route path="groups" element={<GroupsAdminPage />} />
+            <Route path="spaces/new" element={<NewSpacePage />} />
+            <Route path="settings" element={<SettingsAdminPage />} />
+          </Route>
           <Route path="spaces" element={<Navigate to={routes.library()} replace />} />
-          <Route path="spaces/new" element={<NewSpacePage />} />
-          <Route path="settings" element={<SettingsAdminPage />} />
           <Route path="*" element={<NotFound />} />
         </Route>
         {/* v0.4.1 addresses (spec §2.2, lib/redirects.ts). */}
@@ -108,10 +120,6 @@ export function App() {
         <Route path="new-space" element={<LegacyRedirect />} />
         <Route path="admin" element={adminOnly}>
           <Route index element={<LegacyRedirect />} />
-          {/* Pending W10 (lib/redirects.ts): the administrators' list and overview stay at their old addresses until
-              Manage has them; /people and /people/:name are People & agents (W9). */}
-          <Route path="agents" element={<PrincipalsAdminPage />} />
-          <Route path="agents/:name" element={<PrincipalAdminPage />} />
           <Route path="*" element={<LegacyRedirect />} />
         </Route>
         <Route path="*" element={<NotFound />} />
@@ -146,27 +154,6 @@ function ActivityRoute({ principal }: { principal: SessionPrincipal }) {
   const params = new URLSearchParams(useLocation().search);
   if (params.get('kind') === 'proposals' && params.has('status')) return <ProposalHistory />;
   return <ActivityPage principal={principal} />;
-}
-
-/** Manage until W10: the task list. Each task opens the existing administration screen. */
-function ManageInterim() {
-  const t = tx.shell.tasks;
-  const task = (to: string, icon: Parameters<typeof TaskList>[0]['groups'][number]['tasks'][number]['icon'], t: { name: string; description: string }) => ({ to, icon, ...t });
-  return (
-    <div className="page">
-      <PageHead title={tx.shell.manageTitle} lede={tx.shell.manageLede} />
-      <div style={{ marginTop: 'var(--s6)', maxWidth: 'var(--form-w)' }}>
-        <TaskList
-          label={tx.shell.manageTitle}
-          groups={[
-            { label: tx.shell.manageGroups.people, tasks: [task(routes.manage.connect(), 'plus', t.connect), task(routes.people(), 'people', t.people), task(routes.manage.groups(), 'people', t.groups)] },
-            { label: tx.shell.manageGroups.access, tasks: [task(routes.manage.access(), 'eye', t.access), task(routes.manage.audit(), 'pulse', t.audit)] },
-            { label: tx.shell.manageGroups.brain, tasks: [task(routes.manage.newSpace(), 'folder', t.newSpace), task(routes.library(), 'library', t.spaces), task(routes.manage.settings(), 'manage', t.settings)] },
-          ]}
-        />
-      </div>
-    </div>
-  );
 }
 
 export type { SessionPrincipal };

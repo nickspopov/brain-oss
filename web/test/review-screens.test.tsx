@@ -1,7 +1,7 @@
 // Screens on a stateful fake server: the proposal queue with diff and decision (including a stale one: only on top of the head seen),
 // space export, the audit view.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setFetch } from '../src/api/client';
@@ -19,7 +19,6 @@ class Fail {
 const T = '2026-11-14T10:00:00.000Z';
 type Session = { name: string; kind: string; trust: string; role: string; admin: boolean };
 const ALICE: Session = { name: 'alice', kind: 'human', trust: 'admin', role: 'superadmin', admin: true };
-const CAROL: Session = { name: 'carol', kind: 'human', trust: 'trusted', role: 'member', admin: false };
 
 const author = (name: string, trust: 'admin' | 'trusted' | 'limited' = 'trusted') => ({ name, kind: 'agent' as const, trust });
 
@@ -123,7 +122,6 @@ function Where() {
   const l = useLocation();
   return <span hidden data-testid="location">{l.pathname + l.search}</span>;
 }
-const where = () => screen.getByTestId('location').textContent;
 
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -178,71 +176,6 @@ describe('export', () => {
   });
 });
 
-const entry = (id: number, over: Partial<AuditEntry> = {}): AuditEntry => ({
-  id,
-  ts: T,
-  principal: 'alphabot',
-  token_id: 'TOK1',
-  via: 'mcp',
-  op: 'read',
-  outcome: 'ok',
-  space: 'shared',
-  doc_id: 'DOC1',
-  rev: 2,
-  request_id: null,
-  ip: '10.0.0.5',
-  detail: null,
-  ...over,
-});
 
-describe('audit (Advanced)', () => {
-  it('without the admin capability there is no audit screen and no admin call', async () => {
-    const s = server({ session: CAROL });
-    renderAt('/admin/audit');
-    expect(await screen.findByText('Not found.')).toBeTruthy();
-    expect(s.calls.some((c) => c.op.startsWith('admin_'))).toBe(false);
-  });
+// The audit tests (describe 'audit (Advanced)') moved to admin-screens.test.tsx, 'What did … do? (Audit)' (W10).
 
-  it('lists entries, filters by form and by clicking a value, pages by cursor', async () => {
-    const audit = [
-      entry(1, { op: 'search', detail: { query: 'plan', results: 3 } }),
-      entry(2, { principal: null, op: 'auth', outcome: 'unauthenticated', space: null, doc_id: null, token_id: null }),
-      ...Array.from({ length: 110 }, (_, n) => entry(10 + n, { principal: 'alice-helper', op: 'write' })),
-    ];
-    const s = server({ audit });
-    renderAt('/admin/audit');
-    const list = await screen.findByRole('region', { name: 'Audit entries' });
-    expect(await within(list).findAllByTestId('audit-entry')).toHaveLength(100);
-    expect(within(list).getByText('query: plan · results: 3')).toBeTruthy();
-    expect(within(list).getByText('not signed in')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
-    await waitFor(() => expect(within(list).getAllByTestId('audit-entry')).toHaveLength(112));
-    expect(s.of('admin_audit_query').at(-1)).toMatchObject({ cursor: '100' });
-
-    fireEvent.change(screen.getByLabelText('Who'), { target: { value: 'alphabot' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
-    await waitFor(() => expect(s.of('admin_audit_query').at(-1)).toEqual({ principal: 'alphabot', limit: 100 }));
-    const l2 = await screen.findByRole('region', { name: 'Audit entries' });
-    await waitFor(() => expect(within(l2).getAllByTestId('audit-entry')).toHaveLength(1));
-    fireEvent.click(within(l2).getByRole('button', { name: 'search' }));
-    await waitFor(() => expect(s.of('admin_audit_query').at(-1)).toEqual({ principal: 'alphabot', op: 'search', limit: 100 }));
-  });
-
-  it('time range goes to the server as ISO; Audit is in the sidebar (no admin tab bar)', async () => {
-    const s = server();
-    renderAt('/admin/audit');
-    const nav = await screen.findByRole('complementary', { name: 'Navigation' });
-    // UI v2 shell (W6): /admin/audit redirects to the Manage task; Manage is in the sidebar footer and lists Audit.
-    await waitFor(() => expect(where()).toBe('/manage/audit'));
-    expect(within(nav).getByRole('link', { name: 'Manage' }).getAttribute('href')).toBe('/manage');
-    expect(screen.queryByRole('navigation', { name: 'Administration' })).toBeNull();
-    fireEvent.change(screen.getByLabelText('From'), { target: { value: '2026-11-01T00:00' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Find' }));
-    await waitFor(() => expect(s.of('admin_audit_query').at(-1)).toEqual({ since: new Date('2026-11-01T00:00').toISOString(), limit: 100 }));
-    fireEvent.click(within(nav).getByRole('link', { name: 'Manage' }));
-    const audit = await within(await screen.findByRole('navigation', { name: 'Manage' })).findByRole('link', { name: /^What did … do\?/ });
-    expect(audit.getAttribute('href')).toBe('/manage/audit');
-    fireEvent.click(audit);
-    expect(await screen.findByRole('region', { name: 'Audit entries' })).toBeTruthy();
-  });
-});

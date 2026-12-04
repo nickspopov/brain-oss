@@ -1,15 +1,13 @@
-// Groups (a tab of People & agents). The Access matrix and "Through an agent's eyes" were removed:
-// their jobs are the space's Members tab and the agent's Access tab.
+// Groups (Manage → Groups, also a tab of Agents and people). The Access matrix and "Through an agent's eyes" were
+// removed: their jobs are the space's Members tab and Who can see… (pages/manage/Access.tsx).
 import { useQuery } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { Navigate, useSearchParams } from 'react-router';
 import { admin } from '../../api/client';
 import type { AdminGroup, AdminPrincipal } from '../../api/types';
 import { AdminFrame, CARD, Field, INPUT, useAdminMutation } from '../../components/admin';
-import { PeopleTabs } from './PrincipalsAdmin';
+import { PeopleTabs } from './AgentsAdmin';
 import { BTN, BTN_DANGER, BTN_PRIMARY, WriteError } from '../../components/edit';
 import { Badge, ErrorView, Spinner } from '../../components/ui';
-import { routes } from '../../lib/routes';
 import { tx } from '../../i18n';
 
 // ---------------------------------------------------------------- groups
@@ -20,8 +18,8 @@ export function GroupsAdminPage() {
   const groups = useQuery({ queryKey: ['admin', 'groups'], queryFn: admin.groupList });
   const principals = useQuery({ queryKey: ['admin', 'principals'], queryFn: () => admin.principalList(true) });
   return (
-    <AdminFrame title={tx.principals.title} tabs={<PeopleTabs active="groups" />}>
-      <p className="text-sm text-zinc-500">{tx.access.groupsIntro}</p>
+    <AdminFrame title={tx.access.groupsTitle} tabs={<PeopleTabs active="groups" />}>
+      <p className="text-sm text-text-3">{tx.access.groupsIntro}</p>
       <CreateGroup />
       {(groups.isPending || principals.isPending) && <Spinner />}
       {groups.isError && <ErrorView error={groups.error} />}
@@ -65,7 +63,7 @@ function CreateGroup() {
         {tx.access.createGroup}
       </button>
       {problem && (
-        <p role="alert" className="w-full text-sm text-red-700 dark:text-red-400">
+        <p role="alert" className="w-full text-sm text-err">
           {problem}
         </p>
       )}
@@ -109,16 +107,16 @@ function GroupCard({ g, principals }: { g: AdminGroup; principals: AdminPrincipa
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium">{g.name}</span>
         {g.system && <Badge>{tx.access.system}</Badge>}
-        {g.description && <span className="text-sm text-zinc-500">{g.description}</span>}
+        {g.description && <span className="text-sm text-text-3">{g.description}</span>}
       </div>
       <p className="text-sm">
-        <span className="text-zinc-500">{tx.access.membersPrefix}</span>
+        <span className="text-text-3">{tx.access.membersPrefix}</span>
         {g.members.length === 0
           ? tx.common.none
           : g.members.map((n, i) => (
               <span key={n}>
                 {i > 0 && ', '}
-                {disabled.has(n) ? <span className="text-zinc-400 line-through dark:text-zinc-500" title={tx.access.disabledMember}>{n}</span> : n}
+                {disabled.has(n) ? <span className="text-text-3 line-through" title={tx.access.disabledMember}>{n}</span> : n}
               </span>
             ))}
       </p>
@@ -160,14 +158,14 @@ function GroupCard({ g, principals }: { g: AdminGroup; principals: AdminPrincipa
                       {p.name}
                     </label>
                   ))}
-                {list.length === 0 && <span className="text-sm text-zinc-500">{tx.common.none}</span>}
+                {list.length === 0 && <span className="text-sm text-text-3">{tx.common.none}</span>}
               </div>
             </fieldset>
           ))}
           {disabledMembers.length > 0 && (
             <ul className="space-y-1" aria-label={tx.access.disabledMembers}>
               {disabledMembers.map((n) => (
-                <li key={n} className="flex items-center gap-2 text-sm text-zinc-400 dark:text-zinc-500">
+                <li key={n} className="flex items-center gap-2 text-sm text-text-3">
                   <span>{n}</span>
                   <button type="button" className="text-xs hover:underline" onClick={() => toggle(n, false)} aria-label={tx.access.removeDisabled(n)}>
                     {tx.access.disabledRemove}
@@ -189,14 +187,4 @@ function GroupCard({ g, principals }: { g: AdminGroup; principals: AdminPrincipa
       {error && <WriteError error={error} />}
     </li>
   );
-}
-
-// The Access matrix and "Through an agent's eyes" are gone from the UI:
-// a space's Members tab and an agent's Access tab do their job. Old links land there.
-
-/** `/admin/explain?principal=x` → that principal's Access tab; without one → People & agents. */
-export function ExplainRedirect() {
-  const [params] = useSearchParams();
-  const p = params.get('principal');
-  return <Navigate to={p ? routes.admin.principal(p, 'access') : routes.admin.principals()} replace />;
 }

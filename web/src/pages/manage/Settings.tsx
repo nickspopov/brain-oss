@@ -36,15 +36,15 @@ function ArchivedSpaces() {
         {tx.guideSettings.archived}
       </h2>
       {q.isError && <ErrorView error={q.error} />}
-      {q.data && archived.length === 0 && <p className="text-sm text-zinc-500">{tx.guideSettings.noArchived}</p>}
+      {q.data && archived.length === 0 && <p className="text-sm text-text-3">{tx.guideSettings.noArchived}</p>}
       {archived.length > 0 && (
-        <ul className="divide-y divide-zinc-200 border-y border-zinc-200 dark:divide-zinc-800 dark:border-zinc-800">
+        <ul className="divide-y divide-line border-y border-line">
           {archived.map((s) => (
             <li key={s.id} className="px-1 py-2 text-sm">
-              <Link to={routes.spaceSettings(s.slug)} className="font-medium text-sky-700 hover:underline dark:text-sky-400">
+              <Link to={routes.spaceSettings(s.slug)} className="font-medium text-accent hover:underline">
                 {s.name}
               </Link>
-              {s.description && <span className="ml-2 text-zinc-500">{s.description}</span>}
+              {s.description && <span className="ml-2 text-text-3">{s.description}</span>}
             </li>
           ))}
         </ul>
@@ -77,10 +77,10 @@ function GuideForm({ settings, saved, setSaved }: { settings: AdminSettings; sav
           }}
         />
       </Field>
-      {settings.guide_text_is_default && <p className="text-xs text-zinc-500">{tx.guideSettings.isDefault}</p>}
-      {tooLong && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{tx.guideSettings.tooLong(max)}</p>}
+      {settings.guide_text_is_default && <p className="text-xs text-text-3">{tx.guideSettings.isDefault}</p>}
+      {tooLong && <p role="alert" className="text-sm text-err">{tx.guideSettings.tooLong(max)}</p>}
       {save.isError && <ErrorView error={save.error} />}
-      {saved && <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">{tx.guideSettings.saved}</p>}
+      {saved && <p role="status" className="text-sm text-ok">{tx.guideSettings.saved}</p>}
       <div className="flex gap-2">
         <button type="submit" className={BTN_PRIMARY} disabled={save.isPending || tooLong}>
           {tx.guideSettings.save}

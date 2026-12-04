@@ -1,0 +1,43 @@
+/* ⌘K palette (spec §4 Palette, mock `palette`): the overlay and the result rows. The Search tab reuses the rows. Tokens only. */
+.scrim{position:fixed;inset:0;z-index:50;background:var(--scrim);display:flex;justify-content:center;align-items:flex-start;padding:calc(var(--s8) + var(--s7)) var(--s4) var(--s4);animation:pal-fade var(--dur-2) var(--ease)}
+.palette{width:min(var(--measure),100%);max-height:calc(100dvh - var(--s8) - var(--s7) - var(--s4));display:flex;flex-direction:column;background:var(--bg-overlay);border-radius:var(--r-lg);box-shadow:var(--shadow-pop);overflow:hidden;min-width:0}
+.palette .q{display:flex;align-items:center;gap:var(--s3);padding:var(--s3) var(--s4);border-bottom:1px solid var(--line);font:var(--t-read);color:var(--text);flex:none}
+.palette .q svg{color:var(--text-3);flex:none}
+.palette .q input{flex:1 1 0;min-width:0;background:none;border:0;outline:none;font:inherit;color:inherit}
+.palette .q input::placeholder{color:var(--text-3)}
+.palette .q input:focus-visible{box-shadow:none}
+.pal-list{overflow-y:auto;min-height:0;padding-bottom:var(--s2)}
+.pal-list .grp-h{font:var(--t-caption);color:var(--text-3);padding:var(--s3) var(--s4) var(--s1)}
+.pal-list .res{display:flex;align-items:center;gap:var(--s3);padding:var(--s2) var(--s3);margin:0 var(--s2);border-radius:var(--r-sm);min-width:0;color:var(--text)}
+.pal-list .res:hover{background:var(--fill-hover)}
+.pal-list .res.sel{background:var(--fill-accent)}
+/* --text-3 is AA only on the plain surfaces; on a tinted row (hover, selected; dark ≈ 3.5:1) meta and age take --text-2. */
+.pal-list .res:hover .me,.pal-list .res:hover .ag,.pal-list .res.sel .me,.pal-list .res.sel .ag{color:var(--text-2)}
+.pal-list .res>svg{color:var(--text-3);flex:none}
+.pal-list .res .b{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
+.pal-list .res .ti{font:var(--t-body);font-weight:500;color:var(--text)}
+.pal-list .res .me{font:var(--t-small);color:var(--text-3)}
+.pal-list .res .sn{font:var(--t-small);color:var(--text-2)}
+.pal-list .res mark{background:none;color:var(--accent);font-weight:600}
+.pal-list .res .ag{flex:none;font:var(--t-small);color:var(--text-3);white-space:nowrap;font-variant-numeric:tabular-nums}
+.pal-note{padding:var(--s4);font:var(--t-ui);color:var(--text-2)}
+.palette .foot{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);padding:var(--s2) var(--s4);border-top:1px solid var(--line);font:var(--t-caption);color:var(--text-2);background:var(--bg-sunken);flex:none}
+.palette .foot b{font-weight:600;color:var(--text)}
+.palette .foot .right{margin-left:auto;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
+/* Only the backdrop fades in; the dialog is opaque from the first frame, so its text never shows at reduced contrast. */
+@keyframes pal-fade{from{background-color:transparent}}
+@media (max-width:45em){
+  .scrim{padding:0;align-items:stretch}
+  .palette{width:100%;max-height:none;border-radius:0}
+  .palette .foot span{display:none}
+}
+/* The Search tab: the same rows as a page. */
+.search-page .pal-list{padding:0}
+.search-page .pal-list .res{margin:0}
+.search-page .pal-list .grp-h{padding-left:var(--s3)}
+.hits .hit{padding:var(--s3) var(--s4);min-width:0}
+.hits .ti{font:var(--t-title);color:var(--accent);overflow-wrap:anywhere}
+.hits .ti:hover{text-decoration:underline}
+.hits .pth{font:var(--t-small);font-family:var(--font-mono);color:var(--text-3)}
+.hits .sn{margin-top:var(--s1);font:var(--t-body);color:var(--text-2);overflow-wrap:anywhere}
+.hits .mt{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);margin-top:var(--s1);font:var(--t-small);color:var(--text-3)}

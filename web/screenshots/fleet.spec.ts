@@ -202,11 +202,40 @@ test('owner tour', async ({ page }, info) => {
     }, '/proposals');
     await visit('/proposals?status=accepted', 'proposals-decided', 'Old /proposals?status=accepted → the proposals by status (W7’s list; with a status All activity keeps it, W9).');
     await visit('/search?q=payout', 'search', 'Search “payout” across spaces.');
-    await visit('/admin/agents', 'agents', 'People & agents: the agents list.');
-    await visit('/admin/agents/coder', 'agent-page', 'An agent’s page (coder): overview.');
-    await visit('/admin/agents/coder/access', 'agent-access', 'An agent’s page → Access.');
-    await visit('/admin/agents/ext-oskar-agent', 'agent-external', 'The external agent.');
-    await visit('/admin/agents/old-indexer', 'agent-disabled', 'The disabled agent.');
+    // W10: the ⌘K palette (query and empty), the Search tab, Manage (task list, Connect step 2, Audit with a picker open).
+    await step('palette', 'The ⌘K palette with a query (W10): Documents (title · place · age · snippet), Conversations, People agents and spaces, Actions.', async () => {
+      await page.keyboard.press('ControlOrMeta+k');
+      const pal = page.getByRole('dialog', { name: 'Search or jump to' });
+      await pal.getByRole('combobox', { name: 'Search or jump to' }).fill('onb');
+      await expect(pal.getByRole('group', { name: 'Documents' })).toBeVisible();
+    }, doc('proj-atlas', 'round-2/retro-2026-11-28.md'));
+    await step('palette-empty', 'The ⌘K palette with an empty query (W10): recent documents and conversations, actions.', async () => {
+      await page.keyboard.press('ControlOrMeta+k');
+      await expect(page.getByRole('dialog', { name: 'Search or jump to' }).getByRole('listbox', { name: 'Results' })).toBeVisible();
+    }, '/');
+    await step('search-tab', 'The Search tab (W10): names and titles as you type (jump), then the document text (search).', async () => {
+      await page.getByRole('searchbox', { name: 'Query' }).fill('payout');
+      await expect(page.getByRole('main').getByRole('group', { name: 'Documents' })).toBeVisible();
+    }, '/search?q=payout');
+    await visit('/manage', 'manage', 'Manage (W10): the task list; on desktop the first task (Connect an agent) beside it.');
+    await step('connect-step2', 'Connect an agent, step 2 (W10): spaces and roles with the form-only summary “You are granting”.', async () => {
+      await page.getByLabel('Display name').fill('Designer B');
+      await page.getByRole('button', { name: 'Continue' }).click();
+      const spaces = page.getByRole('list', { name: '2. Spaces and roles' });
+      await spaces.getByRole('checkbox').nth(0).check();
+      await spaces.getByRole('checkbox').nth(1).check();
+      await expect(page.getByLabel('You are granting')).toBeVisible();
+    }, '/manage/connect');
+    await step('audit-picker', 'What did Coder do? (W10): the question with the Operation picker open, groups below, polling hidden.', async () => {
+      await expect(page.getByRole('region', { name: 'Audit groups' })).toBeVisible();
+      await page.getByRole('combobox', { name: 'Operation' }).fill('han');
+      await expect(page.getByRole('listbox', { name: 'Operation' })).toBeVisible();
+    }, '/manage/audit?principal=coder');
+    await visit('/manage/agents', 'agents', 'Manage → Agents and people (W10): the administrators’ list (was /admin/agents).');
+    await visit('/manage/agents/coder', 'agent-page', 'Manage → an agent (coder): overview and edit.');
+    await visit('/manage/agents/coder/access', 'agent-access', 'Manage → an agent → Access.');
+    await visit('/manage/agents/ext-oskar-agent', 'agent-external', 'Manage → the external agent.');
+    await visit('/manage/agents/old-indexer', 'agent-disabled', 'Manage → the disabled agent.');
     // W9 (for W11): People & agents, the agent / person page (both blocks; tabs below 1100 px), the thread.
     await visit('/people', 'people', 'People & agents (W9): Agents · Outside agents · People · Disabled; filter and pills.');
     await visit('/people/coder', 'person', 'Agent page (W9): hero, three facts, Conversations | Recent work (tabs on a phone).');
@@ -230,12 +259,14 @@ test('owner tour', async ({ page }, info) => {
       await page.getByRole('button', { name: 'Reply' }).click();
       await page.getByRole('textbox', { name: /^Reply to / }).fill('Thanks — it is green again on main.');
     }, '/people/coder/conversations');
-    await visit('/admin/groups', 'groups', 'Groups.');
-    await visit('/admin/audit', 'audit', 'Audit: newest rows (the owner’s own page loads in this tour come first).');
-    await visit('/admin/audit?principal=coder', 'audit-by-agent', 'Audit filtered by principal: “what did coder do”.');
+    await visit('/manage/groups', 'groups', 'Manage → Groups.');
+    await visit('/manage/audit', 'audit', 'What did … do? (W10): everyone, the last 7 days, grouped, polling hidden.');
+    await visit('/manage/audit?principal=coder&view=calls', 'audit-by-agent', 'What did Coder do? → Show every call (the 1.20 table).');
+    await visit('/manage/access?principal=coder', 'access', 'Manage → Who can see… (W10): what Coder can see and why.');
+    await visit('/account', 'account', 'Account (W10, restyled).');
     await visit('/s/proj-hive/members', 'space-members', 'Space → Members.');
     await visit('/s/proj-hive/settings', 'space-settings', 'Space → Settings.');
-    await visit('/admin/settings', 'admin-settings', 'Administration → Settings (archived spaces).');
+    await visit('/manage/settings', 'admin-settings', 'Manage → Settings (archived spaces).');
 
   }
 
