@@ -120,6 +120,12 @@ export interface UiWorld {
   grant(space: UiSpace, principal: UiName, role: Role, target?: { path?: string; docId?: string }): void;
   /** Archives old-space (by alice). */
   archiveOldSpace(): void;
+  /**
+   * Only for a world built with `deferDoraReceived`: seeds dora's received, unresolved handoff population (the older
+   * ones `received`, two due within 48 h) and the studio message's link to one of them, exactly as the default world
+   * has them. Until then `mail.doraReceived*`/`doraDue` are empty and `studioToDora` has no link.
+   */
+  seedDoraReceived?(): Promise<void>;
   /** Strings that must never reach bob: canaries, hidden ids, the hidden identity. */
   hiddenForBob(): string[];
 }
@@ -195,7 +201,15 @@ const DAY = 24 * 60 * 60 * 1000;
 export const DORA_SENT = 54;
 export const DORA_RECEIVED = 56;
 
-export async function buildUiWorld(h: Harness): Promise<UiWorld> {
+export interface UiWorldOptions {
+  /**
+   * Build everything except dora's received handoff population (and the studio link to it), so that a twin can be
+   * copied first (§9.4.1 T1: none in one world, > 50 in the other); then call `world.seedDoraReceived()`.
+   */
+  deferDoraReceived?: boolean;
+}
+
+export async function buildUiWorld(h: Harness, opts: UiWorldOptions = {}): Promise<UiWorld> {
   const core = h.core;
   const base = buildWorld(h);
   const alice = base.principals.alice;
@@ -343,19 +357,26 @@ export async function buildUiWorld(h: Harness): Promise<UiWorld> {
   // dora: > 50 received, unresolved, each its own thread (from alice and bob); the older ones (outside the newest 50)
   // carry status `received` as an import with that status leaves them, and dora never got their ids.
   const doraReceived: WMsg[] = [];
-  for (let i = 0; i < DORA_RECEIVED; i++) doraReceived.push(await send(i % 2 === 0 ? 'alice' : 'bob', 'dora', `For dora ${i}`, { space: 'handoff' }));
-  const doraReceivedOld = doraReceived.slice(0, DORA_RECEIVED - 50);
-  for (const m of doraReceivedOld) {
-    core.db.prepare('UPDATE handoff_messages SET received_rev = content_rev, received_at = ? WHERE doc_id = ?').run(core.now(), m.id);
-  }
-  // Sender-authored M1 fields (written by W3's handoff_send later): two older ones due within 48 h.
-  const doraDue = doraReceivedOld.slice(0, 2);
-  for (const [i, m] of doraDue.entries()) setMessageMeta(core.db, m.id, { options: null, due_at: core.now() + (12 + 12 * i) * 60 * 60 * 1000 });
+  const doraReceivedOld: WMsg[] = [];
+  const doraDue: WMsg[] = [];
+  const seedReceived = async (): Promise<void> => {
+    for (let i = 0; i < DORA_RECEIVED; i++) doraReceived.push(await send(i % 2 === 0 ? 'alice' : 'bob', 'dora', `For dora ${i}`, { space: 'handoff' }));
+    doraReceivedOld.push(...doraReceived.slice(0, DORA_RECEIVED - 50));
+    for (const m of doraReceivedOld) {
+      core.db.prepare('UPDATE handoff_messages SET received_rev = content_rev, received_at = ? WHERE doc_id = ?').run(core.now(), m.id);
+    }
+    // Sender-authored M1 fields (written by W3's handoff_send later): two older ones due within 48 h.
+    doraDue.push(...doraReceivedOld.slice(0, 2));
+    for (const [i, m] of doraDue.entries()) setMessageMeta(core.db, m.id, { options: null, due_at: core.now() + (12 + 12 * i) * 60 * 60 * 1000 });
+  };
+  if (!opts.deferDoraReceived) await seedReceived();
 
   // studio: alice → dora, linking one of the older handoff messages (item_links as W3's send would store it).
-  const studioLinkTarget = doraReceivedOld[2]!;
   const studioToDora = await send('alice', 'dora', 'Studio brief', { space: 'studio' });
-  insertItemLinks(core.db, studioToDora.id, [{ kind: 'message', id: studioLinkTarget.id }]);
+  const linkStudio = (): void => {
+    world.mail.studioLinkTarget = doraReceivedOld[2]!;
+    insertItemLinks(core.db, studioToDora.id, [{ kind: 'message', id: world.mail.studioLinkTarget.id }]);
+  };
 
   // old-indexer: wrote in proj-alpha and sent bob a message (above), then disabled.
   setDisabled(core, principals['old-indexer'], true);
@@ -387,7 +408,8 @@ export async function buildUiWorld(h: Harness): Promise<UiWorld> {
       doraReceivedOld,
       doraDue,
       studioToDora,
-      studioLinkTarget,
+      // Set by linkStudio (at once, or by seedDoraReceived in a deferred world).
+      studioLinkTarget: undefined as unknown as WMsg,
     },
     client,
     session: (name) => sessionLogin(h, name, name === 'alice' ? ALICE_PASSWORD : uiPassword(name)),
@@ -417,7 +439,17 @@ export async function buildUiWorld(h: Harness): Promise<UiWorld> {
       deniedRoot.id,
       deniedReply.id,
     ],
+    ...(opts.deferDoraReceived
+      ? {
+          async seedDoraReceived() {
+            if (doraReceived.length > 0) throw new Error('uiworld: dora’s received mail is already seeded');
+            await seedReceived();
+            linkStudio();
+          },
+        }
+      : {}),
   };
+  if (!opts.deferDoraReceived) linkStudio();
   return world;
 }
 

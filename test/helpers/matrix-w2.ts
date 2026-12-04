@@ -11,11 +11,12 @@ import { toAuthenticated, withCuratorFlag } from '../../src/core/tokens.js';
 import { listPins } from '../../src/store/pins.js';
 import { setMessageMeta } from '../../src/store/messagemeta.js';
 import { setReadMark } from '../../src/store/readmarks.js';
+import { linksFrom } from '../../src/store/itemlinks.js';
 import type { PrincipalRow } from '../../src/store/types.js';
-import type { Client, RawResponse } from './clients/index.js';
+import { makeClient, type Client, type RawResponse } from './clients/index.js';
 import { startHarness, type Harness } from './harness.js';
-import { allPageEnvelopes } from './twin.js';
-import { buildUiWorld, missingShape, type UiWorld } from './uiworld.js';
+import { allPageEnvelopes, cloneHarness } from './twin.js';
+import { buildUiWorld, DORA_RECEIVED, missingShape, sessionLogin, uiPassword, type UiWorld } from './uiworld.js';
 
 const MIN = 60 * 1000;
 /** The four 1.21 fields of `spaces` (§9.2). */
@@ -137,6 +138,104 @@ export function w2Matrix() {
     await env.h?.close();
   }
 
+  /** dora's T1 twin: no received handoff population in one world, more than 50 in the other (see the dora cell). */
+  async function noneVersusMany(): Promise<void> {
+    const nh = await startHarness();
+    let twin: Harness | undefined;
+    try {
+      const nu = await buildUiWorld(nh, { deferDoraReceived: true });
+      // Common visible rows of dora's (both worlds, same ids): a second studio message and two read marks.
+      const studio2 = (await nu.client('alice').call<{ message: { id: string } }>('handoff_send', { to: 'dora', title: 'Studio follow-up', body: 'y', space: 'studio' })).message;
+      for (const path of ['dora-a.md', 'dora-b.md']) {
+        const d = (await nu.client('alice').call<{ doc: { id: string } }>('write', { space: 'recipes', path, content: `# ${path}\n`, message: 'seed' })).doc;
+        setReadMark(nh.core.db, nu.principals.dora.id, d.id, 1, nh.clock.now());
+      }
+      twin = await cloneHarness(nh);
+      await nu.seedDoraReceived!();
+      // The fixture: 0 versus > 50 unresolved handoff messages to dora, the older ones received, two due within 48 h.
+      const population = (db: Harness['core']['db']) =>
+        db
+          .prepare(
+            `SELECT count(*) AS n, sum(received_rev IS NOT NULL) AS received, sum(doc_id IN (SELECT doc_id FROM message_meta WHERE due_at <= ?)) AS due
+             FROM handoff_messages WHERE recipient_id = ? AND doc_id IN (SELECT id FROM documents WHERE space_id = ?) AND resolution IS NULL`,
+          )
+          .get(nh.clock.now() + 48 * 60 * MIN, nu.principals.dora.id, nu.spaces.handoff.id) as { n: number; received: number | null; due: number | null };
+      expect(population(twin.core.db)).toEqual({ n: 0, received: null, due: null });
+      expect(population(nh.core.db)).toEqual({ n: DORA_RECEIVED, received: DORA_RECEIVED - 50, due: 2 });
+      expect(DORA_RECEIVED).toBeGreaterThan(50);
+      expect(linksFrom(nh.core.db, nu.mail.studioToDora.id)).toEqual([{ kind: 'message', id: nu.mail.studioLinkTarget.id }]);
+      expect(linksFrom(twin.core.db, nu.mail.studioToDora.id)).toEqual([]);
+      vi.useFakeTimers({ toFake: ['Date'] });
+      try {
+        twin.clock.advance(nh.clock.now() - twin.clock.now());
+        const worlds = [
+          { h: nh, token: nu.client('dora'), session: await sessionLogin(nh, 'dora', uiPassword('dora')) },
+          { h: twin, token: makeClient('rest', twin, nu.tokens.dora), session: await sessionLogin(twin, 'dora', uiPassword('dora')) },
+        ];
+        const studio = nu.mail.studioToDora;
+        const views: [string, Record<string, unknown>][] = [
+          ['today', {}],
+          ['today', { limit: 1 }],
+          ['recents', {}],
+          ['recents', { limit: 1 }],
+          ['conversations', {}],
+          ['conversations', { limit: 1 }],
+          ['conversations', { space: 'handoff' }],
+          ['conversations', { space: 'studio' }],
+          ['conversations', { state: 'open' }],
+          ['conversations', { state: 'waiting' }],
+          ['conversations', { participant: 'alice' }],
+          ['conversations', { match: 'dora' }],
+          ['conversation_get', { id: studio.id }],
+          ['conversation_get', { thread_id: studio.thread_id, limit: 1 }],
+          ['conversation_get', { id: nu.mail.doraSent[10]!.id }],
+          ['digest', { tz: 'UTC' }],
+          ['jump', { query: 'dora' }],
+          ['jump', { query: 'For dora', limit: 10 }],
+          ['jump', { query: 'Studio', limit: 10 }],
+        ];
+        for (const [op, input] of views) {
+          for (const cred of ['token', 'session'] as const) {
+            const here = await allPageEnvelopes(worlds[0]![cred], op, input);
+            const there = await allPageEnvelopes(worlds[1]![cred], op, input);
+            expect(here, `dora ${cred} ${op} ${JSON.stringify(input)}: none ≡ many`).toEqual(there);
+            if (op === 'today' || op === 'recents' || op === 'conversations') expect(here[0]!.status, `${op} ${JSON.stringify(input)}`).toBe(200);
+            for (const m of nu.mail.doraReceived) expect(JSON.stringify(here), `${op} lists ${m.title}`).not.toContain(m.id);
+          }
+        }
+        // The visible controls: dora's studio messages are on today, her marks on recents, the studio thread opens.
+        const todayItems = (await worlds[0]!.token.call<TodayOut>('today', {})).items;
+        expect(todayItems.map((i) => i.id).sort()).toEqual([studio.id, studio2.id].sort());
+        for (const i of todayItems) expect(Object.hasOwn(i, 'related'), i.id).toBe(false);
+        // Links: the studio message's related arrays — read (legacy op, new field) and conversation_get — equal and empty.
+        for (const w of worlds) {
+          const read = await w.session.call<{ handoff?: Record<string, unknown> }>('read', { id: studio.id });
+          expect(read.handoff).toMatchObject({ id: studio.id });
+          expect(Object.hasOwn(read.handoff!, 'related')).toBe(false);
+          const conv = await w.token.call<{ related: unknown[]; related_more: number; related_docs: unknown[]; related_docs_more: number }>('conversation_get', { id: studio.id });
+          expect([conv.related, conv.related_more, conv.related_docs, conv.related_docs_more]).toEqual([[], 0, [], 0]);
+        }
+        // Legacy inbox: each world against its own mail (never across the two): the handoff rows dora is the
+        // recipient of in that world's store, the newest 50 shown, `more` from that world's count.
+        for (const w of worlds) {
+          const inbox = await w.token.call<{ messages: { id: string }[]; more: boolean }>('handoff_inbox', { space: 'handoff' });
+          const mine = w.h.core.db
+            .prepare('SELECT doc_id FROM handoff_messages WHERE recipient_id = ? AND doc_id IN (SELECT id FROM documents WHERE space_id = ?) AND resolution IS NULL')
+            .all(nu.principals.dora.id, nu.spaces.handoff.id)
+            .map((r) => (r as { doc_id: string }).doc_id);
+          expect(inbox.messages.length).toBe(Math.min(50, mine.length));
+          for (const m of inbox.messages) expect(mine).toContain(m.id);
+          expect(inbox.more).toBe(mine.length > 50);
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    } finally {
+      await twin?.close();
+      await nh.close();
+    }
+  }
+
   /** In this order, on one world, before `archiveCells`. */
   const cells = {
     'today × proj-beta: no item; counts and cursor presence unchanged by proj-beta proposals': async () => {
@@ -144,11 +243,37 @@ export function w2Matrix() {
       const before = await today(bob, { limit: 3 });
       noLeak(JSON.stringify(before), 'today');
       expect(before.items.some((i) => i.id === u.docs.gammaProposal)).toBe(false);
+      // Every page of bob's list (short pages, each continuation followed with bob's own credential).
+      const pagesBefore = await allToday(bob, 3);
+      noLeak(JSON.stringify(pagesBefore), 'today pages (before)');
+      expect(pagesBefore.length, 'bob’s today spans several pages').toBeGreaterThan(2);
+      // A visible proposal sits on a later page, so a substitution there is in reach of the comparison below.
+      const laterIds = pagesBefore.slice(1).flatMap((p) => p.items.map((i) => i.id));
+      expect(laterIds, 'a visible proposal on a later page').toContain(u.docs.oldProposal);
+      const proposals: string[] = [];
       for (let i = 0; i < 4; i++) {
-        await u.client('gammabot').call('write', { space: 'proj-beta', path: `review/extra-${i}.md`, content: `# Extra ${u.canary.gammaWord}\n`, message: 'proposal' });
+        const w = await u.client('gammabot').call<{ status: string; proposal?: { id: string }; doc?: unknown }>('write', { space: 'proj-beta', path: `review/extra-${i}.md`, content: `# Extra ${u.canary.gammaWord}\n`, message: 'proposal' });
+        // The perturbation is a proposal (not a committed document): routed to review, with its own id.
+        expect(w.status, `write ${i}`).toBe('proposed');
+        expect(w.proposal?.id, `write ${i}`).toBeDefined();
+        proposals.push(w.proposal!.id);
       }
+      expect(new Set(proposals).size).toBe(4);
+      // Positive control: the proposals are real and open, and alice (superadmin) has them to decide.
+      for (const id of proposals) {
+        expect((await u.client('alice').call<{ proposal: { id: string; status: string } }>('proposal_get', { id })).proposal).toMatchObject({ id, status: 'open' });
+      }
+      const alicesToday = (await allToday(u.client('alice'), 200)).flatMap((p) => p.items.map((i) => i.id));
+      expect(alicesToday).toEqual(expect.arrayContaining(proposals));
       const after = await today(bob, { limit: 3 });
       expect(strip(after)).toBe(strip(before));
+      const pagesAfter = await allToday(bob, 3);
+      const text = JSON.stringify(pagesAfter);
+      noLeak(text, 'today pages');
+      for (const id of proposals) expect(text, id).not.toContain(id);
+      // Item for item, in order, on every page; counts and cursor presence per page.
+      expect(pagesAfter.map((p) => p.items.map((i) => i.id))).toEqual(pagesBefore.map((p) => p.items.map((i) => i.id)));
+      expect(pagesAfter.map(strip)).toEqual(pagesBefore.map(strip));
     },
     'today × thread between two others: the alice-helper → alphabot message is absent': async () => {
       const { u, bob } = env;
@@ -228,6 +353,12 @@ export function w2Matrix() {
       } finally {
         vi.useRealTimers();
       }
+      // T1 (§9.4.1, round 3 N2) proper — none versus many: a world built without dora's received handoff population is
+      // copied (every common row keeps its id), then only the original gets it (> 50 unresolved, the older ones
+      // `received`, two due within 48 h, and the studio message's link to one of them). With the clock held still,
+      // every new view of dora's — and the related links — is equal across the two worlds; her legacy inbox is checked
+      // only against each world's own mail (it legitimately differs).
+      await noneVersusMany();
     },
     'today × old-indexer: its message to bob stays listed; a call with its token → 401': async () => {
       const { u, bob } = env;
@@ -283,7 +414,15 @@ export function w2Matrix() {
     },
     'recents × ext-carol / erin: not_found': async () => {
       const { u } = env;
-      for (const who of ['ext-carol', 'erin'] as const) expect((await u.client(who).raw('recents', {})).status, who).toBe(404);
+      for (const who of ['ext-carol', 'erin'] as const) {
+        const c = u.client(who);
+        const r = await c.raw('recents', {});
+        expect(r.status, who).toBe(404);
+        // The unknown-op answer itself (status, code, text, body), not just its status.
+        expect(missingShape(r), who).toBe(missingShape(await c.raw('no_such_op', {})));
+      }
+      const erin = await u.session('erin');
+      expect(missingShape(await erin.raw('recents', { limit: 3 })), 'erin (session)').toBe(missingShape(await erin.raw('no_such_op', {})));
     },
     'recents × old-indexer: 401': async () => {
       const { u } = env;
