@@ -4,7 +4,7 @@
 // curation_unsorted_list's output against the 1.20 handler after the extraction of `unsortedRows`.
 import { Client as SdkClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { removeGrant, setGrant } from '../../src/core/grants.js';
 import { createGroup, setGroupMembers } from '../../src/core/groups.js';
@@ -24,6 +24,7 @@ import type { PrincipalRow, Role, SpaceRow } from '../../src/store/types.js';
 import { makeClient, type Client, type RawResponse } from '../helpers/clients/index.js';
 import { buildWorld, type World } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
+import { allPageEnvelopes } from '../helpers/twin.js';
 import { buildUiWorld, missingShape, type UiWorld } from '../helpers/uiworld.js';
 
 const MIN = 60 * 1000;
@@ -172,6 +173,13 @@ describe('space_pin (§9.3.2)', () => {
     expect({ effect: op.effect, requires: op.requires, expose: op.expose }).toEqual({ effect: 'write', requires: 'human', expose: ['rest'] });
     expect(Object.keys((op.input as unknown as { shape: Record<string, unknown> }).shape).sort()).toEqual(['before', 'pinned', 'space']);
     expect(await s.b.call('space_pin', { space: 'shared', pinned: false })).toEqual({ space: 'shared', pinned: false });
+    // Nothing is replayed, so nothing claims replay: the explicit opt-out, and OpenAPI does not advertise idempotency.
+    expect({ idempotent: op.idempotent, replay: op.replay }).toEqual({ idempotent: false, replay: false });
+    const bobToken = issueToken(s.h.core, s.bob.id, { label: 'bob openapi', createdBy: s.w.principals.alice.id }).token;
+    const oa = await fetch(`${s.h.url}/api/v1/openapi.json`, { headers: { authorization: `Bearer ${bobToken}` } });
+    const post = ((await oa.json()) as { paths: Record<string, { post: Record<string, unknown> }> }).paths['/api/v1/ops/space_pin']!.post;
+    expect(post['x-brain-effect']).toBe('write');
+    expect(post['x-brain-idempotent']).toBe(false);
   });
 
   it('spaces shows pinned and a dense pin_order; before places the pin, re-pinning moves it, unpinning closes the gap', async () => {
@@ -595,13 +603,33 @@ describe('matrix on the W1 world: today, space_pin, recents, spaces fields', () 
     // The 1.20 inbox keeps its surface: dora still has her handoff mail there.
     const inbox = await dora.call<{ messages: { id: string }[] }>('handoff_inbox', {});
     expect(inbox.messages.length).toBeGreaterThan(1);
-    // T1 twin (§9.4.1, round 3 N2): more received, unresolved handoff mail (two due within 48 h) changes nothing.
-    const before = await today(dora, { limit: 1 });
-    for (let i = 0; i < 6; i++) {
-      const m = (await u.client('alice').call<{ message: { id: string } }>('handoff_send', { to: 'dora', title: `Extra for dora ${i}`, body: 'x', space: 'handoff' })).message;
-      if (i < 2) setMessageMeta(h.core.db, m.id, { options: null, due_at: h.clock.now() + 3 * 60 * MIN });
+    // T1 twin (§9.4.1, round 3 N2), as whole HTTP envelopes (status, the API's headers, the whole body including any
+    // legacy hint, every continuation; only cursor values masked), the clock held still: dora already has > 50
+    // pending Guest messages; more received, unresolved handoff mail (two due within 48 h) changes no byte.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const session = await u.session('dora');
+      const envelopes = async () => ({
+        token: await allPageEnvelopes(dora, 'today', {}),
+        tokenPaged: await allPageEnvelopes(dora, 'today', { limit: 1 }),
+        session: await allPageEnvelopes(session, 'today', { limit: 1 }),
+        recents: await allPageEnvelopes(dora, 'recents', {}),
+      });
+      const before = await envelopes();
+      for (let i = 0; i < 6; i++) {
+        const m = (await u.client('alice').call<{ message: { id: string } }>('handoff_send', { to: 'dora', title: `Extra for dora ${i}`, body: 'x', space: 'handoff' })).message;
+        if (i < 2) setMessageMeta(h.core.db, m.id, { options: null, due_at: h.clock.now() + 3 * 60 * MIN });
+      }
+      expect(await envelopes()).toEqual(before);
+      for (const e of Object.values(before).flat()) {
+        expect(e.status).toBe(200);
+        expect(e).not.toHaveProperty('body.handoff');
+      }
+      expect(before.token).toHaveLength(1);
+      expect(JSON.stringify(before.token[0]!.body)).toContain(u.mail.studioToDora.id);
+    } finally {
+      vi.useRealTimers();
     }
-    expect(strip(await today(dora, { limit: 1 }))).toBe(strip(before));
   });
 
   it('today × old-indexer: its message to bob stays listed; a call with its token → 401', async () => {

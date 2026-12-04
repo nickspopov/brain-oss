@@ -3,7 +3,7 @@
 // the caller already receives (§9.0.2b); every count, rank, bucket and cursor is computed over the eligible
 // (visible) set only (§9.0.2c); mail in a space where the caller is message-only (Guest, external) is removed before
 // anything is computed (§9.0.2g).
-import { linksFrom, type ItemLink } from '../store/itemlinks.js';
+import { linksFrom } from '../store/itemlinks.js';
 import { messageMetaOf, type MessageMeta } from '../store/messagemeta.js';
 import { readMarksOf } from '../store/readmarks.js';
 import { getDocLocation } from '../store/documents.js';
@@ -26,6 +26,7 @@ import { boxMessages, getMessage, statusOf, visibleMessage, type MessageListRow,
 import { homeOwners } from './pins.js';
 import { getProposal } from './proposals.js';
 import { proposalOut } from './proposalview.js';
+import { relatedOut, resolveAll, type RelatedOut } from './related.js';
 import { unsortedRows } from './unsorted.js';
 import { todayVisit, type Visit } from './visits.js';
 
@@ -243,43 +244,20 @@ function allVisibleProposals(ctx: AccessContext, status: 'open' | 'accepted' | '
   }
 }
 
-export interface RelatedOut {
-  kind: 'message' | 'doc';
-  id: string;
-  title: string;
-}
+export type { RelatedOut };
 
 /**
- * The related resolver for a reader (§9.2), local to Today until W3's `src/core/related.ts` lands (swap point: this
- * function and `resolveTargets`; one call site, `messageItem`). The exact source comes first: unless the source
- * message is visible to the caller (`visibleMessage`) in a space where its mail may be shown, its links are never
- * read and the answer is `undefined`. Then each target: its space from the location only — any target in a space
- * that is message-only for the caller is dropped before anything else is read; then a message (or a document backed
- * by a message) through `visibleMessage`, a plain document through `requireDoc(…, 'read')`, live only. Failed
- * targets are dropped silently, in stored order, with no count.
+ * `related` of a message as Today shows it (§9.2). The exact source comes first: unless the source message is visible
+ * to the caller (`visibleMessage`) in a space where its mail may be shown, its links are never read and the answer is
+ * `undefined`. Then the stored links go through W3's resolver (`resolveAll`, core/related.ts) — the one resolver that
+ * `handoff_inbox`, `read` and the conversations use: targets in a message-only space dropped first, messages through
+ * `visibleMessage`, plain documents through `requireDoc(…, 'read')`, live only; failed targets dropped silently, in
+ * stored order, with no count.
  */
 export function relatedOf(ctx: AccessContext, sourceId: string): RelatedOut[] | undefined {
   const source = visibleMessage(ctx, sourceId);
   if (!source || !mailSpaceEligible(ctx, source.space_id)) return undefined;
-  return resolveTargets(ctx, linksFrom(ctx.core.db, sourceId));
-}
-
-function resolveTargets(ctx: AccessContext, links: readonly ItemLink[]): RelatedOut[] {
-  const out: RelatedOut[] = [];
-  for (const l of links) {
-    const space = spaceOfDoc(ctx, l.id);
-    if (!space || isMessageOnly(ctx, space)) continue;
-    if (getMessage(ctx.core.db, l.id)) {
-      const m = visibleMessage(ctx, l.id);
-      if (m) out.push({ kind: 'message', id: l.id, title: m.title });
-      continue;
-    }
-    if (l.kind === 'message') continue;
-    const doc = exactDoc(ctx, l.id);
-    // Hidden, trashed or missing: dropped with no remnant.
-    if (doc) out.push({ kind: 'doc', id: l.id, title: doc.title });
-  }
-  return out;
+  return resolveAll(ctx, linksFrom(ctx.core.db, sourceId)).map(relatedOut);
 }
 
 // --- the op ---------------------------------------------------------------------------------------------------------

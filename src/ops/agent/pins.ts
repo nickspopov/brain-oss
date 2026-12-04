@@ -20,9 +20,11 @@ export const spacePinOp = defineOp({
   requires: 'human',
   expose: ['rest'],
   featureSet: 'brain.write',
-  // defineOp requires write operations to be marked idempotent; the input has no request_id (strict), so execute
-  // never stores or replays a response for this operation.
-  idempotent: true,
+  // A set operation: no request_id (strict input), nothing stored or replayed, so not advertised as idempotent. The
+  // explicit opt-out of defineOp's every-write-is-idempotent rule (the registry test allows only this op).
+  idempotent: false,
+  replay: false,
+  peopleOnlyUi: true,
   handler: (ctx, input) => pinSpace(writeCtx(ctx, 'space_pin', undefined), input.space, input.pinned, input.before),
   isolation: {
     kind: 'inputs',

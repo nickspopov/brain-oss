@@ -93,6 +93,13 @@ export interface OpDef<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.
    * keep their 1.20 behaviour.
    */
   peopleOnlyUi?: true;
+  /**
+   * `false`: the one explicit opt-out from request_id replay for a write. Every other write is idempotent (accepts
+   * `request_id`, stores and replays its response). An opted-out write is a set operation whose repeat has the same
+   * end state (`space_pin`, spec §9.3.2): `idempotent: false`, no `request_id` in its input, nothing stored, and
+   * OpenAPI shows `x-brain-idempotent: false`. Checked by defineOp; the registry test names the only op that sets it.
+   */
+  replay?: false;
   /** Request limit class when it is not the one of the effect: `search` for operations that run the search engine. */
   rateClass?: 'search';
   /** `detail` field of the audit row of a successful call (e.g. the search query string). */
@@ -116,7 +123,15 @@ export function defineOp<I extends z.ZodType, O extends z.ZodType>(def: OpDef<I,
   if (def.peopleOnlyUi && (def.requires !== 'human' || def.expose.length !== 1 || def.expose[0] !== 'rest')) {
     throw new Error(`people-only UI operations require a person and REST only: ${def.name}`);
   }
-  if (def.effect === 'write' && !def.idempotent) {
+  if (def.replay === false) {
+    if (def.effect !== 'write' || def.idempotent) {
+      throw new Error(`replay: false is the opt-out of a write that is not idempotent: ${def.name}`);
+    }
+    const shape = (def.input as unknown as { shape?: Record<string, unknown> }).shape;
+    if (shape === undefined || 'request_id' in shape) {
+      throw new Error(`a write without replay takes no request_id: ${def.name}`);
+    }
+  } else if (def.effect === 'write' && !def.idempotent) {
     throw new Error(`write operations accept request_id: ${def.name}`);
   }
   return def;

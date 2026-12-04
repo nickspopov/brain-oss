@@ -26,6 +26,7 @@ export const recentsOp = defineOp({
   effect: 'read',
   requires: 'human',
   expose: ['rest'],
+  peopleOnlyUi: true,
   featureSet: 'brain.read',
   idempotent: false,
   handler: (ctx, input) => recents(ctx, { limit: input.limit ?? 8, cursor: input.cursor }),

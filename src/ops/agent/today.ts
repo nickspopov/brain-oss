@@ -111,6 +111,7 @@ export const todayOp = defineOp({
   effect: 'read',
   requires: 'human',
   expose: ['rest'],
+  peopleOnlyUi: true,
   featureSet: 'brain.read',
   idempotent: false,
   handler: (ctx, input) => {

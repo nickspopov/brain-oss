@@ -174,7 +174,8 @@ describe('catalog', () => {
       else expect(cat).not.toHaveProperty('outcomes');
     }
     const rita = await client('rita').call<CatalogOut>('catalog', {});
-    expect(rita.ops.filter((o) => o.effect === 'write').map((o) => o.name)).toEqual(['profile_update']);
+    // A read-only person's only writes are on its own record: its profile and (W2, §9.3.2) its own space pins.
+    expect(rita.ops.filter((o) => o.effect === 'write').map((o) => o.name).sort()).toEqual(['profile_update', 'space_pin']);
     expect(rita.ops.some((o) => o.name.startsWith('handoff_'))).toBe(false);
     const cora = await client('cora').call<CatalogOut>('catalog', {});
     expect(cora.ops.map((o) => o.name)).toContain('curation_unsorted_list');

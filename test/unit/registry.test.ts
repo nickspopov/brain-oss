@@ -40,7 +40,39 @@ describe('operation registry', () => {
       expect(['admin', 'superadmin']).toContain(op.requires);
       expect(op.effect).toBe('admin');
     }
-    if (op.effect === 'write') expect(op.idempotent).toBe(true);
+    // Every write is idempotent (request_id replay) unless it explicitly opts out with `replay: false`.
+    if (op.effect === 'write') expect(op.idempotent, op.name).toBe(op.replay !== false);
+    else expect(op.replay, op.name).toBeUndefined();
+  });
+
+  it('space_pin is the only write that opts out of request_id replay, and it takes no request_id', () => {
+    expect(ops.filter((o) => o.replay === false).map((o) => o.name)).toEqual(['space_pin']);
+    expect(ops.filter((o) => o.effect === 'write' && !o.idempotent).map((o) => o.name)).toEqual(['space_pin']);
+    const pin = ops.find((o) => o.name === 'space_pin')!;
+    expect(Object.keys((pin.input as unknown as { shape: Record<string, unknown> }).shape)).not.toContain('request_id');
+  });
+
+  it('defineOp: a write without replay must opt out explicitly, take no request_id, and only a write may opt out', async () => {
+    const { z } = await import('zod');
+    const { defineOp } = await import('../../src/ops/define.js');
+    const base = {
+      name: 'x_probe',
+      summary: 'probe operation for the test',
+      description: 'probe operation for the registry test only',
+      output: z.object({}),
+      requires: 'any' as const,
+      expose: ['rest'] as const,
+      featureSet: 'brain.write' as const,
+      handler: () => ({}),
+      isolation: { kind: 'not_applicable' as const, reason: 'a probe that is never registered' },
+    };
+    const plain = z.object({ a: z.string() }).strict();
+    const withId = z.object({ a: z.string(), request_id: z.string().optional() }).strict();
+    expect(() => defineOp({ ...base, input: plain, effect: 'write', idempotent: false })).toThrow(/accept request_id/);
+    expect(() => defineOp({ ...base, input: plain, effect: 'write', idempotent: false, replay: false })).not.toThrow();
+    expect(() => defineOp({ ...base, input: withId, effect: 'write', idempotent: false, replay: false })).toThrow(/takes no request_id/);
+    expect(() => defineOp({ ...base, input: plain, effect: 'write', idempotent: true, replay: false })).toThrow(/opt-out/);
+    expect(() => defineOp({ ...base, input: plain, effect: 'read', idempotent: false, replay: false })).toThrow(/opt-out/);
   });
 
   it('admin_* are visible only with the admin capability, in every adapter', async () => {
