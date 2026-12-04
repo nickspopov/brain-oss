@@ -17,18 +17,16 @@
 //   and there is no resolver, resolution time or `mail.closed` event.
 // There are no reads of any kind here (no `reads` kind; read marks and visits are never consulted).
 import { createHash } from 'node:crypto';
-import { decodeTime, encodeTime } from 'ulid';
+import { decodeTime } from 'ulid';
 import { feedRows, type RevisionKind } from '../store/revisions.js';
 import type { SqlFilter } from '../store/search.js';
 import type { Kind, Trust } from '../store/types.js';
 import { openCursor, sealCursor } from './cursor.js';
 import { invalidInput, OpError } from './errors.js';
 import {
-  atLeast,
   candidateSpaceIds,
   filterDocs,
   filterRevisions,
-  isMessageOnly,
   readableDocsFilter,
   requireProposal,
   visibleProtectedPaths,
@@ -38,11 +36,11 @@ import {
   type FeedRow,
   type ProposalAccess,
 } from './guard.js';
-import { isInboxSpace } from './handoff.js';
-import { visibleMessages, type MessageListRow } from './inbox.js';
+import { messagesInWindow, type MessageListRow } from './inbox.js';
 import { sendableRecipients } from './messages.js';
 import { pathKey } from './paths.js';
 import { proposalOut } from './proposalview.js';
+import { isDecidable, waitingMessageOf } from './today.js';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 /** Default window and the look-back of the routine rules R1/R2. */
@@ -398,52 +396,23 @@ function windowProposals(ctx: AccessContext, since: number, until: number): Prop
   return out;
 }
 
-type MailRow = MessageListRow & { id_at: number };
+type MailRow = ReturnType<typeof messagesInWindow>[number];
 
 /**
- * Visible messages with `id_at` in (since, until] in the given inbox spaces (already without message-only spaces,
- * §9.0.2g). Interim for W3's windowed `messagesIn` (W3 owns inbox.ts): candidates are narrowed by space and by the
- * time prefix of the ULID id (case-insensitive, as `decodeTime` reads it), then each row goes through the private
- * `visible()` predicate of the inbox (`visibleMessages`), and `id_at` is decoded and checked exactly.
+ * Mail of the window: the shared new-view source `messagesInWindow` (inbox.ts) — the eligible rows of the mail-view
+ * spaces (visible inbox spaces minus message-only ones, §9.0.2g), the read predicate in SQL, `roleAt` and the exact
+ * live-read check on every row, narrowed by the id's time prefix and `id_at` checked exactly — then the space filter.
  */
-function mailIn(ctx: AccessContext, since: number, until: number, spaceIds: readonly string[]): MailRow[] {
-  const lo = encodeTime(since + 1, 10);
-  const hi = encodeTime(until + 1, 10);
-  const out: MailRow[] = [];
-  for (const spaceId of spaceIds) {
-    const ids = (
-      ctx.core.db
-        .prepare(
-          `SELECT m.doc_id AS id FROM handoff_messages m JOIN documents d ON d.id = m.doc_id
-           WHERE m.tenant_id = ? AND d.space_id = ? AND d.deleted_at IS NULL AND length(m.doc_id) = 26
-             AND upper(substr(m.doc_id, 1, 10)) >= ? AND upper(substr(m.doc_id, 1, 10)) < ?`,
-        )
-        .all(ctx.core.tenantId, spaceId, lo, hi) as { id: string }[]
-    ).map((r) => r.id);
-    for (const m of visibleMessages(ctx, ids).values()) {
-      if (m.space_id !== spaceId) continue;
-      const at = idAt(m.doc_id);
-      if (at === undefined || at <= since || at > until) continue;
-      out.push({ ...m, id_at: at });
-    }
-  }
-  return out;
+function mailIn(ctx: AccessContext, since: number, until: number, eligibleSpace: (id: string) => boolean, only: string | undefined): MailRow[] {
+  return messagesInWindow(ctx, { since, until }, only).filter((m) => eligibleSpace(m.space_id));
 }
 
 /**
- * Today's waiting list, per item (S1 and S2, §6.1), for `waiting_item`. Interim for W2's `today` eligibility
- * (src/core/today.ts): S1 = an unresolved message to the caller (only rows of eligible mail reach this), S2 = an open
- * proposal by someone else that the caller administers, target space not archived and target document live.
+ * `waiting_item`: Today's own per-item eligibility (today.ts, §6.1) — S1 `waitingMessageOf` for a message, S2
+ * `isDecidable` for a proposal — checked per item, so no global waiting list is built here.
  */
-const isWaitingMessage = (ctx: AccessContext, m: MessageListRow): boolean =>
-  m.recipient_id === ctx.principal.id && !(m.resolution !== null && m.resolved_rev !== null && m.resolved_rev >= m.content_rev);
-
-function isWaitingProposal(ctx: AccessContext, a: ProposalAccess): boolean {
-  const p = a.proposal;
-  if (p.status !== 'open' || p.author_id === ctx.principal.id || !atLeast(a.role, 'admin')) return false;
-  if (a.space.archived_at !== null) return false;
-  return p.doc_id === null || (a.doc !== undefined && a.doc.deleted_at === null);
-}
+const isWaitingMessage = (ctx: AccessContext, m: MessageListRow): boolean => waitingMessageOf(ctx, m) !== undefined;
+const isWaitingProposal = (ctx: AccessContext, a: ProposalAccess): boolean => isDecidable(ctx, a);
 
 /** The label of a proposal object: the last segment of its public path (`proposalOut.path`; it has no title). */
 export const proposalLabel = (path: string): string => path.split('/').filter((s) => s !== '').pop() ?? path;
@@ -624,8 +593,7 @@ export function digest(ctx: AccessContext, input: DigestInput): DigestOut {
   }
 
   // Mail (only when asked for): one event per sender, thread and local day of id_at; never routine, no kind/trust.
-  const mailSpaces = visible.filter((v) => isInboxSpace(v.space) && !isMessageOnly(ctx, v.space) && eligibleSpace(v.space.id)).map((v) => v.space.id);
-  const mail = kinds.has('mail') ? mailIn(ctx, since, until, mailSpaces) : [];
+  const mail = kinds.has('mail') ? mailIn(ctx, since, until, eligibleSpace, only !== undefined ? [...only][0] : undefined) : [];
   {
     // One pass: groups by sender/thread/day, and per thread/recipient/day the count and latest id_at.
     const groups = new Map<string, { date: string; rows: MailRow[] }>();

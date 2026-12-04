@@ -79,6 +79,8 @@ export const digestOp = defineOp({
   effect: 'read',
   requires: 'human',
   expose: ['rest'],
+  // People-only UI op: no legacy handoff hint, unknown to Guest-only callers (see OpDef.peopleOnlyUi).
+  peopleOnlyUi: true,
   featureSet: 'brain.read',
   idempotent: false,
   handler: (ctx, input) =>
