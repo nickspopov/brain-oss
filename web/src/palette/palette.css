@@ -11,6 +11,8 @@
 .pal-list .res{display:flex;align-items:center;gap:var(--s3);padding:var(--s2) var(--s3);margin:0 var(--s2);border-radius:var(--r-sm);min-width:0;color:var(--text)}
 .pal-list .res:hover{background:var(--fill-hover)}
 .pal-list .res.sel{background:var(--fill-accent)}
+/* --text-3 is AA only on the plain surfaces; on a tinted row (hover, selected; dark ≈ 3.5:1) meta and age take --text-2. */
+.pal-list .res:hover .me,.pal-list .res:hover .ag,.pal-list .res.sel .me,.pal-list .res.sel .ag{color:var(--text-2)}
 .pal-list .res>svg{color:var(--text-3);flex:none}
 .pal-list .res .b{flex:1 1 0;min-width:0;display:flex;flex-direction:column}
 .pal-list .res .ti{font:var(--t-body);font-weight:500;color:var(--text)}
@@ -19,10 +21,11 @@
 .pal-list .res mark{background:none;color:var(--accent);font-weight:600}
 .pal-list .res .ag{flex:none;font:var(--t-small);color:var(--text-3);white-space:nowrap;font-variant-numeric:tabular-nums}
 .pal-note{padding:var(--s4);font:var(--t-ui);color:var(--text-2)}
-.palette .foot{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);padding:var(--s2) var(--s4);border-top:1px solid var(--line);font:var(--t-caption);color:var(--text-3);background:var(--bg-sunken);flex:none}
-.palette .foot b{font-weight:600;color:var(--text-2)}
+.palette .foot{display:flex;flex-wrap:wrap;gap:var(--s1) var(--s4);padding:var(--s2) var(--s4);border-top:1px solid var(--line);font:var(--t-caption);color:var(--text-2);background:var(--bg-sunken);flex:none}
+.palette .foot b{font-weight:600;color:var(--text)}
 .palette .foot .right{margin-left:auto;color:var(--accent);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:100%}
-@keyframes pal-fade{from{opacity:0}to{opacity:1}}
+/* Only the backdrop fades in; the dialog is opaque from the first frame, so its text never shows at reduced contrast. */
+@keyframes pal-fade{from{background-color:transparent}}
 @media (max-width:45em){
   .scrim{padding:0;align-items:stretch}
   .palette{width:100%;max-height:none;border-radius:0}
