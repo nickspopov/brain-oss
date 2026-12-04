@@ -93,6 +93,13 @@ export interface OpDef<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.
    * keep their 1.20 behaviour.
    */
   peopleOnlyUi?: true;
+  /**
+   * `false`: the one explicit opt-out from request_id replay for a write. Every other write is idempotent (accepts
+   * `request_id`, stores and replays its response). An opted-out write is a set operation whose repeat has the same
+   * end state (`space_pin`, spec §9.3.2): `idempotent: false`, no `request_id` in its input, nothing stored, and
+   * OpenAPI shows `x-brain-idempotent: false`. Checked by defineOp; the registry test names the only op that sets it.
+   */
+  replay?: false;
   /** Request limit class when it is not the one of the effect: `search` for operations that run the search engine. */
   rateClass?: 'search';
   /** `detail` field of the audit row of a successful call (e.g. the search query string). */
@@ -107,6 +114,8 @@ export interface OpDef<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.
 }
 
 const NAME_RE = /^[a-z][a-z0-9_]*$/;
+/** The only write allowed to opt out of request_id replay (`replay: false`, spec §9.3.2). */
+const REPLAY_OPT_OUT: ReadonlySet<string> = new Set(['space_pin']);
 
 export function defineOp<I extends z.ZodType, O extends z.ZodType>(def: OpDef<I, O>): OpDef<I, O> {
   if (!NAME_RE.test(def.name)) throw new Error(`operation name must be snake_case: ${def.name}`);
@@ -116,7 +125,26 @@ export function defineOp<I extends z.ZodType, O extends z.ZodType>(def: OpDef<I,
   if (def.peopleOnlyUi && (def.requires !== 'human' || def.expose.length !== 1 || def.expose[0] !== 'rest')) {
     throw new Error(`people-only UI operations require a person and REST only: ${def.name}`);
   }
-  if (def.effect === 'write' && !def.idempotent) {
+  if (def.replay === false) {
+    if (def.effect !== 'write' || def.idempotent) {
+      throw new Error(`replay: false is the opt-out of a write that is not idempotent: ${def.name}`);
+    }
+    // One approved exception, enforced here so it holds for every consumer of defineOp (the registry and the byte
+    // routes alike), not only for the operations a test enumerates.
+    if (!REPLAY_OPT_OUT.has(def.name)) {
+      throw new Error(`only ${[...REPLAY_OPT_OUT].join(', ')} may opt out of request_id replay: ${def.name}`);
+    }
+    // The input must actually reject undeclared keys (a strict object): a default object would silently strip a
+    // request_id and a passthrough/catchall object would keep it, so a client could send a replay key to a write that
+    // is never replayed.
+    const zdef = (def.input as unknown as { _zod?: { def?: { type?: string; shape?: Record<string, unknown>; catchall?: { _zod?: { def?: { type?: string } } } } } })._zod?.def;
+    if (zdef?.type !== 'object' || zdef.catchall?._zod?.def?.type !== 'never') {
+      throw new Error(`a write without replay needs a strict object input that rejects undeclared keys: ${def.name}`);
+    }
+    if (zdef.shape === undefined || 'request_id' in zdef.shape) {
+      throw new Error(`a write without replay takes no request_id: ${def.name}`);
+    }
+  } else if (def.effect === 'write' && !def.idempotent) {
     throw new Error(`write operations accept request_id: ${def.name}`);
   }
   return def;

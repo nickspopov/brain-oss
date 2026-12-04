@@ -5,14 +5,14 @@
 import { z } from 'zod';
 import { bodyText } from '../../core/documents.js';
 import { bodyWithoutFrontmatter } from '../../core/frontmatter.js';
-import { visibleDocsIn, visibleSpaces, type AccessContext, type DocumentView } from '../../core/guard.js';
+import type { AccessContext, DocumentView } from '../../core/guard.js';
+import { olderThan, unsortedRows } from '../../core/unsorted.js';
 import { allPrincipals } from '../../core/principals.js';
 import { defineOp } from '../define.js';
 import { SlugSchema, toIso } from '../types.js';
 import { quoted } from './llmtext.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const UNSORTED = 'unsorted/';
 const SUMMARY_MAX = 120;
 /** Nick's number: items older than this many days. */
 const STALE_DAYS = 14;
@@ -95,19 +95,7 @@ export const curationUnsortedListOp = defineOp({
     const now = ctx.core.now();
     const names = new Map(allPrincipals(ctx.core).map((p) => [p.id, p.name]));
     const ageDays = (ms: number): number => Math.max(0, Math.floor((now - ms) / DAY_MS));
-    // Thresholds compare timestamps: exactly N days old counts as older than N days.
-    const olderThan = (ms: number, days: number): boolean => ms <= now - days * DAY_MS;
-    const rows: { slug: string; doc: DocumentView }[] = [];
-    for (const { space } of visibleSpaces(ctx)) {
-      if (space.archived_at !== null) continue;
-      if (input.space !== undefined && space.slug !== input.space) continue;
-      for (const doc of visibleDocsIn(ctx, space, UNSORTED, false)) {
-        if (input.older_than_days !== undefined && !olderThan(doc.created_at, input.older_than_days)) continue;
-        if (input.author !== undefined && names.get(doc.created_by ?? '') !== input.author) continue;
-        rows.push({ slug: space.slug, doc });
-      }
-    }
-    rows.sort((a, b) => a.doc.created_at - b.doc.created_at || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0) || (a.doc.path < b.doc.path ? -1 : 1));
+    const rows = unsortedRows(ctx, { space: input.space, olderThanDays: input.older_than_days, author: input.author, now });
     const perSpace = new Map<string, z.input<typeof SpaceCount>>();
     for (const { slug, doc } of rows) {
       const s = perSpace.get(slug);
@@ -131,7 +119,7 @@ export const curationUnsortedListOp = defineOp({
         age_days: ageDays(doc.created_at),
       })),
       spaces: [...perSpace.values()].sort((a, b) => (a.space < b.space ? -1 : a.space > b.space ? 1 : 0)),
-      totals: { items: rows.length, older_than_14d: rows.filter((r) => olderThan(r.doc.created_at, STALE_DAYS)).length },
+      totals: { items: rows.length, older_than_14d: rows.filter((r) => olderThan(now, r.doc.created_at, STALE_DAYS)).length },
       ...(offset + limit < rows.length && offset + limit <= MAX_OFFSET ? { next_offset: offset + limit } : {}),
     };
   },

@@ -1,6 +1,7 @@
 // Operation registry: every operation has an isolation factory or an explicit
 // `not_applicable` with a reason; admin_* require the admin capability in every adapter.
 import { describe, expect, it } from 'vitest';
+import type { ZodType } from 'zod';
 import { listOps } from '../../src/ops/registry.js';
 import { ERROR_CODES, ERROR_HTTP } from '../../src/ops/errors.js';
 
@@ -40,7 +41,104 @@ describe('operation registry', () => {
       expect(['admin', 'superadmin']).toContain(op.requires);
       expect(op.effect).toBe('admin');
     }
-    if (op.effect === 'write') expect(op.idempotent).toBe(true);
+    // Every write is idempotent (request_id replay) unless it explicitly opts out with `replay: false`.
+    if (op.effect === 'write') expect(op.idempotent, op.name).toBe(op.replay !== false);
+    else expect(op.replay, op.name).toBeUndefined();
+  });
+
+  it('space_pin is the only write that opts out of request_id replay, and it takes no request_id', () => {
+    expect(ops.filter((o) => o.replay === false).map((o) => o.name)).toEqual(['space_pin']);
+    expect(ops.filter((o) => o.effect === 'write' && !o.idempotent).map((o) => o.name)).toEqual(['space_pin']);
+    const pin = ops.find((o) => o.name === 'space_pin')!;
+    expect(Object.keys((pin.input as unknown as { shape: Record<string, unknown> }).shape)).not.toContain('request_id');
+  });
+
+  it('defineOp: a write without replay must opt out explicitly, take no request_id, and only a write may opt out', async () => {
+    const { z } = await import('zod');
+    const { defineOp } = await import('../../src/ops/define.js');
+    const base = {
+      name: 'x_probe',
+      summary: 'probe operation for the test',
+      description: 'probe operation for the registry test only',
+      output: z.object({}),
+      requires: 'any' as const,
+      expose: ['rest'] as const,
+      featureSet: 'brain.write' as const,
+      handler: () => ({}),
+      isolation: { kind: 'not_applicable' as const, reason: 'a probe that is never registered' },
+    };
+    const plain = z.object({ a: z.string() }).strict();
+    const withId = z.object({ a: z.string(), request_id: z.string().optional() }).strict();
+    // The opt-out is reserved to space_pin, so the remaining rules are probed under that name.
+    const pin = { ...base, name: 'space_pin' };
+    expect(() => defineOp({ ...base, input: plain, effect: 'write', idempotent: false })).toThrow(/accept request_id/);
+    expect(() => defineOp({ ...pin, input: plain, effect: 'write', idempotent: false, replay: false })).not.toThrow();
+    expect(() => defineOp({ ...pin, input: withId, effect: 'write', idempotent: false, replay: false })).toThrow(/takes no request_id/);
+    expect(() => defineOp({ ...pin, input: plain, effect: 'write', idempotent: true, replay: false })).toThrow(/opt-out/);
+    expect(() => defineOp({ ...pin, input: plain, effect: 'read', idempotent: false, replay: false })).toThrow(/opt-out/);
+  });
+
+  it('defineOp: only space_pin may opt out of replay, for any consumer (registry or byte route)', async () => {
+    const { z } = await import('zod');
+    const { defineOp } = await import('../../src/ops/define.js');
+    const base = {
+      summary: 'probe operation for the test',
+      description: 'probe operation for the registry test only',
+      input: z.object({ a: z.string() }).strict(),
+      output: z.object({}),
+      effect: 'write' as const,
+      idempotent: false,
+      replay: false as const,
+      requires: 'any' as const,
+      expose: ['rest'] as const,
+      featureSet: 'brain.write' as const,
+      handler: () => ({}),
+      isolation: { kind: 'not_applicable' as const, reason: 'a probe that is never registered' },
+    };
+    // Any other write name, including names of existing writes and byte routes, is refused at definition time.
+    for (const name of ['x_probe', 'write', 'file_upload', 'space_pin_x', 'space_unpin']) {
+      expect(() => defineOp({ ...base, name }), name).toThrow(/only space_pin may opt out/);
+    }
+    expect(() => defineOp({ ...base, name: 'space_pin' })).not.toThrow();
+  });
+
+  it('defineOp: an opted-out write needs an input that really rejects undeclared keys (strict object)', async () => {
+    const { z } = await import('zod');
+    const { defineOp } = await import('../../src/ops/define.js');
+    const base = {
+      name: 'space_pin',
+      summary: 'probe operation for the test',
+      description: 'probe operation for the registry test only',
+      output: z.object({}),
+      effect: 'write' as const,
+      idempotent: false,
+      replay: false as const,
+      requires: 'any' as const,
+      expose: ['rest'] as const,
+      featureSet: 'brain.write' as const,
+      handler: () => ({}),
+      isolation: { kind: 'not_applicable' as const, reason: 'a probe that is never registered' },
+    };
+    const shape = { space: z.string(), pinned: z.boolean() };
+    const refused: [string, ZodType][] = [
+      ['default (strip)', z.object(shape)],
+      ['passthrough', z.object(shape).passthrough()],
+      ['looseObject', z.looseObject(shape)],
+      ['string catchall', z.object(shape).catchall(z.string())],
+      ['unknown catchall', z.object(shape).catchall(z.unknown())],
+      ['strict then catchall', z.object(shape).strict().catchall(z.string())],
+      ['not an object', z.record(z.string(), z.unknown())],
+      ['wrapped strict object', z.object(shape).strict().optional()],
+    ];
+    for (const [label, input] of refused) {
+      // Each of these really accepts a request_id: the check is about behaviour, not the declared keys.
+      if (label !== 'wrapped strict object') expect(input.safeParse({ space: 's', pinned: true, request_id: 'req-12345678' }).success, label).toBe(true);
+      expect(() => defineOp({ ...base, input }), label).toThrow(/strict object input/);
+    }
+    for (const input of [z.object(shape).strict(), z.strictObject(shape)]) {
+      expect(input.safeParse({ space: 's', pinned: true, request_id: 'req-12345678' }).success).toBe(false);
+      expect(() => defineOp({ ...base, input })).not.toThrow();
+    }
   });
 
   it('admin_* are visible only with the admin capability, in every adapter', async () => {

@@ -67,6 +67,8 @@ const STEPS: { op: string; who: PrincipalName; run: (c: Client, s: State) => Pro
   },
   { op: 'handoff_ack', who: 'alice', run: (c, s) => c.call('handoff_ack', { id: s.msg, expected_rev: 1, status: 'received' }) },
   { op: 'profile_update', who: 'alphabot', run: (c) => c.call('profile_update', { what_i_do: 'Writes the alpha notes.', contact: 'handoff' }) },
+  // UI v2 (contract 1.21): a person's own pin, an own-record write.
+  { op: 'space_pin', who: 'alice', run: (c) => c.call('space_pin', { space: 'shared', pinned: true }) },
 ];
 
 describe('audit of write operations', () => {

@@ -183,7 +183,7 @@ function nextLine(op: AnyOp, result: unknown): string | undefined {
 /** What a message-only member (Guest, external) with no grant outside inbox spaces is offered. */
 const EXTERNAL_SURFACE = new Set(['start_here', 'whoami', 'read', 'profile_get', 'profile_update']);
 /** Operations on the caller's own record: offered to everyone (start_here asks each agent to fill its profile). */
-const OWN_RECORD = new Set(['profile_get', 'profile_update']);
+const OWN_RECORD = new Set(['profile_get', 'profile_update', 'space_pin']);
 
 /**
  * Tool list hygiene: write operations are hidden from callers with no propose/write role anywhere;

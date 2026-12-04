@@ -26,6 +26,9 @@ import { curationUnsortedListOp } from './agent/curation.js';
 import { catalogOp } from './agent/catalog.js';
 import { jumpOp } from './agent/jump.js';
 import { conversationGetOp, conversationsOp } from './agent/conversations.js';
+import { todayOp } from './agent/today.js';
+import { spacePinOp } from './agent/pins.js';
+import { recentsOp } from './agent/recents.js';
 import { adminHomeSpaceCreateOp } from './admin/homespace.js';
 import { adminProfileGetOp, adminSpaceMembersOp } from './admin/members.js';
 import { adminSettingsGetOp, adminSettingsUpdateOp } from './admin/settings.js';
@@ -102,6 +105,9 @@ const ALL = [
   catalogOp,
   conversationsOp,
   conversationGetOp,
+  todayOp,
+  spacePinOp,
+  recentsOp,
   adminSpaceCreateOp,
   adminSpaceUpdateOp,
   adminSpaceArchiveOp,
