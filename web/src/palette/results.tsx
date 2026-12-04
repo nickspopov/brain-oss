@@ -175,7 +175,8 @@ export function usePaletteGroups(query: string, principal: SessionPrincipal): { 
   const spaceName = (slug: string) => names.get(slug) ?? slug;
   const guest = guestSpaces(spaces.data?.spaces);
   const ops = cat.data ? new Set(cat.data.ops.map((o) => o.name)) : null;
-  const actions = actionRows(q, ops, principal.admin);
+  // An empty query shows the first few actions; a query filters all of them.
+  const actions = actionRows(q, ops, principal.admin).slice(0, q === '' ? 4 : undefined);
   const actionGroup: Group[] = actions.length ? [{ id: 'actions', label: t.actions, rows: actions }] : [];
   if (q !== '') {
     const groups = found.data ? jumpGroups(found.data, spaceName, guest) : [];
@@ -237,7 +238,11 @@ export function ResultList({ id, groups, query, active, onPick, onHover }: { id:
                       {r.meta}
                     </span>
                   )}
-                  {r.snippet && <span className="sn c2">{r.snippet}</span>}
+                  {r.snippet && (
+                    <span className="sn t1" title={r.snippet}>
+                      {r.snippet}
+                    </span>
+                  )}
                 </span>
                 {r.age && (
                   <span className="ag" title={r.ageTitle}>

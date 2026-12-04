@@ -95,7 +95,7 @@ export const manage = {
       read: 'Read',
       write: 'Changed',
       review: 'Reviewed',
-      mail: 'Mail',
+      mail: 'Mail about',
       profile: 'Profile',
       orientation: 'Looked around',
       admin: 'Administered',

@@ -65,7 +65,7 @@ export function serverFilter(q: AuditQuestion, now: number): AuditFilter {
   return { ...q.filter, since };
 }
 
-const day = (iso: string) => new Date(iso).toLocaleDateString(tx.locale, { day: 'numeric', month: 'short' });
+const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 export function AuditPage() {
   const [params, setParams] = useSearchParams();
@@ -96,7 +96,8 @@ export function AuditPage() {
   ];
   const opOptions: PickerOption[] = [
     { value: '', label: t.anyOp },
-    ...(cat.data?.ops ?? []).map((o) => ({ value: o.name, label: o.name, sub: t.families[o.family] ?? o.family })),
+    // Names only: the family is not matched (typing "han" must not offer every op of "Changes").
+    ...(cat.data?.ops ?? []).map((o) => ({ value: o.name, label: o.name })),
     ...(q.filter.op && !cat.data?.ops.some((o) => o.name === q.filter.op) ? [{ value: q.filter.op, label: q.filter.op }] : []),
   ];
   const outcomeOptions: PickerOption[] = [
@@ -172,10 +173,17 @@ function sentence(g: AuditGroup, showWho: boolean, spaceName: (s: string) => str
   );
 }
 
-function when(g: AuditGroup): string {
-  const same = day(g.first_ts) === day(g.last_ts);
-  return g.count === 1 || same ? formatTime(g.last_ts) : `${day(g.first_ts)} – ${day(g.last_ts)}`;
+/** Short, never cut (spec §5.1): "19:25" today, "Wed 19:25" this week, else "28 Nov"; a span of days as "26 Nov – 2 Dec". */
+export function whenOf(first: string, last: string, now = Date.now()): string {
+  const a = new Date(first);
+  const b = new Date(last);
+  if (a.toDateString() !== b.toDateString()) return `${day(first)} – ${day(last)}`;
+  const time = b.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  if (b.toDateString() === new Date(now).toDateString()) return time;
+  if (now - b.getTime() < 6 * DAY) return `${b.toLocaleDateString('en-GB', { weekday: 'short' })} ${time}`;
+  return day(last);
 }
+const when = (g: AuditGroup) => whenOf(g.first_ts, g.last_ts);
 
 function Groups({ filter, q, whoName, spaceName, onShowPolling, onCalls }: { filter: AuditFilter; q: AuditQuestion; whoName: string | null; spaceName: (s: string) => string; onShowPolling: () => void; onCalls: () => void }) {
   const r = useInfiniteQuery({

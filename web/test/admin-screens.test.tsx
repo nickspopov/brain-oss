@@ -1340,7 +1340,7 @@ describe('What did … do? (Audit)', () => {
     const op = screen.getByRole('combobox', { name: 'Operation' });
     fireEvent.change(op, { target: { value: 'writ' } });
     const opts = within(await screen.findByRole('listbox', { name: 'Operation' }));
-    expect(opts.getAllByRole('option').map((o) => o.textContent)).toEqual(['writeChanges']);
+    expect(opts.getAllByRole('option').map((o) => o.textContent)).toEqual(['write']);
     fireEvent.click(opts.getByRole('option'));
     await waitFor(() => expect(s.of('admin_audit_query').at(-1)).toMatchObject({ op: 'write', group: true }));
     expect(s.of('catalog')).toHaveLength(1);
