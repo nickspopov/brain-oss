@@ -576,7 +576,7 @@ on(28, 19, 0, async () => {
   });
 });
 on(30, 8, 0, async () => {
-  m.boiler = await send('steward', OWNER, 'Boiler service invoice is due on Friday', '86 € to the service company; the invoice is in proj-home/repairs/2026-11-boiler-service.md. Pay from the joint account?', 'proj-home', undefined, {
+  m.boiler = await send('steward', OWNER, 'Boiler service invoice', '86 € to the service company; the invoice is in proj-home/repairs/2026-11-boiler-service.md. Pay from the joint account?', 'proj-home', undefined, {
     due_at: at(32, 16), // Fri 2026-12-04 17:00 CET
   });
 });
