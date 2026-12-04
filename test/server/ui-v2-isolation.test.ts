@@ -18,6 +18,7 @@ import { RANDOM_ID } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
 import { buildUiWorld, DORA_RECEIVED, DORA_SENT, missingShape, NEW_OPS, type UiWorld } from '../helpers/uiworld.js';
 import type { RawResponse } from '../helpers/clients/index.js';
+import { digestMatrix } from '../helpers/matrix-digest.js';
 import { w2Matrix } from '../helpers/matrix-w2.js';
 
 const MIN = 60 * 1000;
@@ -271,11 +272,18 @@ describe('matrix: today, space_pin, recents and the spaces fields (W2)', () => {
 });
 
 describe('matrix: digest (W4)', () => {
-  it.todo('digest × proj-beta: author:gammabot ≡ author:no-such; space:proj-beta ≡ missing slug; no proj-beta event');
-  it.todo('digest × thread between two others: absent, also from totals and per_actor');
-  it.todo('digest × ext-carol / erin: not_found');
-  it.todo('digest × old-indexer: its earlier proj-alpha edits stay; its per_actor row is there with a notable visible event, with no disabled marker');
-  it.todo('digest × old-space: events vanish after archiving');
+  // The same checks as test/server/digest.test.ts 'matrix: digest (W4)' (test/helpers/matrix-digest.ts), on a world
+  // of their own (the last one archives old-space).
+  let dh: Harness;
+  let du: UiWorld;
+  beforeAll(async () => {
+    dh = await startHarness();
+    du = await buildUiWorld(dh);
+  }, 180_000);
+  afterAll(async () => {
+    await dh?.close();
+  });
+  for (const [name, check] of Object.entries(digestMatrix(() => du))) it(name, check);
 });
 
 describe('matrix: conversations (W3)', () => {
