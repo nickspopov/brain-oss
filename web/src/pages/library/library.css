@@ -11,7 +11,14 @@
 .lib-main{padding:var(--s7) var(--s7) var(--s8);min-width:0;max-width:var(--lib-main-w)}
 .lib-main .empty{font:var(--t-read);color:var(--text-2);max-width:var(--lede-w)}
 .lib-main .empty .btn{margin-top:var(--s4)}
-.sp .ds .tag{margin-right:var(--gap-inline)}
+/* a row's meta line: rule tags, then the description. Tags are atomic inline boxes, so on one ellipsized line a second
+   tag that did not fit took the ellipsis and pushed the description out of sight; in a flex line the tags shrink and
+   ellipsize (later ones first) and the description keeps at least 40% of the line */
+.lib-ds{display:flex;align-items:center;gap:var(--gap-inline);min-width:0}
+.lib-ds>.tag{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;line-height:var(--tag-h)}
+/* the first tag (usually Review) stays readable longest: later tags give up their width first */
+.lib-ds>.tag+.tag{flex-shrink:50;min-width:var(--s6)}
+.lib-ds>.t1{flex:1 0 40%}
 .sp-top{display:flex;align-items:center;gap:var(--s2);min-width:0;flex-wrap:wrap}
 .sp-top .eyebrow{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:var(--s2)}
 .sp-top .eyebrow .link{display:inline-flex;align-items:center;gap:var(--gap-inline)}

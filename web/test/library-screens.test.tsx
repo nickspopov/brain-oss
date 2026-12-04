@@ -1,5 +1,7 @@
 // Library (W8, spec §2.1, §4, §7): the space list with its groups (Pinned, Agent homes, Archived), the open space
 // (head, stats, Changed lately, Unsorted, tree). Two tests moved here from app.test.tsx (W8-NOTES.md, Test moves).
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
@@ -107,6 +109,35 @@ describe('library: space list', () => {
     fakeServer({ ops: { spaces: () => ({ spaces: [...SPACES, { ...SPACES[1], slug: 'old-wiki', name: 'Old wiki', archived: true }] }) } });
     renderAt('/library/archived');
     expect(await within(await screen.findByRole('main')).findByText('Old wiki')).toBeTruthy();
+  });
+
+  // The fleet's Shared row showed “Review: custom …” and no description: on one ellipsized line the second tag (an
+  // atomic inline box) took the ellipsis and the description after it was cut off. The meta line is now a flex row:
+  // the tags shrink and ellipsize one by one, the description is its own one-line box with at least 40% of the line.
+  it('a row with several rule tags still shows its description in its own box beside the tags', async () => {
+    const shared = { slug: 'shared', name: 'Shared', description: 'Conventions, recipes and the glossary every agent reads.', role: 'admin', review_mode: 'limited', executable: true, protected_paths: ['AGENTS.md'] };
+    fakeServer({ ops: { spaces: () => ({ spaces: [...SPACES, shared] }) } });
+    renderAt('/library');
+    const list = within(await screen.findByRole('list', { name: 'Spaces' }));
+    const row = within(await list.findByRole('link', { name: /^Shared/ }));
+    const desc = row.getByText('Conventions, recipes and the glossary every agent reads.');
+    const custom = row.getByText('Review: custom');
+    const paths = row.getByText('protected paths: AGENTS.md');
+    // Tags and description are siblings in one meta line, tags first; the description is not inside a tag.
+    const line = desc.parentElement!;
+    expect(line.className).toBe('lib-ds');
+    expect([...line.children]).toEqual([custom, paths, desc]);
+    expect(desc.className).toBe('t1');
+    // A row without a description has no empty description box.
+    const recipes = (await list.findByRole('link', { name: /^Recipes/ })).querySelector('.lib-ds')!;
+    expect([...recipes.children].map((c) => c.className)).toEqual(['tag warn', 'tag']);
+    // The CSS that keeps the description in sight: shrinking, ellipsizing tags and a description with a minimum share.
+    const css = readFileSync(path.resolve(import.meta.dirname, '../src/pages/library/library.css'), 'utf8');
+    expect(css).toMatch(/\.lib-ds\{display:flex;/);
+    expect(css).toMatch(/\.lib-ds>\.tag\{[^}]*flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis/);
+    expect(css).toMatch(/\.lib-ds>\.t1\{flex:1 0 40%\}/);
+    // Later tags shrink first, so the first one (Review: custom) stays readable.
+    expect(css).toMatch(/\.lib-ds>\.tag\+\.tag\{flex-shrink:50;/);
   });
 
   it('“Spaces” is the page heading at /library; nothing is open until a space is pinned', async () => {

@@ -72,10 +72,12 @@ export function SpaceList(p: SpaceListProps) {
         muted={!!s.archived}
         warn={!!home && !!sort && sort.oldest.age_days > 14}
         description={
-          <>
+          // One flex line: the rule tags shrink (each ellipsizes) and the description keeps its share, so a row with
+          // several tags (Shared: Review: custom + protected paths) still shows its description.
+          <span className="lib-ds">
             <SpaceBadges space={s} />
-            {description}
-          </>
+            {description && <span className="t1">{description}</span>}
+          </span>
         }
         last={last ? shortWhen(last) : undefined}
       />
