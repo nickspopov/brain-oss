@@ -5,7 +5,10 @@
 import { expect, vi } from 'vitest';
 import { z } from 'zod';
 import { removeGrant } from '../../src/core/grants.js';
-import { contextFor, visibleProtectedPaths, visibleSpaces, type AccessContext } from '../../src/core/guard.js';
+import { readTextBlob } from '../../src/core/blobs.js';
+import { iso } from '../../src/core/docview.js';
+import { atLeast, contextFor, roleAt, visibleProtectedPaths, visibleSpaces, type AccessContext } from '../../src/core/guard.js';
+import { inboxSpaceIds } from '../../src/core/inbox.js';
 import { agentsMdOf } from '../../src/core/revisions.js';
 import { toAuthenticated, withCuratorFlag } from '../../src/core/tokens.js';
 import { listPins } from '../../src/store/pins.js';
@@ -86,6 +89,150 @@ export function spaces120(ctx: AccessContext) {
         ...(s.archived_at !== null ? { archived: true as const } : {}),
       };
     }),
+  });
+}
+
+/** The 1.20 `handoff_inbox` output schema (src/ops/agent/handoff.ts at 72b3c29: InboxOutput, HandoffMessageSchema, CountsSchema). */
+const HandoffMessage120 = z.object({
+  id: z.string(),
+  space: z.string(),
+  canonical_space: z.string(),
+  path: z.string(),
+  title: z.string(),
+  from: z.string(),
+  to: z.string(),
+  from_external: z.boolean(),
+  to_external: z.boolean(),
+  status: z.enum(['new', 'updated', 'received', 'done', 'declined']),
+  rev: z.number().int(),
+  content_rev: z.number().int(),
+  thread_id: z.string(),
+  reply_to: z.string().nullable(),
+  created_at: z.string(),
+  changed_at: z.string(),
+  age: z.string(),
+  received_rev: z.number().int().nullable(),
+  received_at: z.string().nullable(),
+  resolution: z.enum(['done', 'declined']).nullable(),
+  resolved_at: z.string().nullable(),
+  resolved_by: z.string().nullable(),
+  note: z.string().nullable(),
+  snippet: z.string(),
+});
+export const HandoffInbox120 = z.object({
+  box: z.enum(['in', 'out', 'all']),
+  principal: z.string(),
+  counts: z.object({ new: z.number().int(), updated: z.number().int(), received: z.number().int(), done: z.number().int(), declined: z.number().int() }),
+  messages: z.array(HandoffMessage120),
+  more: z.boolean(),
+  canonical_space: z.string().nullable().optional(),
+});
+
+/**
+ * The 1.20 `handoff_inbox` for box "in" (src/ops/agent/handoff.ts and the listing of src/core/inbox.ts at 72b3c29:
+ * `visible`, `boxMessages`, `statusOf`, `messageOut`, `span`, `snippetOf`, `byStatus`, `countStatuses`, INBOX_PAGE),
+ * copied here verbatim apart from its context so that no listing code of the build under test is reused; only the
+ * guard, the inbox-space list, the blob reader and `iso` (unchanged since 72b3c29) come from src. Through its schema.
+ */
+export function handoffInbox120(ctx: AccessContext, input: { include_done?: boolean; space?: string }) {
+  type Row = {
+    doc_id: string; sender_id: string; recipient_id: string; thread_id: string; reply_to: string | null; created_at: number;
+    content_rev: number; changed_at: number; received_rev: number | null; received_at: number | null;
+    resolution: 'done' | 'declined' | null; resolved_rev: number | null; resolved_at: number | null; note: string | null;
+    space_id: string; space_slug: string; path: string; path_key: string; title: string; head_rev: number; content_hash: string;
+    doc_kind: 'text' | 'file'; sender_name: string; recipient_name: string; resolver_name: string | null; sender_external: 0 | 1; recipient_external: 0 | 1;
+  };
+  type Status = 'new' | 'updated' | 'received' | 'done' | 'declined';
+  const INBOX_PAGE = 50;
+  const SNIPPET_MAX = 140;
+  const SELECT = `SELECT m.*, d.space_id, sp.slug AS space_slug, d.path, d.path_key, d.title, d.head_rev, d.content_hash, d.kind AS doc_kind,
+    s.name AS sender_name, r.name AS recipient_name, x.name AS resolver_name,
+    s.external AS sender_external, s.owner_label AS sender_owner_label, r.external AS recipient_external
+  FROM handoff_messages m
+  JOIN documents d ON d.id = m.doc_id
+  JOIN spaces sp ON sp.id = d.space_id
+  JOIN principals s ON s.id = m.sender_id
+  JOIN principals r ON r.id = m.recipient_id
+  LEFT JOIN principals x ON x.id = m.resolved_by`;
+  const RESOLVED_SQL = '(m.resolution IS NOT NULL AND m.resolved_rev >= m.content_rev)';
+  const visible = (where: string, params: unknown[], order = 'm.changed_at DESC, m.doc_id DESC', spaceId?: string): Row[] => {
+    const ids = inboxSpaceIds(ctx, spaceId);
+    if (ids.length === 0) return [];
+    const rows = ctx.core.db
+      .prepare(`${SELECT} WHERE m.tenant_id = ? AND d.deleted_at IS NULL AND d.space_id IN (${ids.map(() => '?').join(', ')}) AND (${where}) ORDER BY ${order}`)
+      .all(ctx.core.tenantId, ...ids, ...params) as Row[];
+    return rows.filter((r) => {
+      const space = ctx.snapshot.spaceById.get(r.space_id);
+      return space !== undefined && atLeast(roleAt(ctx, space, r.path_key, r.doc_id), 'read');
+    });
+  };
+  const statusOf = (m: Row): Status => {
+    if (m.resolution !== null && m.resolved_rev !== null && m.resolved_rev >= m.content_rev) return m.resolution;
+    if (m.received_rev === null) return 'new';
+    if (m.received_rev < m.content_rev) return 'updated';
+    return 'received';
+  };
+  const span = (ms: number): string => {
+    const m = Math.floor(Math.max(0, ms) / 60_000);
+    if (m < 60) return `${m}m`;
+    const h = Math.floor(m / 60);
+    if (h < 48) return `${h}h`;
+    return `${Math.floor(h / 24)}d`;
+  };
+  const snippetOf = (text: string | undefined): string => {
+    if (text === undefined) return '';
+    const body = text.replace(/^\uFEFF?#[^\n]*\n/, '');
+    const line = body.replace(/\s+/g, ' ').trim();
+    return line.length > SNIPPET_MAX ? `${line.slice(0, SNIPPET_MAX - 1)}…` : line;
+  };
+  const isoOrNull = (t: number | null): string | null => (t === null ? null : iso(t));
+  const messageOut = (r: Row) => ({
+    id: r.doc_id,
+    space: r.space_slug,
+    canonical_space: r.space_slug,
+    path: r.path,
+    title: r.title,
+    from: r.sender_name,
+    to: r.recipient_name,
+    from_external: r.sender_external === 1,
+    to_external: r.recipient_external === 1,
+    status: statusOf(r),
+    rev: r.head_rev,
+    content_rev: r.content_rev,
+    thread_id: r.thread_id,
+    reply_to: r.reply_to,
+    created_at: iso(r.created_at),
+    changed_at: iso(r.changed_at),
+    age: span(ctx.core.now() - r.changed_at),
+    received_rev: r.received_rev,
+    received_at: isoOrNull(r.received_at),
+    resolution: r.resolution,
+    resolved_at: isoOrNull(r.resolved_at),
+    resolved_by: r.resolver_name,
+    note: r.note,
+    snippet: r.doc_kind === 'text' ? snippetOf(readTextBlob(ctx.core, r.content_hash)) : '',
+  });
+  const byStatus = <T extends { status: Status }>(rows: T[]): T[] => {
+    const rank: Record<Status, number> = { new: 0, updated: 0, received: 1, done: 2, declined: 2 };
+    return rows.map((r, i) => ({ r, i })).sort((a, b) => rank[a.r.status] - rank[b.r.status] || a.i - b.i).map((x) => x.r);
+  };
+  const countStatuses = (rows: readonly { status: Status }[]): Record<Status, number> => {
+    const c: Record<Status, number> = { new: 0, updated: 0, received: 0, done: 0, declined: 0 };
+    for (const r of rows) c[r.status]++;
+    return c;
+  };
+  // boxMessages(ctx, 'in', include_done, undefined, only) and the handler body.
+  const named = input.space !== undefined ? ctx.snapshot.spaceBySlug.get(input.space) : undefined;
+  const only = input.space !== undefined ? (named?.id ?? '') : undefined;
+  const filter = input.include_done ?? false ? '1 = 1' : `NOT ${RESOLVED_SQL}`;
+  const rows = byStatus(visible(`m.recipient_id = ? AND (${filter})`, [ctx.principal.id], undefined, only).map(messageOut));
+  return HandoffInbox120.parse({
+    box: 'in',
+    principal: ctx.principal.name,
+    counts: countStatuses(rows),
+    messages: rows.slice(0, INBOX_PAGE),
+    more: rows.length > INBOX_PAGE,
+    ...(input.space !== undefined ? { canonical_space: named && inboxSpaceIds(ctx, named.id).length > 0 ? named.slug : null } : {}),
   });
 }
 
@@ -199,7 +346,7 @@ export function w2Matrix() {
             const here = await allPageEnvelopes(worlds[0]![cred], op, input);
             const there = await allPageEnvelopes(worlds[1]![cred], op, input);
             expect(here, `dora ${cred} ${op} ${JSON.stringify(input)}: none ≡ many`).toEqual(there);
-            if (op === 'today' || op === 'recents' || op === 'conversations') expect(here[0]!.status, `${op} ${JSON.stringify(input)}`).toBe(200);
+            if (['today', 'recents', 'conversations', 'digest', 'jump'].includes(op)) expect(here[0]!.status, `${op} ${JSON.stringify(input)}`).toBe(200);
             for (const m of nu.mail.doraReceived) expect(JSON.stringify(here), `${op} lists ${m.title}`).not.toContain(m.id);
           }
         }
@@ -217,7 +364,7 @@ export function w2Matrix() {
         }
         // Legacy inbox: each world against its own mail (never across the two): the handoff rows dora is the
         // recipient of in that world's store, the newest 50 shown, `more` from that world's count.
-        for (const w of worlds) {
+        for (const [i, w] of worlds.entries()) {
           const inbox = await w.token.call<{ messages: { id: string }[]; more: boolean }>('handoff_inbox', { space: 'handoff' });
           const mine = w.h.core.db
             .prepare('SELECT doc_id FROM handoff_messages WHERE recipient_id = ? AND doc_id IN (SELECT id FROM documents WHERE space_id = ?) AND resolution IS NULL')
@@ -226,6 +373,27 @@ export function w2Matrix() {
           expect(inbox.messages.length).toBe(Math.min(50, mine.length));
           for (const m of inbox.messages) expect(mine).toContain(m.id);
           expect(inbox.more).toBe(mine.length > 50);
+          // The whole result against this world's own 1.20 projection (handoffInbox120: the 1.20 handler and schema at
+          // 72b3c29 on this world's store, as dora): counts, every row in order with every field, `more`,
+          // `canonical_space` — the same serialized bytes, for the token and the session.
+          const doraRow = w.h.core.db.prepare('SELECT * FROM principals WHERE id = ?').get(nu.principals.dora.id) as PrincipalRow;
+          const expected = handoffInbox120(contextFor(w.h.core, withCuratorFlag(w.h.core, toAuthenticated(doraRow))), { space: 'handoff' });
+          // The projection itself is this world's fixture: none, or the newest 50 of DORA_RECEIVED (the older,
+          // received, due-bearing and linked ones are beyond the page).
+          if (i === 0) {
+            expect(expected.messages.map((m) => m.id).sort()).toEqual(nu.mail.doraReceived.slice(DORA_RECEIVED - 50).map((m) => m.id).sort());
+            expect([expected.counts, expected.more, expected.canonical_space]).toEqual([{ new: 50, updated: 0, received: DORA_RECEIVED - 50, done: 0, declined: 0 }, true, 'handoff']);
+            expect(expected.messages.map((m) => m.id)).not.toContain(nu.mail.studioLinkTarget.id);
+          } else {
+            expect([expected.messages, expected.counts, expected.more, expected.canonical_space]).toEqual([[], { new: 0, updated: 0, received: 0, done: 0, declined: 0 }, false, 'handoff']);
+          }
+          for (const cred of ['token', 'session'] as const) {
+            const r = await w[cred].raw('handoff_inbox', { space: 'handoff' });
+            expect(r.status, `${cred} handoff_inbox`).toBe(200);
+            const result = (r.body as { ok: true; result: unknown }).result;
+            expect(result, `world ${i} ${cred}: handoff_inbox ≡ its 1.20 projection`).toStrictEqual(expected);
+            expect(JSON.stringify(result), `world ${i} ${cred}: serialized`).toBe(JSON.stringify(expected));
+          }
         }
       } finally {
         vi.useRealTimers();

@@ -516,14 +516,22 @@ describe('matrix: jump and catalog (W5), audit fields (W5)', () => {
       return out;
     };
     // The contract requires the key to be absent (not null, not empty): an own `doc_title` key counts as present.
-    const title = (gs: AuditGroup[], id: string) => gs.filter((g) => g.doc_id === id).map((g) => (Object.hasOwn(g, 'doc_title') ? g.doc_title : 'ABSENT'));
+    // `title`: the titles of the groups of this id, each an own key; `untitled`: for each group, its key is absent.
+    const title = (gs: AuditGroup[], id: string) =>
+      gs
+        .filter((g) => g.doc_id === id)
+        .map((g) => {
+          expect(Object.hasOwn(g, 'doc_title'), `doc_title of ${id}`).toBe(true);
+          return g.doc_title;
+        });
+    const untitled = (gs: AuditGroup[], id: string) => gs.filter((g) => g.doc_id === id).map((g) => Object.hasOwn(g, 'doc_title') === false);
     const forAlice = await groupsOf('alice');
     expect(title(forAlice, ju.docs.privateDoc)).toEqual([`Salary ${ju.canary.privateWord}`]);
     expect(title(forAlice, ju.docs.alphaReadme)).toEqual(['Alpha readme']);
     for (const who of ['ops-admin', 'olga'] as const) {
       const gs = await groupsOf(who);
       // The logged id stays, the title does not.
-      expect(title(gs, ju.docs.privateDoc), who).toEqual(['ABSENT']);
+      expect(untitled(gs, ju.docs.privateDoc), who).toEqual([true]);
       expect(title(gs, ju.docs.alphaReadme), who).toEqual(['Alpha readme']);
       expect(JSON.stringify(gs), who).not.toContain(ju.canary.privateWord);
       expect(gs.map(({ doc_title: _t, ...g }) => g), who).toEqual(forAlice.map(({ doc_title: _t, ...g }) => g));
