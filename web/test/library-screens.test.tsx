@@ -176,7 +176,7 @@ describe('library: space list', () => {
     // The home opens as “Coder’s home”, belonging to Coder, with its unsorted notes and Move….
     fireEvent.click(row);
     expect(await screen.findByRole('heading', { level: 1, name: 'Coder’s home' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Coder' }).getAttribute('href')).toBe('/people/coder');
+    expect(within(screen.getByRole('main')).getByRole('link', { name: 'Coder' }).getAttribute('href')).toBe('/people/coder');
     const unsortedSection = within(screen.getByRole('region', { name: /^Unsorted/ }));
     fireEvent.click(unsortedSection.getByRole('button', { name: 'Move… Old idea' }));
     const form = within(screen.getByRole('form', { name: 'Move “Old idea” to' }));
@@ -204,6 +204,53 @@ describe('library: space list', () => {
     expect(within(screen.getByRole('list', { name: 'Spaces' })).getAllByRole('link')).toHaveLength(1);
     fireEvent.change(box, { target: { value: 'zzz' } });
     expect(screen.getByText('No space matches “zzz”.')).toBeTruthy();
+  });
+});
+
+describe('sidebar: agent homes', () => {
+  const spaces = [
+    ...SPACES,
+    { slug: 'agent-coder', name: 'agent-coder', description: 'Coder drafts', role: 'admin', review_mode: 'off', executable: false, protected_paths: [] },
+    // An agent-* slug that is nobody's home stays an ordinary space (never matched by slug).
+    { slug: 'agent-lookalike', name: 'agent-lookalike', description: '', role: 'read', review_mode: 'off', executable: false, protected_paths: [] },
+  ];
+
+  it('admins: homes (admin_principal_list home_space) leave the spaces list for one collapsed “Agent homes” group at its end', async () => {
+    fakeServer({ ops: { spaces: () => ({ spaces }), admin_principal_list: () => ({ principals: [{ id: 'P1', name: 'coder', display_name: 'Coder', kind: 'agent', home_space: 'agent-coder' }] }) } });
+    renderAt('/library');
+    const side = within(await screen.findByRole('complementary', { name: 'Navigation' }));
+    const group = await side.findByRole('button', { name: /^Agent homes\s*1$/ });
+    expect(group.getAttribute('aria-expanded')).toBe('false');
+    expect(side.queryByRole('link', { name: 'agent-coder' })).toBeNull();
+    expect(side.queryByRole('link', { name: 'Coder' })).toBeNull();
+    expect(side.getByRole('link', { name: 'agent-lookalike' })).toBeTruthy();
+    // The group comes after the last ordinary space.
+    const items = side.getAllByRole('listitem').map((li) => li.textContent);
+    expect(items.indexOf(items.find((t) => t?.startsWith('Agent homes'))!)).toBeGreaterThan(items.indexOf('Recipes'));
+    fireEvent.click(group);
+    expect(group.getAttribute('aria-expanded')).toBe('true');
+    expect(within(side.getByRole('list', { name: 'Agent homes' })).getByRole('link', { name: 'Coder' }).getAttribute('href')).toBe('/s/agent-coder');
+  });
+
+  it('the group is open on a home’s own page', async () => {
+    fakeServer({ ops: { spaces: () => ({ spaces }), admin_principal_list: () => ({ principals: [{ id: 'P1', name: 'coder', display_name: 'Coder', kind: 'agent', home_space: 'agent-coder' }] }) } });
+    renderAt('/s/agent-coder');
+    const side = within(await screen.findByRole('complementary', { name: 'Navigation' }));
+    const link = await side.findByRole('link', { name: 'Coder' });
+    expect(link.getAttribute('aria-current')).toBe('page');
+  });
+
+  it('non-admins: only their own home (whoami home_space), no principal list call', async () => {
+    const s = fakeServer({
+      admin: false,
+      ops: { spaces: () => ({ spaces }), whoami: () => ({ contract_version: '1.20', server_version: 'x', principal: { id: 'C', name: 'carol', kind: 'human', trust: 'trusted' }, spaces: [], home_space: 'agent-lookalike' }) },
+    });
+    renderAt('/library');
+    const side = within(await screen.findByRole('complementary', { name: 'Navigation' }));
+    expect(await side.findByRole('button', { name: /^Agent homes\s*1$/ })).toBeTruthy();
+    // agent-coder is not theirs: an ordinary space.
+    expect(side.getByRole('link', { name: 'agent-coder' })).toBeTruthy();
+    expect(s.of('admin_principal_list')).toEqual([]);
   });
 });
 

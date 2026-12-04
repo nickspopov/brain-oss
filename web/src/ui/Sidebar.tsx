@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Link, NavLink, useLocation, useMatch, useNavigate } from 'react-router';
 import { api } from '../api/client';
+import { useHomes } from '../api/library';
 import type { SessionPrincipal } from '../api/types';
 import { tx } from '../i18n';
 import { routes } from '../lib/routes';
@@ -34,6 +36,13 @@ export function Sidebar({ principal, waiting }: { principal: SessionPrincipal; w
   const current = spaceMatch?.params.space;
   const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
   const active = (spaces.data?.spaces ?? []).filter((s) => !s.archived);
+  // Agent homes (W8, owner decision #3): one collapsed group at the end of the spaces, named by the same rule as
+  // Library (api/library useHomes: admins from admin_principal_list.home_space, anyone else only their own home).
+  const homes = useHomes(principal.admin, spaces.data?.spaces);
+  const plain = active.filter((s) => !homes.has(s.slug));
+  const homeSpaces = active.filter((s) => homes.has(s.slug)).sort((a, b) => homes.get(a.slug)!.name.localeCompare(homes.get(b.slug)!.name, tx.locale));
+  const [homesOwn, setHomesOwn] = useState(false);
+  const homesOpen = homesOwn || (current !== undefined && homes.has(current));
   const item = (sel: boolean) => cx('item', sel && 'sel');
   return (
     <>
@@ -68,7 +77,7 @@ export function Sidebar({ principal, waiting }: { principal: SessionPrincipal; w
       <h2 className="sect">{tx.shell.spaces}</h2>
       <ul className="nav">
         {spaces.isError && <li className="item dim">{tx.errors.generic}</li>}
-        {active.map((s) => (
+        {plain.map((s) => (
           <li key={s.slug}>
             <Link to={routes.space(s.slug)} className={item(s.slug === current)} aria-current={s.slug === current ? 'page' : undefined} title={s.name}>
               <span className="lead">
@@ -78,6 +87,31 @@ export function Sidebar({ principal, waiting }: { principal: SessionPrincipal; w
             </Link>
           </li>
         ))}
+        {homeSpaces.length > 0 && (
+          <li>
+            <button type="button" className="item" aria-expanded={homesOpen} onClick={() => setHomesOwn(!homesOpen)}>
+              <span className="lead">
+                <Icon name={homesOpen ? 'down' : 'right'} size="sm" />
+              </span>
+              <span className="lbl">{tx.library.list.homes}</span>
+              <span className="meta">{homeSpaces.length}</span>
+            </button>
+            {homesOpen && (
+              <ul className="nav" aria-label={tx.library.list.homes}>
+                {homeSpaces.map((s) => (
+                  <li key={s.slug}>
+                    <Link to={routes.space(s.slug)} className={item(s.slug === current)} aria-current={s.slug === current ? 'page' : undefined} title={homes.get(s.slug)!.name}>
+                      <span className="lead">
+                        <Icon name="home" size="sm" />
+                      </span>
+                      <span className="lbl">{homes.get(s.slug)!.name}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </li>
+        )}
         {spaces.data && active.length === 0 && <li className="item dim">{tx.shell.noSpaces}</li>}
         {spaces.data && (
           <li>

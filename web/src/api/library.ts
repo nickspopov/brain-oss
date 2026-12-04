@@ -3,7 +3,7 @@
 // read mark of 1.21, the history summary of 1.22) are feature-checked: absent → the UI hides them.
 import { useQuery } from '@tanstack/react-query';
 import { admin, api, ApiError, call, type DocRef } from './client';
-import type { AdminPrincipal, HistoryOut, ReadOut, RevInfo, SpaceInfo } from './types';
+import type { AdminPrincipal, HistoryOut, ReadOut, RevInfo, SpaceInfo, WhoamiOut } from './types';
 
 // ------------------------------------------------------------------ feature checks
 
@@ -41,9 +41,10 @@ export interface Home {
 }
 
 /**
- * Agent homes by space slug (spec §9.2 home rule, as amended for the UI): only for a caller with the admin capability,
- * from `admin_principal_list[].home_space`; the `spaces` fields `kind:'home'` + `home_of` (contract 1.21) are taken
- * when present. Never inferred from a slug.
+ * Agent homes by space slug — the one helper for Library and the sidebar (spec §9.2 home rule, as amended for the UI):
+ * a caller with the admin capability names every home from `admin_principal_list[].home_space`; anyone else only their
+ * own home, from `whoami.home_space`. The `spaces` fields `kind:'home'` + `home_of` (contract 1.21) are taken when
+ * present. Never inferred from a slug.
  */
 export function useHomes(isAdmin: boolean, spaces: SpaceInfo[] | undefined): Map<string, Home> {
   const q = useQuery({
@@ -53,9 +54,20 @@ export function useHomes(isAdmin: boolean, spaces: SpaceInfo[] | undefined): Map
     retry: false,
     staleTime: 60_000,
   });
+  const own = useQuery({
+    queryKey: ['library', 'own-home'],
+    queryFn: async () => (await api.whoami()) as WhoamiOut & { home_space?: string | null },
+    enabled: !isAdmin,
+    retry: false,
+    staleTime: 300_000,
+  });
   const homes = new Map<string, Home>();
   const byName = new Map((q.data ?? []).map((p) => [p.name, p]));
-  for (const p of q.data ?? []) if (p.home_space) homes.set(p.home_space, { of: p.name, name: p.display_name || p.name });
+  if (isAdmin) for (const p of q.data ?? []) if (p.home_space) homes.set(p.home_space, { of: p.name, name: p.display_name || p.name });
+  if (!isAdmin && own.data?.home_space) homes.set(own.data.home_space, { of: own.data.principal.name, name: own.data.principal.name });
+  // Only spaces the caller sees are homes in its lists.
+  const visible = spaces ? new Set(spaces.map((s) => s.slug)) : null;
+  for (const slug of [...homes.keys()]) if (visible && !visible.has(slug)) homes.delete(slug);
   for (const s of spaces ?? []) {
     if (s.kind === 'home' && s.home_of && !homes.has(s.slug)) {
       const p = byName.get(s.home_of);

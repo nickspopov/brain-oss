@@ -162,7 +162,7 @@ test('owner tour', async ({ page }, info) => {
       await page.getByRole('textbox', { name: /^Reply to / }).fill('Go ahead at 12:00. Post the changelog link when it is live.');
     }, '/');
     // W8 (Library): the list with Agent homes collapsed, then expanded (/library/homes).
-    await visit('/library', 'library', 'Library: the space list, Agent homes and Archived collapsed (no pins before space_pin).');
+    await visit('/library', 'library', 'Library: the space list, Agent homes and Archived collapsed (no pins before space_pin); the sidebar groups the homes into a collapsed Agent homes row too.');
     await visit('/library/homes', 'library-homes', 'Library with Agent homes expanded: each home with its notes to sort.');
     if (phone) await step('nav-drawer', 'Phone: the navigation drawer (☰) open.', async () => void (await page.getByRole('button', { name: 'Menu' }).first().click()), '/');
     await visit('/inbox', 'inbox', 'Inbox: mail to the owner.');
