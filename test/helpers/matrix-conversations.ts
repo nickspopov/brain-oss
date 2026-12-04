@@ -234,6 +234,25 @@ export function conversationsMatrix() {
       expect(missingShape(await carol.raw('conversation_get', { id: u.mail.carolToBob.id }))).toBe(missingShape(await carol.raw('no_such_operation', {})));
       const erin = await u.session('erin');
       expect(missingShape(await erin.raw('conversation_get', { id: RANDOM_ID }))).toBe(missingShape(await erin.raw('no_such_operation', {})));
+      // A lookup denial answers `not_found` too, so the probes above cannot tell an invisible op from an admitted caller
+      // that found nothing. Requests no handler can accept (neither selector, both selectors) separate the two: for
+      // carol and erin (token and session) they are the unknown-op answer, while bob — who has the op — gets
+      // `invalid_input` on `thread_id` for the very same requests.
+      const invalid: Record<string, unknown>[] = [{}, { limit: 5 }, { id: RANDOM_ID, thread_id: RANDOM_ID }, { id: u.mail.carolToBob.id, thread_id: u.mail.carolToBob.thread_id }];
+      for (const [who, c] of [['ext-carol', carol], ['erin (session)', erin], ['erin (token)', u.client('erin')]] as const) {
+        const unknown = missingShape(await c.raw('no_such_operation', {}));
+        expect(JSON.parse(unknown).status, who).toBe(404);
+        for (const input of [...invalid, { id: u.mail.carolToBob.id }, { thread_id: u.mail.carolToBob.thread_id }, { id: RANDOM_ID }]) {
+          expect(missingShape(await c.raw('conversation_get', input)), `${who} ${JSON.stringify(input)}`).toBe(unknown);
+        }
+      }
+      for (const input of invalid) {
+        const r = await bob.raw('conversation_get', input);
+        expect(r.status, JSON.stringify(input)).toBe(400);
+        const err = (r.body as { ok: false; error: { code: string; details?: { issues?: { path: string }[] } } }).error;
+        expect(err.code, JSON.stringify(input)).toBe('invalid_input');
+        expect(err.details?.issues?.map((i) => i.path), JSON.stringify(input)).toContain('thread_id');
+      }
     },
     'conversation_get × old-indexer: its thread with bob readable': async () => {
       const c = await bob.call<Conv>('conversation_get', { id: u.mail.indexerToBob.id });
@@ -266,11 +285,27 @@ export function conversationsMatrix() {
       const tag = `w${name.length}`;
       const extra = await send('alphabot', { to: 'alice-helper', title: `${u.mail.privateRoot.title} ${tag}`, related_to: [{ kind: 'message', id: u.mail.visibleRoot.id }] });
       await send('alphabot', { to: 'alice-helper', title: `${u.canary.beta.title} ${tag}`, reply_to: u.mail.privateRoot.id });
-      const deniedMore = await send('alphabot', { to: 'bob', title: `${u.mail.deniedRoot.title} ${tag}`, reply_to: u.mail.deniedRootReply.id });
+      // The denied replies carry links (a visible thread and readable documents): bob's threads must show neither the
+      // replies nor their links, counts or participants.
+      const deniedMore = await send('alphabot', {
+        to: 'bob',
+        title: `${u.mail.deniedRoot.title} ${tag}`,
+        reply_to: u.mail.deniedRootReply.id,
+        related_to: [{ kind: 'doc', id: u.docs.alphaReadme }, { kind: 'message', id: u.mail.visibleRoot.id }],
+      });
       u.grant('handoff', 'bob', 'none', { docId: deniedMore.id });
+      const deniedVisible = await send('alphabot', {
+        to: 'bob',
+        title: `Denied reply in a visible thread ${tag}`,
+        reply_to: u.mail.visibleRoot.id,
+        related_to: [{ kind: 'doc', id: u.docs.indexerDoc }, { kind: 'message', id: u.mail.deniedRootReply.id }, { kind: 'doc', id: u.docs.teamPlan }],
+      });
+      u.grant('handoff', 'bob', 'none', { docId: deniedVisible.id });
+      const deniedCap = await send('bob', { to: 'alphabot', title: `Denied cap reply ${tag}`, reply_to: fx.capRoot.id, related_to: [{ kind: 'doc', id: u.docs.oldDoc }, { kind: 'message', id: u.mail.oldSpaceToBob.id }] });
+      u.grant('handoff', 'bob', 'none', { docId: deniedCap.id });
       await write('alice', 'proj-beta', `walk/${tag}.md`, `# ${u.canary.beta.title} ${tag}\n\n${u.canary.beta.body}\n`);
       const bobTwin = await sessionLogin(twin, 'bob', uiPassword('bob'));
-      const markers = [...hiddenMarkers(), extra.id, deniedMore.id];
+      const markers = [...hiddenMarkers(), extra.id, deniedMore.id, deniedVisible.id, deniedCap.id];
       for (const a of addressed) {
         const hidden = await bob.raw(name, a.input);
         expect(missingShape(hidden), JSON.stringify(a.input)).toBe(missingShape(await bob.raw(name, a.missing)));
@@ -286,6 +321,48 @@ export function conversationsMatrix() {
           expect(here, `${name} broad twin ${JSON.stringify(input)}`).toEqual(await allPageEnvelopes(bobTwin, name, input));
         }
       }
+      // Successful, seeded opens (conversation_get has no target-free input): bob's own threads that the added denied
+      // replies and their links touch here only — by message id and by thread id, every page (limit 1 and 50), each
+      // continuation followed with bob's credential — equal to the world without them, with the visible fields as
+      // controls.
+      if (name === 'conversation_get') {
+        const opens: [string, Record<string, unknown>, (c: Conv) => void][] = [];
+        const visibleThread = (c: Conv) => {
+          expect(c).toMatchObject({ thread_id: u.mail.visibleRoot.thread_id, title: u.mail.visibleRoot.title, participants: ['bob', 'alphabot'], you: 'sender' });
+          expect(c.messages.map((m) => m.id)).toEqual([u.mail.visibleRoot.id]);
+          expect([c.related, c.related_more, c.related_docs, c.related_docs_more]).toEqual([[], 0, [], 0]);
+        };
+        const deniedRootThread = (c: Conv) => {
+          expect(c).toMatchObject({ thread_id: u.mail.deniedRoot.id, title: u.mail.deniedRootReply.title, you: 'recipient' });
+          expect(c.messages.map((m) => m.id)).toEqual([u.mail.deniedRootReply.id]);
+          expect([c.related, c.related_more, c.related_docs, c.related_docs_more]).toEqual([[], 0, [], 0]);
+        };
+        const capThread = (c: Conv) => {
+          expect(c.thread_id).toBe(fx.capRoot.thread_id);
+          expect(c.messages.map((m) => m.id)[0]).toBe(fx.capRoot.id);
+          expect(c.messages.map((m) => m.id)).not.toContain(deniedCap.id);
+          expect(c.related.length).toBeGreaterThan(0);
+          expect(c.related_docs.length).toBeGreaterThan(0);
+          expect(c.related.map((t) => t.thread_id)).not.toContain(u.mail.oldSpaceToBob.thread_id);
+          expect(c.related_docs.map((d) => d.id)).not.toContain(u.docs.oldDoc);
+        };
+        opens.push(['visible root, denied replies', { id: u.mail.visibleRoot.id }, visibleThread], ['visible root, denied replies', { thread_id: u.mail.visibleRoot.thread_id }, visibleThread]);
+        opens.push(['denied root, visible reply', { id: u.mail.deniedRootReply.id }, deniedRootThread], ['denied root, visible reply', { thread_id: u.mail.deniedRoot.id }, deniedRootThread]);
+        opens.push(['caps', { id: fx.capRoot.id }, capThread], ['caps', { thread_id: fx.capRoot.thread_id }, capThread]);
+        for (const [what, ref, check] of opens) {
+          for (const limit of [1, 50]) {
+            const input = { ...ref, limit };
+            const here = await allPageEnvelopes(bob, name, input);
+            expect(here[0]!.status, `${what} ${JSON.stringify(input)}`).toBe(200);
+            for (const e of here) noLeak({ status: e.status, headers: {}, text: JSON.stringify(e.body), body: e.body as never }, markers, `${name} ${what}`);
+            expect(here, `${name} ${what} twin ${JSON.stringify(input)}`).toEqual(await allPageEnvelopes(bobTwin, name, input));
+            // The visible fields, over all pages: the messages of every page in order, the header of the first.
+            const pages = here.map((e) => (e.body as { result: Conv }).result);
+            check({ ...pages[0]!, messages: pages.flatMap((pg) => pg.messages) });
+            if (limit === 1 && what === 'caps') expect(pages.length, 'caps thread pages').toBeGreaterThan(1);
+          }
+        }
+      }
       // Positive control: alice sees the added content, so the twins really differ.
       expect((await (await u.session('alice')).call<Threads>('conversations', { match: tag, limit: 50 })).threads.length).toBeGreaterThan(0);
     } finally {
@@ -293,15 +370,30 @@ export function conversationsMatrix() {
     }
   };
 
+  /** conversation_get of the old-space thread before archiving (by id and by thread id): the getter's positive control. */
+  let preArchive: { byId: RawResponse; byThread: RawResponse } | undefined;
   /** Last: the first one archives old-space. */
   const archiveCells = {
     'conversations × old-space: threads vanish after archiving': async () => {
       expect((await allThreads(bob)).map((t) => t.thread_id)).toContain(u.mail.oldSpaceToBob.thread_id);
+      // Before archiving, the getter serves this space: the thread opens by message id and by thread id.
+      preArchive = {
+        byId: await bob.raw('conversation_get', { id: u.mail.oldSpaceToBob.id }),
+        byThread: await bob.raw('conversation_get', { thread_id: u.mail.oldSpaceToBob.thread_id }),
+      };
+      for (const r of [preArchive.byId, preArchive.byThread]) {
+        expect(r.status).toBe(200);
+        expect((r.body as { ok: true; result: Conv }).result).toMatchObject({ thread_id: u.mail.oldSpaceToBob.thread_id, space: 'old-space', messages: [{ id: u.mail.oldSpaceToBob.id }] });
+      }
       u.archiveOldSpace();
       expect((await allThreads(bob)).map((t) => t.thread_id)).not.toContain(u.mail.oldSpaceToBob.thread_id);
       expect(await list(bob, { space: 'old-space' })).toEqual({ threads: [] });
     },
     'conversation_get × old-space: ≡ missing after archiving': async () => {
+      // The same calls answered before archiving (recorded by the first archive cell, before it archived).
+      expect(preArchive, 'pre-archive opens recorded').toBeDefined();
+      expect([preArchive!.byId.status, preArchive!.byThread.status]).toEqual([200, 200]);
+      expect((preArchive!.byId.body as { ok: true; result: Conv }).result.messages.map((m) => m.id)).toEqual([u.mail.oldSpaceToBob.id]);
       expect(missingShape(await bob.raw('conversation_get', { id: u.mail.oldSpaceToBob.id }))).toBe(missingShape(await bob.raw('conversation_get', { id: RANDOM_ID })));
       expect(missingShape(await bob.raw('conversation_get', { thread_id: u.mail.oldSpaceToBob.thread_id }))).toBe(missingShape(await bob.raw('conversation_get', { thread_id: RANDOM_ID })));
     },
