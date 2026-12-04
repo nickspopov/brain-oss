@@ -114,6 +114,8 @@ export interface OpDef<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.
 }
 
 const NAME_RE = /^[a-z][a-z0-9_]*$/;
+/** The only write allowed to opt out of request_id replay (`replay: false`, spec §9.3.2). */
+const REPLAY_OPT_OUT: ReadonlySet<string> = new Set(['space_pin']);
 
 export function defineOp<I extends z.ZodType, O extends z.ZodType>(def: OpDef<I, O>): OpDef<I, O> {
   if (!NAME_RE.test(def.name)) throw new Error(`operation name must be snake_case: ${def.name}`);
@@ -127,8 +129,19 @@ export function defineOp<I extends z.ZodType, O extends z.ZodType>(def: OpDef<I,
     if (def.effect !== 'write' || def.idempotent) {
       throw new Error(`replay: false is the opt-out of a write that is not idempotent: ${def.name}`);
     }
-    const shape = (def.input as unknown as { shape?: Record<string, unknown> }).shape;
-    if (shape === undefined || 'request_id' in shape) {
+    // One approved exception, enforced here so it holds for every consumer of defineOp (the registry and the byte
+    // routes alike), not only for the operations a test enumerates.
+    if (!REPLAY_OPT_OUT.has(def.name)) {
+      throw new Error(`only ${[...REPLAY_OPT_OUT].join(', ')} may opt out of request_id replay: ${def.name}`);
+    }
+    // The input must actually reject undeclared keys (a strict object): a default object would silently strip a
+    // request_id and a passthrough/catchall object would keep it, so a client could send a replay key to a write that
+    // is never replayed.
+    const zdef = (def.input as unknown as { _zod?: { def?: { type?: string; shape?: Record<string, unknown>; catchall?: { _zod?: { def?: { type?: string } } } } } })._zod?.def;
+    if (zdef?.type !== 'object' || zdef.catchall?._zod?.def?.type !== 'never') {
+      throw new Error(`a write without replay needs a strict object input that rejects undeclared keys: ${def.name}`);
+    }
+    if (zdef.shape === undefined || 'request_id' in zdef.shape) {
       throw new Error(`a write without replay takes no request_id: ${def.name}`);
     }
   } else if (def.effect === 'write' && !def.idempotent) {

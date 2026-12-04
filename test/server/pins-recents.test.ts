@@ -606,6 +606,15 @@ describe('matrix on the W1 world: today, space_pin, recents, spaces fields', () 
     // T1 twin (§9.4.1, round 3 N2), as whole HTTP envelopes (status, the API's headers, the whole body including any
     // legacy hint, every continuation; only cursor values masked), the clock held still: dora already has > 50
     // pending Guest messages; more received, unresolved handoff mail (two due within 48 h) changes no byte.
+    // A second eligible item of each kind (a studio message to dora, two read marks), so the pages of one below have a
+    // continuation that the twin actually follows and compares.
+    const studio2 = (await u.client('alice').call<{ message: { id: string } }>('handoff_send', { to: 'dora', title: 'Studio follow-up', body: 'y', space: 'studio' })).message;
+    const marked: string[] = [];
+    for (const path of ['dora-a.md', 'dora-b.md']) {
+      const d = (await u.client('alice').call<{ doc: { id: string } }>('write', { space: 'recipes', path, content: `# ${path}\n`, message: 'seed' })).doc;
+      setReadMark(h.core.db, u.principals.dora.id, d.id, 1, h.clock.now());
+      marked.push(d.id);
+    }
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const session = await u.session('dora');
@@ -614,6 +623,7 @@ describe('matrix on the W1 world: today, space_pin, recents, spaces fields', () 
         tokenPaged: await allPageEnvelopes(dora, 'today', { limit: 1 }),
         session: await allPageEnvelopes(session, 'today', { limit: 1 }),
         recents: await allPageEnvelopes(dora, 'recents', {}),
+        recentsPaged: await allPageEnvelopes(dora, 'recents', { limit: 1 }),
       });
       const before = await envelopes();
       for (let i = 0; i < 6; i++) {
@@ -627,6 +637,14 @@ describe('matrix on the W1 world: today, space_pin, recents, spaces fields', () 
       }
       expect(before.token).toHaveLength(1);
       expect(JSON.stringify(before.token[0]!.body)).toContain(u.mail.studioToDora.id);
+      expect(JSON.stringify(before.token[0]!.body)).toContain(studio2.id);
+      for (const id of marked) expect(JSON.stringify(before.recents)).toContain(id);
+      // A continuation is followed and compared: each page-of-one read is two envelopes, the first with a cursor.
+      for (const [k, pages] of [['tokenPaged', before.tokenPaged], ['session', before.session], ['recentsPaged', before.recentsPaged]] as const) {
+        expect(pages, k).toHaveLength(2);
+        expect((pages[0]!.body as { result: { next_cursor?: string } }).result.next_cursor, k).toBe('<cursor>');
+        expect((pages[1]!.body as { result: { next_cursor?: string } }).result.next_cursor, k).toBeUndefined();
+      }
     } finally {
       vi.useRealTimers();
     }

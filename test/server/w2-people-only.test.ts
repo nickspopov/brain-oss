@@ -60,8 +60,13 @@ describe('today, recents and the space_pin receipt: whole envelopes with 0 and >
     grant(a, w, 'studio', 'dora', 'write');
     const soup = (await alice.call<{ doc: { id: string } }>('write', { space: 'recipes', path: 'soup.md', content: '# Soup for dora\n\nA recipe.\n', message: 'seed' })).doc;
     setReadMark(a.core.db, dora.id, soup.id, 1, a.core.now());
-    // Identical ordinary mail in both worlds: an open studio message to dora, and dora's own message in handoff.
+    // A second eligible mark, so a recents page of one has a continuation that the twin actually follows.
+    const stew = (await alice.call<{ doc: { id: string } }>('write', { space: 'recipes', path: 'stew.md', content: '# Stew for dora\n\nA second recipe.\n', message: 'seed' })).doc;
+    setReadMark(a.core.db, dora.id, stew.id, 1, a.core.now());
+    // Identical ordinary mail in both worlds: two open studio messages to dora (a today page of one has a continuation),
+    // and dora's own message in handoff.
     const studio = (await alice.call<{ message: { id: string } }>('handoff_send', { to: 'dora', title: 'Studio plan for dora', body: 'Studio plan.', space: 'studio' })).message;
+    const studio2 = (await alice.call<{ message: { id: string } }>('handoff_send', { to: 'dora', title: 'Studio follow-up for dora', body: 'Follow-up.', space: 'studio' })).message;
     await makeClient('rest', a, doraToken).call('handoff_send', { to: 'alice', title: 'Dora plan in handoff', body: 'Plan.', space: 'handoff' });
 
     // The twin: a copy now; then only `many` gets > 50 pending Guest messages to dora (two due within 48 h).
@@ -120,6 +125,18 @@ describe('today, recents and the space_pin receipt: whole envelopes with 0 and >
       // Positive controls: the compared envelopes are not empty.
       expect(JSON.stringify(got0), cred).toContain(studio.id);
       expect(JSON.stringify(got0), cred).toContain(soup.id);
+      for (const id of [studio2.id, stew.id]) expect(JSON.stringify(got0), cred).toContain(id);
+      // Continuations are compared, not just their absence: each page-of-one read is two envelopes, the first carrying
+      // a cursor, in both worlds, before and after the visit.
+      type Paged = { op: string; input?: { limit?: number }; pages?: { body: { result: { next_cursor?: string } } }[]; again?: Paged['pages'] };
+      const paged = (envelopes as Paged[]).filter((e) => e.input?.limit === 1);
+      expect(paged.map((x) => x.op), cred).toEqual(['today', 'recents', 'today', 'recents']);
+      for (const x of paged) {
+        const pages = (x.pages ?? x.again)!;
+        expect(pages, `${cred} ${x.op}`).toHaveLength(2);
+        expect(pages[0]!.body.result.next_cursor, `${cred} ${x.op}`).toBe('<cursor>');
+        expect(pages[1]!.body.result.next_cursor, `${cred} ${x.op}`).toBeUndefined();
+      }
       expect((envelopes[4] as { receipt: { body: unknown } }).receipt.body).toEqual({ ok: true, result: { space: 'studio', pinned: true } });
     }
     vi.useRealTimers();
@@ -128,8 +145,9 @@ describe('today, recents and the space_pin receipt: whole envelopes with 0 and >
     for (const cred of ['token', 'session'] as const) {
       const s0 = (await worlds.none[cred].raw('spaces', {})).body as { handoff?: { inbox_waiting: number } };
       const sMany = (await worlds.many[cred].raw('spaces', {})).body as typeof s0;
-      expect(s0.handoff?.inbox_waiting, cred).toBe(1);
-      expect(sMany.handoff?.inbox_waiting, cred).toBe(1 + GUEST_PENDING - GUEST_RECEIVED);
+      // Both worlds: the two open studio messages; `many` also its unreceived Guest mail.
+      expect(s0.handoff?.inbox_waiting, cred).toBe(2);
+      expect(sMany.handoff?.inbox_waiting, cred).toBe(2 + GUEST_PENDING - GUEST_RECEIVED);
     }
   }, 120_000);
 });
