@@ -1,10 +1,11 @@
 // UI v2 non-leakage matrix (spec §9.4), owned by W1. The world is test/helpers/uiworld.ts. Each cell of the matrix is
-// one `it(...)` named "<op> × <column>: <what is asserted>"; cells of ops that do not exist yet are `it.todo` with
-// that exact name and become real tests in the slice that adds the op (W2: today, space_pin, recents, spaces fields;
-// W3: handoff_* / read fields, conversations, conversation_get; W4: digest, history.summary; W5: jump, catalog,
-// audit groups). The human-caller walk (every new op and every op with new fields, as bob over REST) follows the same
-// rule. What runs now: the world's facts through 1.20 operations, and the M1 personal rows at the store layer.
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+// one `it(...)` named "<op> × <column>: <what is asserted>", and every one of them runs here (§10.5 W1: no cell is a
+// todo). Where a slice wrote the cell under that name (W2 pins-recents, W3 conversations and handoff-v2, W4 digest), the
+// check and its fixture live in test/helpers/matrix-*.ts and both files run it, each on a world of its own; the jump,
+// catalog and audit cells and the remaining walks are written here. The human-caller walk covers every new op and
+// every op with new fields, as bob over REST, against a twin world without the hidden content. Also here: the world's
+// facts through 1.20 operations, and the M1 personal rows at the store layer.
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { IsolationTarget } from '../../src/ops/define.js';
 import { getOp, hasOp } from '../../src/ops/registry.js';
@@ -23,7 +24,7 @@ import { RANDOM_ID } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
 import { buildUiWorld, DORA_RECEIVED, DORA_SENT, missingShape, NEW_OPS, type UiName, type UiWorld } from '../helpers/uiworld.js';
 import { makeClient, type Client, type RawResponse } from '../helpers/clients/index.js';
-import { allPageEnvelopes } from '../helpers/twin.js';
+import { allPageEnvelopes, cloneHarness, envelopeOf } from '../helpers/twin.js';
 import { conversationsMatrix } from '../helpers/matrix-conversations.js';
 import { digestMatrix } from '../helpers/matrix-digest.js';
 import { handoffMatrix } from '../helpers/matrix-handoff.js';
@@ -347,7 +348,7 @@ describe('M1 personal rows are keyed by the authenticated principal (store layer
   });
 });
 
-// --- The matrix (§9.4): one `it` per cell; it.todo until the slice that adds the op --------------------------------
+// --- The matrix (§9.4): one `it` per cell, each describe on a world of its own ------------------------------------
 
 describe('matrix: today, space_pin, recents and the spaces fields (W2)', () => {
   // The same checks as test/server/pins-recents.test.ts 'matrix on the W1 world' (test/helpers/matrix-w2.ts), on a
@@ -621,17 +622,114 @@ describe('human-caller walk as bob over REST', () => {
   /** Hidden content for bob, added between the two broad walks (the world with and without it). */
   let hiddenRound = 0;
   const addHidden = async (): Promise<void> => {
+    // Each round is new hidden content: every write changes its document (a write of the same content is a no-op).
     hiddenRound++;
     const w = async (who: 'gammabot' | 'alphabot', space: string, path: string, content: string) => {
       const cur = await u.client('alice').raw<{ doc: { rev: number } }>('read', { space, path, format: 'meta' });
       await u.client(who).call('write', { space, path, content, message: `walk ${path}`, ...(cur.body.ok ? { expected_rev: cur.body.result.doc.rev } : {}) });
     };
-    await w('gammabot', 'proj-beta', 'gamma/notes.md', `# Gamma notes ${u.canary.gammaWord}\n\nwalk edit\n`);
-    await w('gammabot', 'proj-beta', 'gamma/walk.md', `# Walk ${u.canary.gammaWord}\n`);
-    await w('alphabot', 'proj-alpha', 'private/salary.md', `# Salary ${u.canary.privateWord}\n\nwalk edit\n`);
-    await w('alphabot', 'proj-alpha', 'team/hidden.md', `# Hidden ${u.canary.hiddenWord}\n\nwalk edit\n`);
+    await w('gammabot', 'proj-beta', 'gamma/notes.md', `# Gamma notes ${u.canary.gammaWord}\n\nwalk edit ${hiddenRound}\n`);
+    await w('gammabot', 'proj-beta', 'gamma/walk.md', `# Walk ${u.canary.gammaWord}\n\nround ${hiddenRound}\n`);
+    await w('alphabot', 'proj-alpha', 'private/salary.md', `# Salary ${u.canary.privateWord}\n\nwalk edit ${hiddenRound}\n`);
+    await w('alphabot', 'proj-alpha', 'team/hidden.md', `# Hidden ${u.canary.hiddenWord}\n\nwalk edit ${hiddenRound}\n`);
     await u.client('gammabot').call('write', { space: 'proj-beta', path: `review/walk-${hiddenRound}.md`, content: `# Walk proposal ${u.canary.gammaWord}\n`, message: 'walk proposal' });
     await u.client('alice-helper').call('handoff_send', { to: 'alphabot', title: `Walk private ${u.canary.privateWord}`, body: 'Between two others.' });
+  };
+
+  /**
+   * The twin walk of one op (T1): a copy of this world now (same rows, same ids, same tokens), then hidden content added
+   * here only (addHidden), the clock frozen and aligned; each addressed input ≡ its missing twin and equal to the same
+   * input in the copy; each broad input — every page, followed with bob's credential — free of canaries and equal to the
+   * copy's. Paged ops are walked with limit 1 as well, so continuations are compared.
+   */
+  const twinWalk = (op: string) => async (): Promise<void> => {
+    const spec = getOp(op)!.isolation;
+    if (spec.kind !== 'inputs') throw new Error(`${op}: no isolation inputs`);
+    const hidden = target();
+    const { addressed, broad } = spec.build({ ...hidden, queries: [...hidden.queries, u.canary.beta.title, u.canary.beta.prefix, 'gamma', 'Gamma notes', 'Private plan', 'Salary', 'walk'] });
+    expect(addressed.length + broad.length, op).toBeGreaterThan(0);
+    const twin = await cloneHarness(h);
+    try {
+      await addHidden();
+      vi.useFakeTimers({ toFake: ['Date'] });
+      twin.clock.advance(h.clock.now() - twin.clock.now());
+      const bob = u.client('bob');
+      const bobTwin = makeClient('rest', twin, u.tokens.bob);
+      const markers = u.hiddenForBob();
+      for (const a of addressed) {
+        const r = await bob.raw(op, a.input);
+        noLeak(r, markers, `${op} addressed`);
+        expect(missingShape(r), JSON.stringify(a.input)).toBe(missingShape(await bob.raw(op, a.missing)));
+        expect(envelopeOf(r), `${op} addressed twin ${JSON.stringify(a.input)}`).toEqual(envelopeOf(await bobTwin.raw(op, a.input)));
+      }
+      let pages = 0;
+      for (const b of broad as Record<string, unknown>[]) {
+        for (const input of op === 'today' || op === 'recents' ? [b, { ...b, limit: 1 }] : [b]) {
+          const here = await allPageEnvelopes(bob, op, input);
+          expect(here[0]!.status, `${op} ${JSON.stringify(input)}`).toBe(200);
+          for (const e of here) noLeak({ status: e.status, headers: {}, text: JSON.stringify(e), body: e.body as never }, markers, `${op} broad`);
+          expect(here, `${op} broad twin ${JSON.stringify(input)}`).toEqual(await allPageEnvelopes(bobTwin, op, input));
+          pages += here.length;
+        }
+      }
+      // A continuation is part of the walk where the op pages (bob has more than one item there).
+      if (op === 'today' || op === 'recents') expect(pages, op).toBeGreaterThan(broad.length * 2);
+      // Positive control: the superadmin sees the added hidden revision in this world only, so the twins really differ.
+      const revOf = async (c: Client) => (await c.call<{ doc: { rev: number } }>('read', { space: 'proj-beta', path: 'gamma/notes.md', format: 'meta' })).doc.rev;
+      expect(await revOf(u.client('alice'))).toBe((await revOf(makeClient('rest', twin, u.tokens.alice))) + 1);
+    } finally {
+      vi.useRealTimers();
+      await twin.close();
+    }
+  };
+
+  /**
+   * admin_audit_query is an admin op (isolation not_applicable; admins see logged ids by design, §9.2): as bob, every
+   * input — the 1.23 fields included — is the unknown-op answer, equal in the twin world; as olga and ops-admin (admin
+   * capability, narrower deny) the grouped answer (its new doc_title) names nothing they cannot read.
+   */
+  const auditWalk = async (): Promise<void> => {
+    const twin = await cloneHarness(h);
+    try {
+      await addHidden();
+      const bob = u.client('bob');
+      const bobTwin = makeClient('rest', twin, u.tokens.bob);
+      const unknown = missingShape(await bob.raw('no_such_op', {}));
+      const inputs: Record<string, unknown>[] = [
+        {},
+        { group: true },
+        { group: true, hide_polling: true },
+        { hide_polling: true },
+        { doc_id: u.docs.privateDoc, group: true },
+        { doc_id: RANDOM_ID, group: true },
+        { principal: 'gammabot', group: true },
+        { principal: 'no-such-principal', group: true },
+        { space: 'proj-beta' },
+        { space: 'no-such-space' },
+      ];
+      for (const input of inputs) {
+        const r = await bob.raw('admin_audit_query', input);
+        expect(missingShape(r), JSON.stringify(input)).toBe(unknown);
+        expect(envelopeOf(r), JSON.stringify(input)).toEqual(envelopeOf(await bobTwin.raw('admin_audit_query', input)));
+      }
+      let groups = 0;
+      for (const who of ['olga', 'ops-admin'] as const) {
+        for (const input of [{ group: true }, { group: true, hide_polling: true }, { group: true, principal: 'alphabot' }, { group: true, principal: 'gammabot' }, { group: true, space: 'proj-beta' }]) {
+          for (const p of await allPageEnvelopes(u.client(who), 'admin_audit_query', { ...input, limit: 500 })) {
+            expect(p.status).toBe(200);
+            const gs = (p.body as { result: { groups: { doc_id?: string; doc_title?: string }[] } }).result.groups;
+            groups += gs.length;
+            const text = JSON.stringify(gs);
+            for (const m of [u.canary.privateWord, u.canary.gammaWord, u.canary.beta.prefix]) expect(text.includes(m), `${who} ${JSON.stringify(input)} ${m.slice(0, 9)}`).toBe(false);
+            // A logged hidden id stays, without a title.
+            for (const g of gs) if (g.doc_id === u.docs.privateDoc || g.doc_id === u.docs.gammaNote) expect(g.doc_title, who).toBeUndefined();
+          }
+        }
+      }
+      expect(groups).toBeGreaterThan(10);
+    } finally {
+      await twin.close();
+    }
   };
 
   for (const op of NEW_OPS) {
@@ -667,7 +765,7 @@ describe('human-caller walk as bob over REST', () => {
       });
       continue;
     }
-    it.todo(`walk ${op}: each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`);
+    it(`walk ${op}: each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`, twinWalk(op));
   }
   for (const op of ['spaces', 'read', 'handoff_send', 'handoff_inbox', 'history', 'admin_audit_query']) {
     // Walked with the matrix cells of their op (on that world): read, handoff_send, handoff_inbox.
@@ -694,6 +792,6 @@ describe('human-caller walk as bob over REST', () => {
       });
       continue;
     }
-    it.todo(`walk ${op} (new fields): each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`);
+    it(`walk ${op} (new fields): each isolation.build addressed input ≡ its missing twin; each broad input free of canaries and equal to the world without the hidden content`, op === 'admin_audit_query' ? auditWalk : twinWalk(op));
   }
 });
