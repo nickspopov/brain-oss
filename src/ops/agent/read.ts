@@ -6,6 +6,7 @@ import { MESSAGE_STATUSES, type MessageStatus } from '../../core/inbox.js';
 import { invalidInput, OpError } from '../../core/errors.js';
 import { noteRead } from '../../core/readstate.js';
 import { readMarkStep } from '../../core/readmarks.js';
+import { writeRouteFor } from '../../core/review.js';
 import { MailExtrasShape } from './handoff.js';
 import { defineOp } from '../define.js';
 import { DocInfoSchema, RevInfoSchema } from '../types.js';
@@ -54,6 +55,8 @@ const ReadOutput = z.object({
   you_read_rev: z.number().int().optional(),
   /** 1.21, people only: revisions after you_read_rev in the document's history. */
   new_since_you_read: z.number().int().optional(),
+  /** 1.24, people only: what a write of this document by you does now (commit, or propose for review); absent when you cannot write it. */
+  write_route: z.enum(['commit', 'propose']).optional(),
 });
 
 export const readOp = defineOp({
@@ -118,7 +121,8 @@ export const readOp = defineOp({
       out.revision.rev === out.doc.rev &&
       !out.doc.deleted;
     const mark = readMarkStep(ctx, out.doc.id, complete, ctx.caller.sessionId);
-    return { ...out, ...(handoff ? { handoff } : {}), ...mark };
+    const route = writeRouteFor(ctx, out.doc.id);
+    return { ...out, ...(handoff ? { handoff } : {}), ...mark, ...(route ? { write_route: route } : {}) };
   },
   render: renderRead,
   auditTarget: (o) => ({ doc_id: o.doc.id, rev: o.revision.rev }),

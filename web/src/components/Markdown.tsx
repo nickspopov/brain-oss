@@ -1,7 +1,7 @@
 // Rendered markdown: the HTML is already sanitised (lib/markdown). Internal links go through the router, without a
 // reload. Tables and code sit in scroll frames (`.scroller`): the frame fades on its cut edge and, on a phone, a
 // caption says how many columns a table has (spec §5.1, div #25, #26).
-import { useEffect, useMemo, useRef, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { renderMarkdown, type RenderEnv } from '../lib/markdown';
 import { tx } from '../i18n';
@@ -11,10 +11,64 @@ export function Markdown({ source, env }: { source: string; env: RenderEnv }) {
   return <Rendered html={html} className="md" />;
 }
 
-/** Sanitised HTML in a container: router links, scroll frames with a fade and the phone caption. */
-export function Rendered({ html, className }: { html: string; className: string }) {
+/**
+ * Toggling task-list checkboxes in place. `onToggle` gets the checkbox's `data-task` index and its new state, and
+ * resolves to whether the change was saved; until it settles every other toggle is refused, and a refused or failed one
+ * puts the box back. A saved one comes back as new `html`, and the focus returns to the same box.
+ */
+export interface TaskToggle {
+  onToggle: (index: number, checked: boolean) => Promise<boolean>;
+}
+
+/** Sanitised HTML in a container: router links, scroll frames with a fade and the phone caption, task checkboxes. */
+export function Rendered({ html, className, tasks }: { html: string; className: string; tasks?: TaskToggle | undefined }) {
   const navigate = useNavigate();
   const ref = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef(tasks);
+  toggleRef.current = tasks;
+  const refocus = useRef<number | null>(null);
+  const interactive = tasks !== undefined;
+  // Checkboxes come disabled from the renderer; they are enabled only for a reader who may toggle them.
+  useLayoutEffect(() => {
+    const root = ref.current;
+    if (!root || !interactive) return;
+    const boxes = Array.from(root.querySelectorAll<HTMLInputElement>('input.task-check'));
+    for (const box of boxes) box.disabled = false;
+    if (refocus.current !== null) {
+      root.querySelector<HTMLInputElement>(`input.task-check[data-task="${refocus.current}"]`)?.focus();
+      refocus.current = null;
+    }
+    let busy = false;
+    const onChange = (e: Event) => {
+      const box = e.target as HTMLInputElement;
+      if (!box.classList.contains('task-check')) return;
+      const checked = box.checked;
+      if (busy || !toggleRef.current) {
+        box.checked = !checked;
+        return;
+      }
+      busy = true;
+      root.classList.add('busy');
+      const index = Number(box.dataset.task);
+      if (document.activeElement === box) refocus.current = index;
+      void toggleRef.current
+        .onToggle(index, checked)
+        .catch(() => false)
+        .then((saved) => {
+          busy = false;
+          root.classList.remove('busy');
+          if (!saved) {
+            box.checked = !checked;
+            refocus.current = null;
+          }
+        });
+    };
+    root.addEventListener('change', onChange);
+    return () => {
+      root.removeEventListener('change', onChange);
+      for (const box of boxes) box.disabled = true;
+    };
+  }, [html, interactive]);
   useEffect(() => {
     const root = ref.current;
     if (!root) return;

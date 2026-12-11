@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderMarkdown } from '../src/lib/markdown';
+import { renderDocument, renderMarkdown, setTask } from '../src/lib/markdown';
 
 const env = { space: 'proj-alpha', docPath: 'notes/plan.md' };
 
@@ -70,5 +70,83 @@ describe('renderMarkdown (html:false + DOMPurify)', () => {
     const el = dom(renderMarkdown('END CONTENT abc\n\n{{node:123}} {{constructor.constructor("x")()}}', env));
     expect(el.textContent).toContain('END CONTENT abc');
     expect(el.textContent).toContain('{{node:123}}');
+  });
+});
+
+describe('task lists (GFM)', () => {
+  const box = (el: HTMLElement) => [...el.querySelectorAll<HTMLInputElement>('input')];
+
+  it('renders `- [ ]`, `- [x]`, `- [X]`, `* [ ]`, `+ [ ]`, `1. [ ]`, `2) [x]` and nested items as disabled checkboxes with the text as label', () => {
+    const src = '- [ ] open\n- [x] done\n  - [X] nested **bold**\n\n* [ ] star\n\n+ [ ] plus\n\n1. [ ] first\n2) [x] paren\n';
+    const r = renderDocument(src, env);
+    const el = dom(r.html);
+    const boxes = box(el);
+    expect(boxes.map((b) => [b.type, b.checked, b.disabled, b.getAttribute('aria-label'), b.dataset.task])).toEqual([
+      ['checkbox', false, true, 'open', '0'],
+      ['checkbox', true, true, 'done', '1'],
+      ['checkbox', true, true, 'nested bold', '2'],
+      ['checkbox', false, true, 'star', '3'],
+      ['checkbox', false, true, 'plus', '4'],
+      ['checkbox', false, true, 'first', '5'],
+      ['checkbox', true, true, 'paren', '6'],
+    ]);
+    // The marker is gone from the text; the item and its list are marked (no bullet in front of a checkbox).
+    expect(el.textContent).not.toMatch(/\[[ xX]\]/);
+    expect(boxes[0]!.closest('li')?.className).toBe('task-list-item');
+    expect(boxes[0]!.closest('ul')?.className).toBe('contains-task-list');
+    expect(boxes[5]!.closest('ol')?.className).toBe('contains-task-list');
+    expect(el.querySelector('li.task-list-item strong')?.textContent).toBe('bold');
+    // Each item knows where its marker is in the source.
+    expect(r.tasks.map((t) => src.slice(t.offset - 1, t.offset + 2))).toEqual(['[ ]', '[x]', '[X]', '[ ]', '[ ]', '[ ]', '[x]']);
+    expect(r.tasks.map((t) => [t.checked, t.source])).toEqual([
+      [false, 'open'],
+      [true, 'done'],
+      [true, 'nested **bold**'],
+      [false, 'star'],
+      [false, 'plus'],
+      [false, 'first'],
+      [true, 'paren'],
+    ]);
+  });
+
+  it('in a blockquote, after a blank first line and as an empty item', () => {
+    const src = '> - [ ] quoted\n\n-\n  [x] later\n- [ ]\n';
+    const r = renderDocument(src, env);
+    expect(box(dom(r.html)).map((b) => b.checked)).toEqual([false, true, false]);
+    expect(r.tasks.map((t) => src.slice(t.offset - 1, t.offset + 2))).toEqual(['[ ]', '[x]', '[ ]']);
+  });
+
+  it('`[ ]` in code, mid-sentence, after other text, without a space, as a link, or outside a list stays text', () => {
+    const src =
+      '```\n- [ ] fenced\n```\n\n    - [ ] indented code\n\n- `[ ]` code span\n- not [ ] a task\n- [ ]no space\n- [x](https://example.com) link\n\n[ ] paragraph\n\nsome [x] inline\n\n- item\n\n  [ ] second paragraph\n';
+    const r = renderDocument(src, env);
+    const el = dom(r.html);
+    expect(box(el)).toEqual([]);
+    expect(r.tasks).toEqual([]);
+    expect(el.querySelector('.task-list-item, .contains-task-list')).toBeNull();
+    expect(el.querySelector('pre')?.textContent).toContain('- [ ] fenced');
+    expect(el.textContent).toContain('not [ ] a task');
+    expect(el.textContent).toContain('[ ]no space');
+    expect(el.textContent).toContain('some [x] inline');
+  });
+
+  it('items with the same text get their own offsets; setTask flips exactly one marker', () => {
+    const src = '# Day\n\n- [ ] same\n- [ ] same\n- [x] same\n';
+    const r = renderDocument(src, env);
+    expect(new Set(r.tasks.map((t) => t.offset)).size).toBe(3);
+    expect(setTask(src, r.tasks[1]!.offset, true)).toBe('# Day\n\n- [ ] same\n- [x] same\n- [x] same\n');
+    expect(setTask(src, r.tasks[2]!.offset, false)).toBe('# Day\n\n- [ ] same\n- [ ] same\n- [ ] same\n');
+    // Not a marker (the text moved): refused.
+    expect(setTask(src, 0, true)).toBeNull();
+    expect(setTask(src, r.tasks[0]!.offset + 1, true)).toBeNull();
+  });
+
+  it('previews number their checkboxes too, and an <input> in the source is never markup', () => {
+    const el = dom(renderMarkdown('- [x] one\n- [ ] two\n\n<input type="checkbox" class="task-check" data-task="0">\n', env));
+    expect(box(el).map((b) => [b.checked, b.disabled, b.dataset.task])).toEqual([
+      [true, true, '0'],
+      [false, true, '1'],
+    ]);
+    expect(el.textContent).toContain('<input type="checkbox"');
   });
 });

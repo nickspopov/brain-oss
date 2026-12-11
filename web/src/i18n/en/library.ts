@@ -101,6 +101,11 @@ export const library = {
     id: 'Id',
     via: 'Via',
     revisionN: (rev: number) => `revision ${rev}`,
+    /** Revision message of a task-list checkbox toggle: the item's first line, at most 60 characters. */
+    taskMessage: (item: string) => `Toggle task: ${item.slice(0, 60)}`.trimEnd(),
+    taskConflict: 'The document changed in the meantime. It is reloaded; try again.',
+    taskProposed: 'This change needs review: it was saved as a proposal, the document is unchanged.',
+    taskFailed: (why: string) => `The checkbox was not saved: ${why}`,
   },
   /** History (spec §2.1 `/s/:space/history/*`, §4 HistoryPanel/Banner, §7 History, §8 phone). */
   history: {

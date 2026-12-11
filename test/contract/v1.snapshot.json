@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.23",
+  "contract_version": "1.24",
   "operations": {
     "activity": {
       "effect": "read",
@@ -13709,6 +13709,13 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "write_route": {
+            "type": "string",
+            "enum": [
+              "commit",
+              "propose"
+            ]
           }
         },
         "required": [

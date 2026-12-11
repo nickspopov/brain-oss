@@ -178,6 +178,48 @@ test('edit with a conflict, then history and one-click revert', async ({ page },
   await expect(page.getByText('My line from the browser.')).toHaveCount(0);
 });
 
+test('task-list checkboxes: click and Space flip that item in the source, a stale page reloads, old revisions are read-only', async ({ page }, info) => {
+  const path = `tasks-${info.project.name}.md`;
+  const s = state();
+  const auth = { Authorization: `Bearer ${s.tokens['alice-assistant']}` };
+  const first = '# Tasks\n\n- [ ] same\n- [ ] same\n- [x] done\n\n```\n- [ ] in code\n```\n';
+  const created = await page.request.post(`${s.origin}/api/v1/ops/write`, { headers: auth, data: { space: 'shared', path, content: first, message: 'seed tasks' } });
+  expect(created.status()).toBe(200);
+  const content = async () => {
+    const r = await page.request.post(`${s.origin}/api/v1/ops/read`, { headers: auth, data: { space: 'shared', path } });
+    return ((await r.json()) as { result: { content: string } }).result.content;
+  };
+
+  await login(page, `/s/shared/d/${path}`);
+  const boxes = page.getByRole('checkbox');
+  await expect(boxes).toHaveCount(3);
+  await expect(boxes.nth(2)).toBeChecked();
+  // The second of two identical items, by pointer.
+  await boxes.nth(1).click();
+  await expect.poll(content).toBe(first.replace('- [ ] same\n- [ ] same', '- [ ] same\n- [x] same'));
+  await expect(boxes.nth(1)).toBeChecked();
+  // The first one by keyboard: Space toggles, the focus stays on the box after the reload.
+  await boxes.nth(0).focus();
+  await page.keyboard.press('Space');
+  await expect.poll(content).toBe(first.replace('- [ ] same\n- [ ] same', '- [x] same\n- [x] same'));
+  await expect(boxes.nth(0)).toBeChecked();
+  await expect(boxes.nth(0)).toBeFocused();
+  await a11y(page, 'task list');
+
+  // An agent writes meanwhile: the toggle is refused, the box goes back, the page reloads and says so.
+  await agentWrite(page, path, '# Tasks\n\n- [x] same\n- [x] same\n- [x] done\n- [ ] from the agent\n');
+  await boxes.nth(2).click();
+  await expect(page.locator('.toast')).toHaveText('The document changed in the meantime. It is reloaded; try again.');
+  await expect(boxes).toHaveCount(4);
+  await expect(boxes.nth(2)).toBeChecked();
+  expect(await content()).toBe('# Tasks\n\n- [x] same\n- [x] same\n- [x] done\n- [ ] from the agent\n');
+
+  // An old revision shows its boxes, disabled.
+  await page.goto(`/s/shared/d/${path}?rev=1`);
+  await expect(boxes).toHaveCount(3);
+  for (let i = 0; i < 3; i++) await expect(boxes.nth(i)).toBeDisabled();
+});
+
 test('issue a token shown once', async ({ page }, info) => {
   await login(page, '/admin/agents/alice-helper/connection');
   await page.getByLabel('Label').fill(`smoke ${info.project.name}`);
