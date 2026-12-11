@@ -281,6 +281,18 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .prose ul{list-style:disc}.prose ol{list-style:decimal}
 .prose li+li{margin-top:var(--s2)}
 .prose li::marker{color:var(--text-3)}
+/* task lists (GFM `- [ ]`): a real checkbox in the bullet's place; the text lines up with the other items' text */
+:is(.prose,.md) li.task-list-item{list-style:none}
+:is(.prose,.md) .task-check{appearance:none;display:inline-grid;place-content:center;box-sizing:border-box;width:var(--s4);height:var(--s4);margin:0 var(--s2) 0 calc(-1 * var(--s5));vertical-align:-.15em;font:inherit;border:1px solid var(--text-3);border-radius:var(--r-xs);background:var(--bg-raised);cursor:pointer}
+:is(.prose,.md) .task-check::before{content:"";width:.5em;height:.25em;margin-top:-.15em;border:solid var(--on-accent);border-width:0 0 .14em .14em;transform:rotate(-45deg);visibility:hidden}
+:is(.prose,.md) .task-check:checked{background:var(--accent-solid);border-color:var(--accent-solid)}
+:is(.prose,.md) .task-check:checked::before{visibility:visible}
+:is(.prose,.md) .task-check:not(:disabled):hover{border-color:var(--text-2)}
+:is(.prose,.md) .task-check:checked:not(:disabled):hover{border-color:var(--accent-solid)}
+:is(.prose,.md) .task-check:focus-visible{outline:none;box-shadow:var(--focus)}
+:is(.prose,.md) .task-check:disabled{cursor:default}
+:is(.prose,.md) .task-check:disabled:checked{background:var(--text-3);border-color:var(--text-3)}
+:is(.prose,.md).busy .task-check{cursor:progress}
 .prose a{color:var(--accent);text-decoration:underline;text-underline-offset:var(--s0)}
 .prose code{font:var(--t-code);background:var(--bg-sunken);padding:1px var(--s1);border-radius:var(--r-xs);overflow-wrap:anywhere}
 .prose pre{padding:var(--s3) var(--s4);font:var(--t-code);white-space:pre;background:var(--bg-sunken);border-radius:var(--r-md);overflow-x:auto}

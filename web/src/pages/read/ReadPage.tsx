@@ -2,19 +2,21 @@
 // line, the outline rail with the history summary; `?rev=` shows an old revision, `?proposal=` a proposal as a diff
 // over the document. Metadata is read first (`format: "meta"`), the body only for text.
 import './read.css';
-import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { api, rawUrl } from '../../api/client';
 import { historyAll, readDoc, type HistorySummary, type ReadMarked } from '../../api/library';
 import type { DocInfo, RevInfo } from '../../api/types';
+import type { TaskItem } from '../../lib/markdown';
 import { DocPanels, DocToolbar, Notice, RevertButton, type DocPanel } from '../../components/DocActions';
 import { DiffView } from '../../components/edit';
-import { Rendered } from '../../components/Markdown';
+import { Rendered, type TaskToggle } from '../../components/Markdown';
 import { tx } from '../../i18n';
 import { formatSize, formatTime, formatUntil, baseName, KIND_LABEL } from '../../lib/format';
 import { splitFrontmatter } from '../../lib/frontmatter';
-import { renderDocument } from '../../lib/markdown';
+import { asConflict, invalidateSpace, requestIdFor } from '../../lib/edit';
+import { renderDocument, setTask } from '../../lib/markdown';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
 import { Banner } from '../../ui/Banner';
@@ -157,6 +159,15 @@ function ReadBody({
     if (first && first.level === 1 && first.text.trim() === (doc.title || '').trim() && /^\s*<h1 /.test(r.html)) return { ...r, html: r.html.replace('<h1 ', '<h1 class="sr-only" ') };
     return r;
   }, [markdown, text, space, doc.path, doc.title]);
+  const tasks = useTaskToggle({
+    space,
+    doc,
+    content,
+    bodyStart: content.length - text.length,
+    items: rendered?.tasks,
+    // Only the live head, read whole, by a reader whose write would commit (not a proposal): `write_route`.
+    enabled: markdown && rev === undefined && !proposalId && !doc.deleted && body.data?.write_route === 'commit' && body.data.truncated === false,
+  });
   const headings = (rendered?.headings ?? []).filter((h) => h.level === 2 || h.level === 3);
   const outline = headings.some((h) => h.level === 2) ? headings.filter((h) => h.level === 2) : headings;
   const r = data.revision;
@@ -202,7 +213,7 @@ function ReadBody({
             {text.trim() === '' ? (
               <p className="empty">{t.empty}</p>
             ) : rendered ? (
-              <Rendered html={rendered.html} className="prose" />
+              <Rendered html={rendered.html} className="prose" tasks={tasks.toggle} />
             ) : (
               <div className="prose">
                 <div className="scroller code">
@@ -220,6 +231,9 @@ function ReadBody({
             )}
           </>
         )}
+        <p className="toast" role="status">
+          {tasks.toast}
+        </p>
         <footer className="doc-foot">
           <Icon name="doc" />
           <Path path={`${space}/${doc.path}`} />
@@ -271,6 +285,65 @@ function ReadBody({
       {rail && <DocRail headings={outline.map((h) => ({ id: h.id, text: h.text }))} history={historyBlock} />}
     </div>
   );
+}
+
+/**
+ * Task-list checkboxes of the Read page: a toggle is an ordinary `write` of the whole text with exactly one marker
+ * flipped (by its source offset), `expected_rev` of the text on screen and a short message. A conflict reloads the
+ * document; any failure puts the box back and says why in a short toast.
+ */
+function useTaskToggle({
+  space,
+  doc,
+  content,
+  bodyStart,
+  items,
+  enabled,
+}: {
+  space: string;
+  doc: DocInfo;
+  content: string;
+  bodyStart: number;
+  items: TaskItem[] | undefined;
+  enabled: boolean;
+}): { toggle: TaskToggle | undefined; toast: string | null } {
+  const qc = useQueryClient();
+  const idFor = useMemo(() => requestIdFor(), []);
+  const [toast, setToast] = useState<string | null>(null);
+  useEffect(() => {
+    if (toast === null) return;
+    const timer = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  const toggle = useMemo<TaskToggle | undefined>(() => {
+    if (!enabled || !items) return undefined;
+    return {
+      onToggle: async (index, checked) => {
+        const item = items[index];
+        const next = item ? setTask(content, bodyStart + item.offset, checked) : null;
+        if (!item || next === null) return false;
+        setToast(null);
+        const input = { space, path: doc.path, content: next, expected_rev: doc.rev, message: t.taskMessage(item.source) };
+        try {
+          const res = await idFor.run(input, (request_id) => api.write({ ...input, request_id }));
+          if (res.status === 'proposed') {
+            setToast(t.taskProposed);
+            await invalidateSpace(qc, space);
+            return false;
+          }
+          await invalidateSpace(qc, space);
+          return true;
+        } catch (err) {
+          if (asConflict(err)) {
+            setToast(t.taskConflict);
+            await invalidateSpace(qc, space);
+          } else setToast(t.taskFailed(errorText(err)));
+          return false;
+        }
+      },
+    };
+  }, [enabled, items, content, bodyStart, space, doc.path, doc.rev, idFor, qc]);
+  return { toggle, toast };
 }
 
 /** One meta line: who wrote it · when · revisions · reading time; tags, TTL and the trash state as tags. */

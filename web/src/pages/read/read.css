@@ -121,3 +121,8 @@
   .editp{padding:var(--s4) var(--s4) var(--tabbar-clear)}
   .conflict .two{grid-template-columns:minmax(0,1fr)}
 }
+
+/* the short note after a task checkbox could not be saved (role=status: always in the tree, hidden while empty) */
+.read .toast{position:fixed;left:50%;bottom:var(--s6);transform:translateX(-50%);z-index:7;max-width:min(var(--form-w),calc(100vw - 2 * var(--s4)));padding:var(--s3) var(--s4);border-radius:var(--r-md);background:var(--bg-overlay);box-shadow:var(--shadow-pop);font:var(--t-ui);color:var(--text)}
+.read .toast:empty{display:none}
+@media (max-width:45em){.read .toast{bottom:calc(var(--tabbar-h) + var(--s3))}}

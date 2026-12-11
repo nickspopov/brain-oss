@@ -49,6 +49,8 @@ export interface ReadOut {
   encoding: 'utf8' | 'base64';
   truncated: boolean;
   next_offset?: number;
+  /** 1.24, people only: what a write of this document by the caller does now; absent when the caller cannot write it. */
+  write_route?: 'commit' | 'propose';
 }
 
 export interface Snippet {

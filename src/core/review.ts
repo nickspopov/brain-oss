@@ -3,6 +3,7 @@
 import type { Role, SpaceRow, Trust } from '../store/types.js';
 import { atLeast } from './access/resolve.js';
 import { OpError } from './errors.js';
+import { requireDoc, type AccessContext } from './guard.js';
 import { parseProtectedPaths } from './spaces.js';
 import { pathKey } from './paths.js';
 
@@ -21,6 +22,19 @@ export function routeWrite(space: SpaceRow, path: string, role: Role, trust: Tru
   if (space.review_mode === 'all' && !admin) return 'propose';
   if (space.review_mode === 'limited' && trust === 'limited' && !admin) return 'propose';
   return 'commit';
+}
+
+/**
+ * 1.24 `read.write_route`, people only: what a `write` of this live text document by the caller would do now
+ * (`commit` or `propose`); undefined when the caller cannot write it (role below propose), for agents, and for
+ * deleted or binary documents. The same guard and routing as `writeDocument`, so the UI can offer an in-place edit
+ * (task-list checkboxes) only where it would commit.
+ */
+export function writeRouteFor(ctx: AccessContext, docId: string): Route | undefined {
+  if (ctx.principal.kind !== 'human') return undefined;
+  const access = requireDoc(ctx, { id: docId }, 'read', { includeDeleted: true });
+  if (access.doc.deleted_at !== null || access.doc.kind !== 'text' || !atLeast(access.role, 'propose')) return undefined;
+  return routeWrite(access.space, access.doc.path, access.role, ctx.principal.trust);
 }
 
 /** Refusal for a write that would become a proposal. */

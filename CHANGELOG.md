@@ -6,6 +6,21 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+Contract 1.23 → 1.24 (one optional output field); the database is unchanged, no migration.
+
+### Added
+
+- **Task lists in documents.** GFM task items (`- [ ]`, `- [x]`, `- [X]`, also `*`, `+` and numbered items, nested
+  and in quotes) render as real checkboxes in Read and in previews, with the item text as the label and no bullet in
+  front. `[ ]` in code and in the middle of a sentence stays text.
+- **Toggle a task from Read.** Where your write would commit (Editor or Admin on that document, no review), a click or
+  Space flips exactly that item's marker in the source and saves it as an ordinary revision ("Toggle task: …") with
+  `expected_rev`. If the document changed meanwhile, nothing is written: the box goes back, the document reloads and a
+  short note says so. Viewers, review or Proposer paths, old revisions, proposals and truncated bodies show the boxes
+  disabled. Agents keep editing markdown; no new operation.
+- `read.write_route` (contract 1.24, people only): `commit` or `propose`, what a write of the document by the caller
+  would do now; absent when the caller cannot write it, and always absent for agents.
+
 ## [0.5.2] - 2026-12-04
 
 Web UI only. Contract 1.23 and the database are unchanged; no migration.

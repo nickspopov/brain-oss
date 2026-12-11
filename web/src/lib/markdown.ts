@@ -21,9 +21,21 @@ export interface Heading {
   text: string;
 }
 
+/**
+ * A GFM task-list item (`- [ ] text`, `* [x]`, `1. [X]`): `offset` is the index in the rendered source of the
+ * character between the brackets (space or x), so a toggle flips exactly that item, even among items with the same text.
+ */
+export interface TaskItem {
+  offset: number;
+  checked: boolean;
+  /** The item's first line as written (markdown), for the revision message. */
+  source: string;
+}
+
 interface RenderState {
   headings?: Heading[];
   slugs?: Map<string, number>;
+  tasks?: TaskItem[];
 }
 
 const md = new MarkdownIt({ html: false, linkify: true, typographer: false, breaks: false });
@@ -71,6 +83,64 @@ md.renderer.rules.heading_open = (tokens, idx, options, rawEnv, self) => {
   return self.renderToken(tokens, idx, options);
 };
 
+// Task lists (GFM): a list item whose first paragraph opens with `[ ]`, `[x]` or `[X]` and a space (or nothing). The
+// marker becomes a checkbox, disabled in the HTML; components/Markdown enables it where the reader may toggle it. The
+// item's source offset comes from its paragraph's first line: after any blockquote and list markers on that line, the
+// first character must be the `[` of the marker, or the item is left as text.
+const TASK_RE = /^\[([ xX])\](?=[ \t]|$)/;
+const TASK_LINE_RE = /^(?:[ \t]*(?:>|(?:[-*+]|\d{1,9}[.)])(?=[ \t])))*[ \t]*\[[ xX]\]/;
+
+md.core.ruler.push('task_lists', (state) => {
+  const env = state.env as RenderState | undefined;
+  const tokens = state.tokens;
+  let lineStarts: number[] | null = null;
+  for (let i = 2; i < tokens.length; i++) {
+    const inline = tokens[i]!;
+    if (inline.type !== 'inline' || tokens[i - 1]!.type !== 'paragraph_open' || tokens[i - 2]!.type !== 'list_item_open') continue;
+    const m = TASK_RE.exec(inline.content);
+    const first = inline.children?.[0];
+    if (!m || !inline.map || first?.type !== 'text' || !first.content.startsWith(m[0])) continue;
+    // Source position of the marker on the paragraph's first line.
+    if (!lineStarts) {
+      lineStarts = [0];
+      for (let at = state.src.indexOf('\n'); at !== -1; at = state.src.indexOf('\n', at + 1)) lineStarts.push(at + 1);
+    }
+    const lineStart = lineStarts[inline.map[0]];
+    if (lineStart === undefined) continue;
+    const end = state.src.indexOf('\n', lineStart);
+    const line = state.src.slice(lineStart, end === -1 ? undefined : end);
+    const lm = TASK_LINE_RE.exec(line);
+    if (!lm) continue;
+    const offset = lineStart + lm[0].length - 2;
+    const checked = m[1] !== ' ';
+    first.content = first.content.slice(m[0].length).replace(/^[ \t]/, '');
+    const label = (inline.children ?? []).map((c) => (c.type === 'text' || c.type === 'code_inline' ? c.content : '')).join('').trim();
+    const box = new state.Token('task_checkbox', 'input', 0);
+    const tasks = env?.tasks;
+    box.meta = { index: tasks?.length ?? 0, checked, label };
+    inline.children!.unshift(box);
+    tasks?.push({ offset, checked, source: line.slice(lm[0].length + 1).trim() });
+    tokens[i - 2]!.attrJoin('class', 'task-list-item');
+    // The list that holds it: the nearest open list before the item.
+    for (let j = i - 3, depth = 0; j >= 0; j--) {
+      const t = tokens[j]!;
+      if (t.type === 'bullet_list_close' || t.type === 'ordered_list_close') depth++;
+      else if (t.type === 'bullet_list_open' || t.type === 'ordered_list_open') {
+        if (depth === 0) {
+          if (!String(t.attrGet('class') ?? '').includes('contains-task-list')) t.attrJoin('class', 'contains-task-list');
+          break;
+        }
+        depth--;
+      }
+    }
+  }
+});
+
+md.renderer.rules.task_checkbox = (tokens, idx) => {
+  const { index, checked, label } = tokens[idx]!.meta as { index: number; checked: boolean; label: string };
+  return `<input type="checkbox" class="task-check" data-task="${index}"${checked ? ' checked' : ''} disabled aria-label="${escapeHtml(label)}"> `;
+};
+
 // Tables and code scroll inside a frame (spec §5: `.scroller`, a declared scroller for the overflow probe); the
 // fade on the cut edge and the phone caption are added by components/Markdown.
 md.renderer.rules.table_open = () => '<div class="scroller wide"><div class="in" data-scroll="">\n<table>\n';
@@ -100,6 +170,19 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
   return `<span class="md-image-link">${label}</span>`;
 };
 
+// The only input that survives sanitising is a task checkbox from the renderer above (markdown-it runs with
+// `html: false`, so the source cannot write one; this keeps it that way should that ever change).
+DOMPurify.addHook('uponSanitizeElement', (node, data) => {
+  if (data.tagName !== 'input') return;
+  const el = node as Element;
+  if (el.getAttribute('type') !== 'checkbox' || el.getAttribute('class') !== 'task-check' || !/^\d+$/.test(el.getAttribute('data-task') ?? '')) el.remove();
+});
+// `type="checkbox"` does not pass ALLOWED_URI_REGEXP (DOMPurify checks every attribute value outside its URI-safe list);
+// it is set back on the checkboxes that survived, rather than marking `type` URI-safe on every element.
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName === 'INPUT') node.setAttribute('type', 'checkbox');
+});
+
 // DOMPurify strips target/rel; external links are marked after sanitising (the hook below).
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   if (node.tagName !== 'A') return;
@@ -113,21 +196,33 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
 });
 
 const PURIFY = {
-  ADD_ATTR: ['data-internal', 'data-scroll'],
-  FORBID_TAGS: ['style', 'form', 'input', 'button', 'iframe', 'object', 'embed', 'svg', 'math'],
+  ADD_ATTR: ['data-internal', 'data-scroll', 'data-task'],
+  FORBID_TAGS: ['style', 'form', 'button', 'iframe', 'object', 'embed', 'svg', 'math'],
   FORBID_ATTR: ['style'],
   ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|\/|#|data:image\/(?:png|gif|jpeg|webp);)/i,
 };
 
 /** Safe preview HTML. */
 export function renderMarkdown(src: string, env: RenderEnv): string {
-  const html = md.render(src, { ...env });
+  const html = md.render(src, { ...env, tasks: [] });
   return DOMPurify.sanitize(html, PURIFY) as unknown as string;
 }
 
-/** Safe HTML of a document with ids on its headings, and the headings in order (Read's outline). */
-export function renderDocument(src: string, env: RenderEnv): { html: string; headings: Heading[] } {
-  const state: RenderState & RenderEnv = { ...env, headings: [], slugs: new Map() };
+/**
+ * Safe HTML of a document with ids on its headings, the headings in order (Read's outline) and its task-list items
+ * (`data-task` of each checkbox is its index here).
+ */
+export function renderDocument(src: string, env: RenderEnv): { html: string; headings: Heading[]; tasks: TaskItem[] } {
+  const state: RenderState & RenderEnv = { ...env, headings: [], slugs: new Map(), tasks: [] };
   const html = DOMPurify.sanitize(md.render(src, state as unknown as Record<string, unknown>), PURIFY) as unknown as string;
-  return { html, headings: state.headings ?? [] };
+  return { html, headings: state.headings ?? [], tasks: state.tasks ?? [] };
+}
+
+/**
+ * The source with one task item set to `checked`. Refuses (null) when `offset` is not the inside of a `[ ]`/`[x]`
+ * marker: the text is not the one the item was found in.
+ */
+export function setTask(src: string, offset: number, checked: boolean): string | null {
+  if (src[offset - 1] !== '[' || src[offset + 1] !== ']' || !/[ xX]/.test(src[offset] ?? '')) return null;
+  return src.slice(0, offset) + (checked ? 'x' : ' ') + src.slice(offset + 1);
 }
