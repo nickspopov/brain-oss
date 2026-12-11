@@ -138,7 +138,7 @@ md.core.ruler.push('task_lists', (state) => {
 
 md.renderer.rules.task_checkbox = (tokens, idx) => {
   const { index, checked, label } = tokens[idx]!.meta as { index: number; checked: boolean; label: string };
-  return `<input type="checkbox" class="task-check" data-task="${index}"${checked ? ' checked' : ''} disabled aria-label="${escapeHtml(label)}"> `;
+  return `<input type="checkbox" class="task-check" data-task="${index}"${checked ? ' checked' : ''} disabled aria-label="${escapeHtml(label)}">`;
 };
 
 // Tables and code scroll inside a frame (spec §5: `.scroller`, a declared scroller for the overflow probe); the

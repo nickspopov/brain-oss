@@ -35,6 +35,8 @@ function fakeServer(opts: { route?: 'commit' | 'propose'; content?: string; trun
   const calls: { op: string; input: Record<string, unknown> }[] = [];
   let content = opts.content ?? TEXT;
   let head = 3;
+  // Read marks as the server keeps them: the head of the last complete read, returned before this read moves it.
+  let mark: number | undefined;
   const ok = (result: unknown) => new Response(JSON.stringify({ ok: true, result }), { status: 200 });
   const f = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/v1/auth/session') return ok({ principal: { name: 'nick', kind: 'human', trust: 'admin', role: 'member', admin: false } });
@@ -45,7 +47,10 @@ function fakeServer(opts: { route?: 'commit' | 'propose'; content?: string; trun
     if (op === 'history') return ok({ revisions: [rev(head)] });
     if (op === 'read') {
       const r = typeof input.rev === 'number' ? input.rev : head;
+      const marks = mark === undefined ? {} : { you_read_rev: mark, new_since_you_read: head - mark };
+      if (input.format === 'full' && input.rev === undefined) mark = head;
       return ok({
+        ...marks,
         doc: doc({ rev: head }),
         revision: rev(r),
         encoding: 'utf8',
@@ -65,7 +70,14 @@ function fakeServer(opts: { route?: 'commit' | 'propose'; content?: string; trun
     return new Response(JSON.stringify({ ok: false, error: { code: 'not_found', message: 'not_found', retryable: false } }), { status: 404 });
   });
   setFetch(f as unknown as typeof fetch);
-  return { of: (op: string) => calls.filter((c) => c.op === op).map((c) => c.input) };
+  return {
+    of: (op: string) => calls.filter((c) => c.op === op).map((c) => c.input),
+    /** Someone else writes a new revision. */
+    agentEdit: (text: string) => {
+      content = text;
+      head++;
+    },
+  };
 }
 
 function renderAt(path: string) {
@@ -105,6 +117,21 @@ describe('task-list checkboxes on Read', () => {
     fireEvent.click(boxes()[0]!);
     await waitFor(() => expect(s.of('write')).toHaveLength(2));
     expect(s.of('write')[1]).toMatchObject({ expected_rev: 4, content: TEXT.replace('- [x] same\n- [ ] same', '- [ ] same\n- [x] same') });
+  });
+
+  it('your own toggle is not "new since you read it"; a revision by someone else still is', async () => {
+    const s = fakeServer({ route: 'commit' });
+    renderAt('/s/hive/d/days/today.md');
+    await screen.findAllByRole('checkbox', { name: 'same' });
+    fireEvent.click(boxes()[1]!);
+    await waitFor(() => expect(boxes().map((b) => b.checked)).toEqual([true, true, false]));
+    await waitFor(() => expect(s.of('read').filter((i) => i.format === 'full').length).toBeGreaterThanOrEqual(2));
+    expect(screen.queryByText(/since you last read it/)).toBeNull();
+    // Control: an agent's revision, then the next toggle fails on it and the page reloads: that one is news.
+    s.agentEdit(TEXT.replace('- [ ] other', '- [x] other'));
+    cleanup();
+    renderAt('/s/hive/d/days/today.md');
+    expect(await screen.findByText(/1 new revision since you last read it/)).toBeTruthy();
   });
 
   it('the message carries at most the first 60 characters of the item', async () => {

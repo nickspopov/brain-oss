@@ -283,7 +283,7 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .prose li::marker{color:var(--text-3)}
 /* task lists (GFM `- [ ]`): a real checkbox in the bullet's place; the text lines up with the other items' text */
 :is(.prose,.md) li.task-list-item{list-style:none}
-:is(.prose,.md) .task-check{appearance:none;display:inline-grid;place-content:center;box-sizing:border-box;width:var(--s4);height:var(--s4);margin:0 var(--s2) 0 calc(-1 * var(--s5));vertical-align:-.15em;font:inherit;border:1px solid var(--text-3);border-radius:var(--r-xs);background:var(--bg-raised);cursor:pointer}
+:is(.prose,.md) .task-check{appearance:none;display:inline-grid;place-content:center;box-sizing:border-box;width:var(--s4);height:var(--s4);margin:0 var(--s2) 0 calc(-1 * var(--s5));vertical-align:middle;font:inherit;border:1px solid var(--text-3);border-radius:var(--r-xs);background:var(--bg-raised);cursor:pointer}
 :is(.prose,.md) .task-check::before{content:"";width:.5em;height:.25em;margin-top:-.15em;border:solid var(--on-accent);border-width:0 0 .14em .14em;transform:rotate(-45deg);visibility:hidden}
 :is(.prose,.md) .task-check:checked{background:var(--accent-solid);border-color:var(--accent-solid)}
 :is(.prose,.md) .task-check:checked::before{visibility:visible}

@@ -171,7 +171,10 @@ function ReadBody({
   const headings = (rendered?.headings ?? []).filter((h) => h.level === 2 || h.level === 3);
   const outline = headings.some((h) => h.level === 2) ? headings.filter((h) => h.level === 2) : headings;
   const r = data.revision;
-  const newSince = !old && data.you_read_rev !== undefined && (data.new_since_you_read ?? 0) > 0 ? { n: data.new_since_you_read!, rev: data.you_read_rev } : null;
+  // The reader's own task toggle is not news: the read after it would otherwise say "1 new revision since you read it".
+  const ownToggle = tasks.saved !== null && data.you_read_rev === tasks.saved.from && doc.rev === tasks.saved.to;
+  const newSince =
+    !old && !ownToggle && data.you_read_rev !== undefined && (data.new_since_you_read ?? 0) > 0 ? { n: data.new_since_you_read!, rev: data.you_read_rev } : null;
   const historyBlock = <RailHistory space={space} doc={doc} summary={summary} revisions={revisions} />;
   const rail = outline.length > 0 || summary !== undefined;
   return (
@@ -306,10 +309,12 @@ function useTaskToggle({
   bodyStart: number;
   items: TaskItem[] | undefined;
   enabled: boolean;
-}): { toggle: TaskToggle | undefined; toast: string | null } {
+}): { toggle: TaskToggle | undefined; toast: string | null; saved: { from: number; to: number } | null } {
   const qc = useQueryClient();
   const idFor = useMemo(() => requestIdFor(), []);
   const [toast, setToast] = useState<string | null>(null);
+  // The last revision this reader made by a toggle, and the one it was made on.
+  const [saved, setSaved] = useState<{ from: number; to: number } | null>(null);
   useEffect(() => {
     if (toast === null) return;
     const timer = setTimeout(() => setToast(null), 6000);
@@ -331,6 +336,7 @@ function useTaskToggle({
             await invalidateSpace(qc, space);
             return false;
           }
+          if (res.doc) setSaved({ from: doc.rev, to: res.doc.rev });
           await invalidateSpace(qc, space);
           return true;
         } catch (err) {
@@ -343,7 +349,7 @@ function useTaskToggle({
       },
     };
   }, [enabled, items, content, bodyStart, space, doc.path, doc.rev, idFor, qc]);
-  return { toggle, toast };
+  return { toggle, toast, saved };
 }
 
 /** One meta line: who wrote it · when · revisions · reading time; tags, TTL and the trash state as tags. */
