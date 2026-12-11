@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setFetch } from '../src/api/client';
 import { App } from '../src/App';
 
-const AGENT = { name: 'fluzer', kind: 'agent', trust: 'trusted' } as const;
+const AGENT = { name: 'scribe', kind: 'agent', trust: 'trusted' } as const;
 const SPACES = [{ slug: 'hive', name: 'Hive', description: '', role: 'write', review_mode: 'off', executable: false, protected_paths: [] }];
 const doc = (over: Record<string, unknown> = {}) => ({
   id: '01DOC',
@@ -39,7 +39,7 @@ function fakeServer(opts: { route?: 'commit' | 'propose'; content?: string; trun
   let mark: number | undefined;
   const ok = (result: unknown) => new Response(JSON.stringify({ ok: true, result }), { status: 200 });
   const f = vi.fn(async (url: string, init?: RequestInit) => {
-    if (url === '/api/v1/auth/session') return ok({ principal: { name: 'nick', kind: 'human', trust: 'admin', role: 'member', admin: false } });
+    if (url === '/api/v1/auth/session') return ok({ principal: { name: 'sam', kind: 'human', trust: 'admin', role: 'member', admin: false } });
     const input = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
     const op = url.replace('/api/v1/ops/', '');
     calls.push({ op, input });
