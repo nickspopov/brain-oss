@@ -6,6 +6,8 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-11
+
 Contract 1.23 → 1.24 (one optional output field); the database is unchanged, no migration.
 
 ### Added
@@ -252,7 +254,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/nickspopov/brain-oss/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/nickspopov/brain-oss/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/nickspopov/brain-oss/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/nickspopov/brain-oss/compare/v0.4.1...v0.5.0
