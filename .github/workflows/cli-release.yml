@@ -1,0 +1,51 @@
+name: CLI release
+
+# On a release tag: build the client CLI (cli/dist/brain.mjs), attest its build provenance and attach it, with a
+# SHA-256 checksum, to the GitHub release of the tag. Users verify with
+# `gh attestation verify brain.mjs -R nickspopov/brain-oss` (docs/cli.md).
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check the CLI version matches the tag
+        run: |
+          v="$(node -p "require('./cli/package.json').version")"
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "cli/package.json is $v, the tag is $GITHUB_REF_NAME"; exit 1; }
+
+      - name: Install CLI dependencies
+        run: npm --prefix cli ci --no-audit --no-fund
+
+      - name: Build brain.mjs
+        run: npm --prefix cli run build
+
+      - name: Checksum
+        working-directory: cli/dist
+        run: sha256sum brain.mjs > brain.mjs.sha256
+
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: cli/dist/brain.mjs
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "Brain ${GITHUB_REF_NAME#v}" --notes "See CHANGELOG.md."
+          gh release upload "$GITHUB_REF_NAME" cli/dist/brain.mjs cli/dist/brain.mjs.sha256

@@ -73,7 +73,7 @@ export function buildServer(deps: HttpDeps): FastifyInstance {
     if (!deps.isReady()) {
       return sendError(reply, 503, {
         code: 'internal',
-        message: 'Server is not initialized: create a superadmin with `brain admin create`.',
+        message: 'Server is not initialized: create a superadmin with `brain-admin admin create`.',
         retryable: true,
       });
     }

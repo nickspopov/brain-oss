@@ -28,7 +28,7 @@ Useful scripts:
 
 | Script | What |
 | --- | --- |
-| `npm run ci` | everything CI runs: typecheck, lint, server tests, contract check, web typecheck/lint/tests/build and the browser smoke test |
+| `npm run ci` | everything CI runs: typecheck, lint, client CLI, server tests, contract check, web typecheck/lint/tests/build and the browser smoke test |
 | `npm test` | server tests (Vitest) |
 | `npm run typecheck`, `npm run lint` | TypeScript and ESLint for the server |
 | `npm run contract-check` | compares the MCP/REST contract with `test/contract/v1.snapshot.json` |
@@ -36,6 +36,7 @@ Useful scripts:
 | `npm run screenshots` | regenerates UI screenshots from a demo seed into `artifacts/screenshots/` |
 | `npm run screenshots:fleet` | the owner's main screens on the fleet seed (`scripts/fleet-server.ts`), desktop and phone @2x, light and dark, into `artifacts/screenshots-fleet/`; `npx tsx scripts/fleet-server.ts` alone serves that seed for browsing |
 | `npm --prefix web run ci` | the web part of CI on its own |
+| `npm run ci:cli` | the client CLI (`cli/`): typecheck, unit tests and the `cli/dist/brain.mjs` bundle |
 
 ## Code layout
 
@@ -47,6 +48,7 @@ src/
   store/      SQLite queries; only core/ may import store/
   db/         connection and migrations runner (SQL files in migrations/)
 web/          React + Vite UI (its own package.json), unit tests in web/test, browser smoke in web/smoke
+cli/          client CLI `brain` (its own package.json), bundled by esbuild into cli/dist/brain.mjs; unit tests in cli/test
 test/         server tests: unit, server (HTTP/MCP end to end), acceptance, contract, search quality, cli
 deploy/       Dockerfile, compose example, backup and smoke scripts
 ```
@@ -90,11 +92,15 @@ and the changelog says how to upgrade.
 1. Branch `release/vX.Y.Z` from `origin/main` with one commit, `Release X.Y.Z`:
    - `CHANGELOG.md`: rename "Unreleased" to `[X.Y.Z] - YYYY-MM-DD` and add an "Upgrading from …" section when the
      release has a migration, a contract change or a changed setting;
-   - the version: `npm version X.Y.Z --no-git-tag-version && npm --prefix web version X.Y.Z --no-git-tag-version`
-     (the server reports `package.json`'s version in `whoami`, `/.well-known/brain.json` and the MCP server info).
+   - the version: `npm version X.Y.Z --no-git-tag-version && npm --prefix web version X.Y.Z --no-git-tag-version &&
+     npm --prefix cli version X.Y.Z --no-git-tag-version` (the server reports `package.json`'s version in `whoami`,
+     `/.well-known/brain.json` and the MCP server info; the release workflow refuses a tag that differs from
+     `cli/package.json`).
 2. Check, push and merge it like any other change.
 3. Tag the release commit on `main`: `git tag -a vX.Y.Z -m "Brain X.Y.Z" && git push origin vX.Y.Z`. Tags are never
    moved; a broken release is fixed by the next patch release.
+   The tag starts `.github/workflows/cli-release.yml`: it builds `cli/dist/brain.mjs`, attests it and attaches it with
+   its checksum to the GitHub release of the tag (created if missing).
 
 Installations run tags, not branches: see [deploy/README.md](deploy/README.md#upgrade).
 

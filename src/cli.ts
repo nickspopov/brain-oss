@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// CLI `brain`: admin create, principal create, token issue, doctor, reindex,
-// backup, vacuum, import (archive and --plain), export.
+// Admin CLI `brain-admin`, run on the server host (the client CLI `brain` is cli/): admin create, principal create,
+// token issue, doctor, reindex, backup, vacuum, import (archive and --plain), export.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -22,7 +22,7 @@ import { issueToken } from './core/tokens.js';
 import { loadMigrations } from './db/migrate.js';
 import type { Trust } from './store/types.js';
 
-const USAGE = `usage: brain <command> [options]
+const USAGE = `usage: brain-admin <command> [options]
 
   admin create --name <name> [--display-name <text>] [--password-stdin]
       create a superadmin (human); password is read from the terminal, or from stdin with --password-stdin
@@ -344,7 +344,7 @@ function describeError(err: unknown): string {
 runCli(process.argv.slice(2)).then(
   (code) => process.exit(code),
   (err: unknown) => {
-    process.stderr.write(`brain: ${describeError(err)}\n`);
+    process.stderr.write(`brain-admin: ${describeError(err)}\n`);
     if (err instanceof UsageError) process.stderr.write(USAGE);
     process.exit(2);
   },

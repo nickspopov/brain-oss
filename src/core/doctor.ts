@@ -58,7 +58,7 @@ export function runDoctor(db: Db, opts: { expectedSchemaVersion: number }): Doct
   }
   // Search index: one row per live document, and only for live ones.
   const idx = indexMismatches(db);
-  if (idx.missing > 0) problems.push(`search index: ${idx.missing} live document(s) not indexed (run brain reindex)`);
-  if (idx.stale > 0) problems.push(`search index: ${idx.stale} row(s) without a live document (run brain reindex)`);
+  if (idx.missing > 0) problems.push(`search index: ${idx.missing} live document(s) not indexed (run brain-admin reindex)`);
+  if (idx.stale > 0) problems.push(`search index: ${idx.stale} row(s) without a live document (run brain-admin reindex)`);
   return { ok: problems.length === 0, problems };
 }

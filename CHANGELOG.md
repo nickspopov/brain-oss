@@ -6,6 +6,24 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+### Added
+
+- **Client CLI `brain`** (`cli/`, its own package). One file, `brain.mjs`, attached to each GitHub release with a
+  checksum and a GitHub artifact attestation (`gh attestation verify brain.mjs -R nickspopov/brain-oss`); Node.js 22,
+  no dependencies. This release has `login`, `logout`, `whoami`, `help` and `--version`, with profiles (origin, token,
+  extra header names) kept in the OS keystore (`secret-tool` on Linux) or in a `0600` credentials file, and
+  `BRAIN_URL`/`BRAIN_TOKEN`/`BRAIN_HEADERS` as for `brain-mcp`. The token is read from stdin or a hidden prompt, never
+  from the command line; requests go only to the profile's https origin (http only on loopback), and a redirect is never
+  followed (exit 3). See [docs/cli.md](docs/cli.md).
+- The audit records REST calls of the client CLI (header `X-Brain-Client: cli/<version>` with a bearer token) with
+  route `cli`.
+
+### Upgrading
+
+- The admin CLI's `bin` entry is renamed from `brain` to **`brain-admin`** (same program, `dist/src/cli.js`), so that
+  `brain` is the client CLI. If you used `npm link`, run it again and call `brain-admin …` where you called `brain …`.
+  `node dist/src/cli.js …` in the container and `npm run brain -- …` in a checkout are unchanged.
+
 ## [0.5.3] - 2026-12-11
 
 Contract 1.23 → 1.24 (one optional output field); the database is unchanged, no migration.

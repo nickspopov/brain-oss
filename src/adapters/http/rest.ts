@@ -1,10 +1,17 @@
 // REST adapter: POST /api/v1/ops/{name} → execute → envelope. No logic.
 import type { FastifyInstance } from 'fastify';
 import { EVENTS_FILTERS, type EventsFilter, type Executor } from '../../ops/execute.js';
-import { authenticateRequest, presentedCredential, type AuthDeps } from './auth.js';
+import { authenticateRequest, presentedCredential, type AuthDeps, type RequestAuth } from './auth.js';
 import { sendCode, sendError, sendOk } from './envelope.js';
 
 const OP_NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
+
+/** The client CLI (`brain`, cli/) sends `X-Brain-Client: cli/<version>`; with a bearer token it labels the audit route only. */
+const CLI_CLIENT_RE = /^cli\/[0-9A-Za-z.+-]{1,32}$/;
+
+function routeOf(auth: RequestAuth, client: string | string[] | undefined): string | undefined {
+  return auth.via === 'rest' && typeof client === 'string' && CLI_CLIENT_RE.test(client) ? 'cli' : undefined;
+}
 
 export const INBOX_POLL_PATH = '/api/v1/inbox';
 
@@ -61,6 +68,7 @@ export function registerRest(app: FastifyInstance, deps: AuthDeps & { executor: 
       tokenId: auth.tokenId,
       sessionId: auth.sessionId,
       via: auth.via,
+      route: routeOf(auth, req.headers['x-brain-client']),
       ip: req.ip ?? null,
       requestId,
     });
