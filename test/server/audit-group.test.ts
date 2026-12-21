@@ -7,6 +7,7 @@ import { AUDIT_GROUP_SCAN, familyOf, KNOWN_OPS, POLLING_OPS } from '../../src/co
 import { createPrincipal } from '../../src/core/principals.js';
 import { issueToken } from '../../src/core/tokens.js';
 import { listOps, hasOp } from '../../src/ops/registry.js';
+import { listRouteOps } from '../../src/ops/routes.js';
 import { insertAudit } from '../../src/store/audit.js';
 import type { WriteResult } from '../helpers/api.js';
 import { makeClient, type Client } from '../helpers/clients/index.js';
@@ -171,6 +172,8 @@ const withoutTitle = (gs: Group[]) => gs.map(({ doc_title: _t, ...g }) => g);
 describe('admin_audit_query group (1.23)', () => {
   it('every registry operation has a family; the fixed sets are as the spec names them', () => {
     for (const op of listOps()) expect(KNOWN_OPS, op.name).toContain(op.name);
+    for (const op of listRouteOps()) expect(KNOWN_OPS, op.name).toContain(op.name);
+    for (const op of ['doc_raw', 'doc_media', 'file_get', 'export_download']) expect(familyOf(op), op).toBe('read');
     expect([...POLLING_OPS].sort()).toEqual(['handoff_inbox', 'handoff_wait', 'start_here', 'whoami']);
     expect(familyOf('handoff_send')).toBe('mail');
     expect(familyOf('admin_audit_query')).toBe('admin');

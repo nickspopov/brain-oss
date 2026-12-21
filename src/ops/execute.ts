@@ -36,6 +36,11 @@ export interface Executor {
   /** Byte routes: the same pipeline steps, with the operation from ops/routes rather than the registry. */
   executeRoute(name: string, rawInput: unknown, caller: Caller): Promise<ExecResult>;
   /**
+   * A byte-route refusal the adapter decides before the body is read or the pipeline runs (upload or stream capacity, a
+   * missing Content-Length): audited under the route's name like the pipeline's own refusal (rate_limited thinned).
+   */
+  refuseRoute(name: string, caller: Caller, err: OpError): ExecResult;
+  /**
     * Operations to advertise to the caller (MCP tools/list): visible ones minus write
    * operations for callers with no propose/write role anywhere, narrowed to CORE_TOOLS for an agent
    * without the admin capability. Not authorization: execute checks every call.
@@ -65,6 +70,12 @@ export function createExecutor(core: Core): Executor {
   async function executeRoute(name: string, rawInput: unknown, caller: Caller): Promise<ExecResult> {
     // Byte routes (raw document, files, import/export downloads) are not operations of the tool set.
     return run(getRouteOp(name), name, rawInput, caller, false);
+  }
+
+  function refuseRoute(name: string, caller: Caller, err: OpError): ExecResult {
+    const detail = err.code === 'invalid_input' ? { fields: invalidFields(err.details) } : undefined;
+    audit(caller, getRouteOp(name)?.name ?? 'unknown', err.code, detail, undefined, undefined, err.code === 'rate_limited');
+    return fail(name, err);
   }
 
   /** Outside the caller's tool set (callerOps). Removed operations keep answering `gone` to those who see them. */
@@ -307,7 +318,7 @@ export function createExecutor(core: Core): Executor {
     }
   }
 
-  return { execute, executeRoute, advertisedOps, instructionsFor, inboxPoll };
+  return { execute, executeRoute, refuseRoute, advertisedOps, instructionsFor, inboxPoll };
 }
 
 /** Limit class: search (and operations declaring `rateClass: 'search'`) separately, other reads, writes and admin actions. */

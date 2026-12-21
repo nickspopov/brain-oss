@@ -1,7 +1,8 @@
 // Reading documents and history (read, list, history, diff). Documents and revisions come
 // from guard already checked; the write (revert) is in documents.ts via commit.
 import { boundedPatch, lineStat } from './textdiff.js';
-import { readBlob } from './blobs.js';
+import { blobSource, readBlob, readSourcePrefix, type BlobSource } from './blobs.js';
+import { classifyCached, inlineAllowed, parseRange, type Classification } from './media.js';
 import { sliceUtf8 } from './content.js';
 import { docInfo, revInfo, type DocInfoOut, type RevInfoOut } from './docview.js';
 import { invalidInput, notFound, OpError } from './errors.js';
@@ -117,35 +118,98 @@ export function readDocument(ctx: AccessContext, input: ReadInput): ReadOut {
   return out;
 }
 
-// --- raw ----------------------------------------------------------------------------------------
+// --- raw, media, file by path --------------------------------------------------------------------------------------
+
+export interface RawInput {
+  id: string;
+  rev?: number | undefined;
+  /** The Range and If-Range request headers, as sent. */
+  range?: string | undefined;
+  ifRange?: string | undefined;
+  /** HEAD: headers only. */
+  headersOnly?: boolean | undefined;
+}
 
 export interface RawBody {
   doc_id: string;
-  bytes: Buffer;
+  rev: number;
+  hash: string;
+  size: number;
+  /** Where the bytes are; the adapter streams the requested span without reading the whole file. */
+  body: BlobSource;
+  /** Class of this revision's bytes from offset 0, also for a Range; decides inline serving. */
+  media: Classification;
   /** MIME of the document; served only as an attachment with nosniff. */
   mime: string;
   /** File name for Content-Disposition (the last path segment). */
   filename: string;
-  rev: number;
+  /** The span of a 206, or `unsatisfiable` for a 416; absent for a full answer. */
+  range?: { start: number; end: number } | 'unsatisfiable';
 }
 
-/** `GET /api/v1/docs/{id}/raw?rev=`: the body as is; permissions and purging as for `read`. */
-export function rawBody(ctx: AccessContext, id: string, rev: number | undefined): RawBody {
+/** One pinned revision of a document the caller may read: its body and the class of its bytes. */
+function pinnedBody(ctx: AccessContext, id: string, rev: number | undefined) {
   const access = docFor(ctx, { id });
   const r = rev ?? access.doc.head_rev;
   const revision = revisionOf(ctx, access, r);
   if (revision.purged_at !== null) throw new OpError('purged', { rev: r });
-  const body = readBlob(ctx.core, revision.content_hash, access.doc.kind);
+  const body = blobSource(ctx.core, revision.content_hash);
   if (!body) throw new Error('revision body is missing');
-  if (r === access.doc.head_rev && access.doc.deleted_at === null) noteFullRead(ctx, access);
-  const name = access.doc.path.split('/').pop() ?? 'document';
+  const media = classifyCached(revision.content_hash, body.size, access.doc.path, access.doc.kind, (n) => readSourcePrefix(body, n));
+  return { access, rev: r, hash: revision.content_hash, body, media };
+}
+
+/** `GET /api/v1/docs/{id}/raw?rev=`: the body as is; permissions and purging as for `read`. */
+export function rawBody(ctx: AccessContext, input: RawInput): RawBody {
+  const { access, rev, hash, body, media } = pinnedBody(ctx, input.id, input.rev);
+  const range = parseRange(input.range, input.ifRange, body.size, `"${hash}"`);
+  // A read mark only for the whole head body actually sent.
+  if (rev === access.doc.head_rev && access.doc.deleted_at === null && range === undefined && !input.headersOnly) noteFullRead(ctx, access);
   return {
     doc_id: access.doc.id,
-    bytes: body.kind === 'text' ? Buffer.from(body.text, 'utf8') : body.bytes,
+    rev,
+    hash,
+    size: body.size,
+    body,
+    media,
     mime: access.doc.kind === 'text' ? `${access.doc.mime}; charset=utf-8` : access.doc.mime,
-    filename: name,
-    rev: r,
+    filename: access.doc.path.split('/').pop() ?? 'document',
+    ...(range !== undefined ? { range } : {}),
   };
+}
+
+export interface MediaOut {
+  doc_id: string;
+  rev: number;
+  hash: string;
+  size: number;
+  class: Classification['class'];
+  mime: string;
+  width?: number;
+  height?: number;
+  /** Whether `raw?inline=1` of this revision answers inline. */
+  inline: boolean;
+}
+
+/** `GET /api/v1/docs/{id}/media?rev=`: what the bytes of the pinned revision are and whether they are shown inline. */
+export function mediaInfo(ctx: AccessContext, id: string, rev: number | undefined): MediaOut {
+  const p = pinnedBody(ctx, id, rev);
+  return {
+    doc_id: p.access.doc.id,
+    rev: p.rev,
+    hash: p.hash,
+    size: p.body.size,
+    class: p.media.class,
+    mime: p.media.mime,
+    ...(p.media.width !== undefined ? { width: p.media.width, height: p.media.height } : {}),
+    inline: inlineAllowed(p.media.class, ctx.core.config.pdfInline),
+  };
+}
+
+/** `GET /api/v1/files/{space}/{path}`: the live document at a path, guarded as `read` by path (deleted → not_found). */
+export function fileAtPath(ctx: AccessContext, space: string, path: string): { doc_id: string; rev: number } {
+  const access = docFor(ctx, { space, path });
+  return { doc_id: access.doc.id, rev: access.doc.head_rev };
 }
 
 // --- list --------------------------------------------------------------------------------------

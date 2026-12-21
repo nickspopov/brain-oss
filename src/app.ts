@@ -21,6 +21,7 @@ import { authenticateToken, noteAuthFailure } from './core/tokens.js';
 import { loadMigrations, migrate } from './db/migrate.js';
 import { openDb } from './db/open.js';
 import { buildServer } from './adapters/http/server.js';
+import { createTransfer, DEFAULT_TRANSFER, type Transfer, type TransferLimits } from './adapters/http/transfer.js';
 import { createExecutor, type Executor } from './ops/execute.js';
 import { listOps } from './ops/registry.js';
 import { SERVER_VERSION } from './version.js';
@@ -28,12 +29,16 @@ import { SERVER_VERSION } from './version.js';
 export interface AppOptions {
   now?: Clock;
   logStream?: DestinationStream;
+  /** Transfer capacity overrides (tests); BRAIN_UPLOAD_INFLIGHT_MB and the defaults otherwise. */
+  transfer?: Partial<TransferLimits>;
 }
 
 export interface App {
   core: Core;
   executor: Executor;
   server: FastifyInstance;
+  /** Upload and body-stream gates of the byte routes. */
+  transfer: Transfer;
   close(): Promise<void>;
 }
 
@@ -85,6 +90,7 @@ export function openCore(config: Config, opts: AppOptions = {}): Core {
 export function createApp(config: Config, opts: AppOptions = {}): App {
   const core = openCore(config, opts);
   const executor = createExecutor(core);
+  const transfer = createTransfer({ ...DEFAULT_TRANSFER, uploadInflightBytes: config.limits.uploadInflightBytes, ...opts.transfer });
   const server = buildServer({
     executor,
     authenticate: (token, ip) => authenticateToken(core, token, ip),
@@ -107,6 +113,7 @@ export function createApp(config: Config, opts: AppOptions = {}): App {
     maxRequestBytes: config.limits.maxRequestBytes,
     maxFileBytes: config.limits.maxFileBytes,
     maxImportBytes: config.limits.maxImportBytes,
+    transfer,
     trustedProxy: config.trustedProxy,
     webDir: config.webDir,
     owner: config.owner,
@@ -129,6 +136,7 @@ export function createApp(config: Config, opts: AppOptions = {}): App {
     core,
     executor,
     server,
+    transfer,
     async close() {
       // Parked waits first: the HTTP server waits for open requests before it closes.
       core.waiters.closeAll();

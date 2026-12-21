@@ -12,7 +12,8 @@ import { getYState, putYState, setYStateHeadRev } from '../store/ystate.js';
 import type { Kind, Role, SpaceRow, Trust } from '../store/types.js';
 import { recordAudit } from './audit.js';
 import { putFileBlob, putTextBlob, readBlob, readTextBlob, type Body } from './blobs.js';
-import { byteLength, checkSize, decodeBase64, normalizeText, sha256, sniffMime, textMime } from './content.js';
+import { byteLength, checkSize, decodeBase64, normalizeText, sha256, textMime } from './content.js';
+import { classify } from './media.js';
 import { docInfo, iso, type DocInfoOut } from './docview.js';
 import { conflict, forbidden, invalidInput, notFound, OpError } from './errors.js';
 import { fileTitle, parseText } from './frontmatter.js';
@@ -102,7 +103,8 @@ function describe(path: string, body: { kind: 'text'; text: string } | { kind: '
     const p = parseText(body.text, path);
     return { mime: textMime(path), title: p.title, meta: JSON.stringify(p.meta), warnings: p.warnings };
   }
-  return { mime: sniffMime(body.bytes), title: fileTitle(path), meta: '{}', warnings: [] as string[] };
+  // Display metadata only: serving never reads the stored MIME back (core/media.ts classifies each revision's bytes).
+  return { mime: classify(body.bytes, body.bytes.length, path, 'file').mime, title: fileTitle(path), meta: '{}', warnings: [] as string[] };
 }
 
 function bodyOf(ctx: AccessContext, hash: string, kind: 'text' | 'file'): Body {

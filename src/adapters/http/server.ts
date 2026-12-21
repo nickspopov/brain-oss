@@ -7,6 +7,7 @@ import { sendCode, sendError } from './envelope.js';
 import { registerMcp } from '../mcp/http.js';
 import { registerDiscovery } from './discovery.js';
 import { registerFiles } from './files.js';
+import type { Transfer } from './transfer.js';
 import { registerRest } from './rest.js';
 import { registerSessionRoutes } from './session.js';
 import { registerUi } from './ui.js';
@@ -26,6 +27,8 @@ export interface HttpDeps {
   maxRequestBytes: number;
   maxFileBytes: number;
   maxImportBytes: number;
+  /** Upload and body-stream capacity (adapters/http/transfer.ts). */
+  transfer: Transfer;
   trustedProxy: number;
   /** Directory of the built UI (BRAIN_WEB_DIR), or `null`. */
   webDir?: string | null;
@@ -100,7 +103,13 @@ export function buildServer(deps: HttpDeps): FastifyInstance {
   registerSessionRoutes(app, { ...auth, secureCookie: deps.origin.startsWith('https://') });
   registerRest(app, { ...auth, executor: deps.executor });
   registerMcp(app, { ...auth, executor: deps.executor, limitRequest: deps.limitMcpRequest, owner: deps.owner });
-  registerFiles(app, { ...auth, executor: deps.executor, maxFileBytes: deps.maxFileBytes, maxImportBytes: deps.maxImportBytes });
+  registerFiles(app, {
+    ...auth,
+    executor: deps.executor,
+    maxFileBytes: deps.maxFileBytes,
+    maxImportBytes: deps.maxImportBytes,
+    transfer: deps.transfer,
+  });
   registerUi(app, deps.webDir ?? null, deps.origin);
   return app;
 }
