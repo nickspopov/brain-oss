@@ -151,7 +151,7 @@ values ever passing through Brain in readable form, a chat, a document or a comm
 
    ```sh
    install -d -m 700 ~/.local/share/brain/secrets
-   brain secret request --from nick --name STRIPE_KEY --name STRIPE_WEBHOOK_SECRET \
+   brain secret request --from alice --name STRIPE_KEY --name STRIPE_WEBHOOK_SECRET \
      --into env:~/.local/share/brain/secrets/stripe.env
    ```
 
@@ -161,7 +161,7 @@ values ever passing through Brain in readable form, a chat, a document or a comm
    own; the CLI compares them with the request **before reading any value**:
 
    ```sh
-   brain secret send <id> --to nick-coder --name STRIPE_KEY --name STRIPE_WEBHOOK_SECRET < stripe.env
+   brain secret send <id> --to my-agent --name STRIPE_KEY --name STRIPE_WEBHOOK_SECRET < stripe.env
    ```
 
    Values come from stdin (a file of `NAME='value'` lines) or, on a terminal, from one hidden prompt per name; never from
@@ -173,7 +173,7 @@ values ever passing through Brain in readable form, a chat, a document or a comm
    prints one line and exits 0:
 
    ```
-   STRIPE_KEY, STRIPE_WEBHOOK_SECRET → /home/me/.local/share/brain/secrets/stripe.env (new, 0600) from nick
+   STRIPE_KEY, STRIPE_WEBHOOK_SECRET → /home/me/.local/share/brain/secrets/stripe.env (new, 0600) from alice
    ```
 
 ### Commands
