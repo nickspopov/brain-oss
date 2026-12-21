@@ -180,8 +180,12 @@ token and calls the server over REST: `brain login --url https://brain.example.c
   superadmin let through the secret scanner is stored as ordinary content.
   Passwords (scrypt), session ids and API tokens (SHA-256) are stored only as hashes.
 - **Limits.** Per-principal rate limits for reads, writes, search and polling, and a limit on failed sign-ins;
-  size limits for documents, files, requests and the whole data directory; an audit log of operations (successful inbox polls are not logged),
-  including refused ones.
+  size limits for documents, files, requests and the whole data directory; upload bodies reserved from their
+  Content-Length before they are read (`BRAIN_UPLOAD_INFLIGHT_MB` in the process, two per principal) and a cap on
+  concurrent body downloads; an audit log of operations (successful inbox polls are not logged), including refused ones.
+- **Uploaded files are untrusted.** Images, video, SVG and static HTML are shown inline only as the bytes of one
+  revision classify (never by a stored or imported MIME), always under a sandboxing CSP (opaque origin, no scripts);
+  HTML with scripts and PDF are downloads (`BRAIN_PDF_INLINE=1` opens PDF in a new tab); everything else is an attachment.
 - **Isolation in deployment.** The example compose stack runs Brain without host ports, on an internal network
   with no egress, as a non-root user with a read-only root filesystem and all capabilities dropped; the server makes
   no outgoing connections (webhooks were removed in 1.17); see [deploy/README.md](deploy/README.md#outgoing-connections).

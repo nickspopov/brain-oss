@@ -18,6 +18,17 @@ describe('operation registry', () => {
     for (const n of names) expect(n).toMatch(/^[a-z][a-z0-9_]*$/);
   });
 
+  it('byte routes are exactly the listed ones, REST only, outside the registry, isolation checked by their own tests', async () => {
+    const { listRouteOps } = await import('../../src/ops/routes.js');
+    const routes = listRouteOps();
+    expect(routes.map((o) => o.name).sort()).toEqual(['doc_media', 'doc_raw', 'export_download', 'file_get', 'file_upload', 'import']);
+    for (const op of routes) {
+      expect(ops.map((o) => o.name), op.name).not.toContain(op.name);
+      expect(op.expose, op.name).toEqual(['rest']);
+      expect(op.isolation.kind, op.name).toBe('not_applicable');
+    }
+  });
+
   it.each(ops.map((o) => [o.name, o] as const))('%s declares isolation inputs or not_applicable with a reason', (_n, op) => {
     expect(op.isolation).toBeDefined();
     if (op.isolation.kind === 'not_applicable') {

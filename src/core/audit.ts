@@ -180,7 +180,7 @@ export type OpFamily = (typeof OP_FAMILIES)[number];
 const FAMILY_OPS: Readonly<Record<Exclude<OpFamily, 'admin' | 'other'>, readonly string[]>> = {
   read: [
     'read', 'list', 'search', 'history', 'diff', 'export', 'activity', 'changes', 'spaces', 'jump', 'catalog', 'recents',
-    'digest', 'today', 'conversations', 'conversation_get', 'doc_raw', 'export_download',
+    'digest', 'today', 'conversations', 'conversation_get', 'doc_raw', 'doc_media', 'file_get', 'export_download',
   ],
   write: ['write', 'edit', 'move', 'delete', 'restore', 'revert', 'file_upload', 'import'],
   review: ['propose', 'proposal_list', 'proposal_get', 'proposal_decide', 'proposal_withdraw', 'curation_unsorted_list'],

@@ -48,6 +48,10 @@ const EnvSchema = z.object({
   BRAIN_MAX_OPEN_PROPOSALS: int(50, 1),
   // Archive import: request body limit and unpacked size limit.
   BRAIN_MAX_IMPORT_MB: int(256, 1),
+  // File upload bodies being received at once, all principals together (reserved from Content-Length before reading).
+  BRAIN_UPLOAD_INFLIGHT_MB: int(64, 1),
+  // Serve PDF inline (new tab) without the CSP sandbox; off until a browser's viewer isolation is checked by hand.
+  BRAIN_PDF_INLINE: flag,
   // Background job (janitor); 0 = do not start (tests call them directly).
   BRAIN_BACKGROUND: z
     .string()
@@ -103,7 +107,11 @@ export interface Config {
     maxOpenProposals: number;
     /** Import archive: compressed and unpacked size. */
     maxImportBytes: number;
+    /** File upload bodies in flight in the process (bytes declared by Content-Length). */
+    uploadInflightBytes: number;
   };
+  /** BRAIN_PDF_INLINE: `raw?inline=1` of a PDF answers inline (no sandbox: viewers refuse it). */
+  pdfInline: boolean;
   /** Run the janitor on a timer. */
   background: boolean;
   tokenDays: number;
@@ -156,7 +164,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       minFreeBytes: e.BRAIN_MIN_FREE_MB * 1024 * 1024,
       maxOpenProposals: e.BRAIN_MAX_OPEN_PROPOSALS,
       maxImportBytes: e.BRAIN_MAX_IMPORT_MB * 1024 * 1024,
+      uploadInflightBytes: e.BRAIN_UPLOAD_INFLIGHT_MB * 1024 * 1024,
     },
+    pdfInline: e.BRAIN_PDF_INLINE,
     background: e.BRAIN_BACKGROUND,
     tokenDays: e.BRAIN_TOKEN_DAYS,
     trustedProxy: e.BRAIN_TRUSTED_PROXY,

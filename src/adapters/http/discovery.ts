@@ -242,12 +242,66 @@ export function buildOpenApi(origin: string, ops: ReturnType<Executor['advertise
   }
   const bytes = (description: string) => ({ description, content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } });
   const q = (name: string, type: 'string' | 'integer', description: string) => ({ name, in: 'query', required: false, schema: { type }, description });
+  const id = { name: 'id', in: 'path', required: true, schema: { type: 'string' } };
+  const rangeParams = [
+    { name: 'Range', in: 'header', required: false, schema: { type: 'string' }, description: 'One range bytes=a-b, a- or -n: 206 or 416; several or malformed: the full body.' },
+    { name: 'If-Range', in: 'header', required: false, schema: { type: 'string' }, description: 'ETag "<content hash>"; another value: the full body.' },
+  ];
   paths['/api/v1/docs/{id}/raw'] = {
     get: {
       operationId: 'doc_raw',
-      summary: 'Body of a document or file as is (attachment, nosniff).',
-      parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }, q('rev', 'integer', 'Revision; head by default.')],
-      responses: { '200': bytes('The body.'), default: { $ref: '#/components/responses/Error' } },
+      summary: 'Body of a document or file as is: an attachment (nosniff, sandbox), or inline for an inline media class (1.26). HEAD and Range supported.',
+      parameters: [
+        id,
+        q('rev', 'integer', 'Revision; head by default.'),
+        q('inline', 'string', '1: inline when the class of these bytes allows it (image, svg, video, static html; pdf only with BRAIN_PDF_INLINE), always with a sandboxing CSP; otherwise the attachment answer.'),
+        ...rangeParams,
+      ],
+      responses: {
+        '200': bytes('The body.'),
+        '206': bytes('The requested range (Content-Range).'),
+        '416': { description: 'Range not satisfiable (Content-Range: bytes */size), no body.' },
+        default: { $ref: '#/components/responses/Error' },
+      },
+    },
+  };
+  paths['/api/v1/docs/{id}/media'] = {
+    get: {
+      operationId: 'doc_media',
+      summary: 'Media class of the bytes of one revision (1.26): what raw?inline=1 serves, decided from the bytes, never from the stored MIME.',
+      parameters: [id, q('rev', 'integer', 'Revision; head by default.')],
+      responses: {
+        '200': {
+          description: 'Success envelope.',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  ok: { const: true },
+                  result: {
+                    type: 'object',
+                    properties: {
+                      doc_id: { type: 'string' },
+                      rev: { type: 'integer' },
+                      hash: { type: 'string' },
+                      size: { type: 'integer' },
+                      class: { enum: ['image', 'svg', 'video', 'html', 'html_active', 'pdf', 'none'] },
+                      mime: { type: 'string' },
+                      width: { type: 'integer' },
+                      height: { type: 'integer' },
+                      inline: { type: 'boolean' },
+                    },
+                    required: ['doc_id', 'rev', 'hash', 'size', 'class', 'mime', 'inline'],
+                  },
+                },
+                required: ['ok', 'result'],
+              },
+            },
+          },
+        },
+        default: { $ref: '#/components/responses/Error' },
+      },
     },
   };
   paths['/api/v1/files/{space}/{path}'] = {
@@ -262,7 +316,20 @@ export function buildOpenApi(origin: string, ops: ReturnType<Executor['advertise
         q('request_id', 'string', 'Idempotency key.'),
       ],
       requestBody: { required: true, content: { 'application/octet-stream': { schema: { type: 'string', format: 'binary' } } } },
-      responses: { '200': { description: 'Same envelope as the write operation.' }, default: { $ref: '#/components/responses/Error' } },
+      responses: {
+        '200': { description: 'Same envelope as the write operation.' },
+        '429': { description: 'rate_limited: upload capacity in use (Retry-After); Content-Length is required and reserved before the body is read.' },
+        default: { $ref: '#/components/responses/Error' },
+      },
+    },
+    get: {
+      operationId: 'file_get',
+      summary: 'The live document at a path (1.26, markdown embeds): 302 to /api/v1/docs/{id}/raw?rev=<head>&inline=1, no-store. Missing, hidden and deleted: not_found.',
+      parameters: [
+        { name: 'space', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'path', in: 'path', required: true, schema: { type: 'string' }, description: 'Path inside the space; may contain slashes.' },
+      ],
+      responses: { '302': { description: 'Location: the inline body of the head revision.' }, default: { $ref: '#/components/responses/Error' } },
     },
   };
   paths[INBOX_POLL_PATH] = {

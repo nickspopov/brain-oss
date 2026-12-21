@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { writeDocument } from '../core/documents.js';
 import { openExport } from '../core/export/export.js';
 import { importArchive } from '../core/export/import.js';
-import { rawBody } from '../core/revisions.js';
+import { bodyHeaders, MEDIA_CLASSES } from '../core/media.js';
+import { fileAtPath, mediaInfo, rawBody } from '../core/revisions.js';
 import { defineOp, type AnyOp, type IsolationSpec } from './define.js';
 import { IdSchema, PathSchema, RequestIdSchema, SlugSchema } from './types.js';
 import { recheckDocReplay, writeCtx, WriteResultSchema } from './agent/common.js';
@@ -30,19 +31,100 @@ const QueryFlag = z
 
 const BytesSchema = z.instanceof(Buffer);
 
+const MediaClassSchema = z.enum(MEDIA_CLASSES);
+const ClassificationSchema = z.object({
+  class: MediaClassSchema,
+  mime: z.string(),
+  width: z.number().int().optional(),
+  height: z.number().int().optional(),
+});
+const BlobSourceSchema = z.union([
+  z.object({ storage: z.literal('file'), file: z.string(), size: z.number().int() }),
+  z.object({ storage: z.literal('inline'), bytes: BytesSchema, size: z.number().int() }),
+]);
+
 export const docRawRoute = defineOp({
   name: 'doc_raw',
-  summary: 'GET /api/v1/docs/{id}/raw?rev=: the body as is.',
-  description: 'Body of the head or of revision rev, as an attachment.',
-  input: z.object({ id: IdSchema, rev: QueryInt(1).optional() }).strict(),
-  output: z.object({ doc_id: z.string(), bytes: BytesSchema, mime: z.string(), filename: z.string(), rev: z.number().int() }),
+  summary: 'GET /api/v1/docs/{id}/raw?rev=&inline=: the body as is.',
+  description: 'Body of the head or of revision rev: an attachment, or with inline=1 inline for an inline class of its bytes. Range supported.',
+  input: z
+    .object({
+      id: IdSchema,
+      rev: QueryInt(1).optional(),
+      inline: QueryFlag.optional(),
+      // Request headers (adapter): any value is accepted, an unusable one means a full answer.
+      range: z.string().optional(),
+      if_range: z.string().optional(),
+      headers_only: z.boolean().optional(),
+    })
+    .strict(),
+  output: z.object({
+    doc_id: z.string(),
+    rev: z.number().int(),
+    hash: z.string(),
+    size: z.number().int(),
+    body: BlobSourceSchema,
+    media: ClassificationSchema,
+    mime: z.string(),
+    filename: z.string(),
+    range: z.union([z.object({ start: z.number().int(), end: z.number().int() }), z.literal('unsatisfiable')]).optional(),
+    headers: z.record(z.string(), z.string()),
+  }),
   effect: 'read',
   requires: 'any',
   expose: ['rest'],
   featureSet: 'brain.read',
   idempotent: false,
-  handler: (ctx, input) => rawBody(ctx, input.id, input.rev),
-  // The read audit row names the document (as for read).
+  handler: (ctx, input) => {
+    const raw = rawBody(ctx, { id: input.id, rev: input.rev, range: input.range, ifRange: input.if_range, headersOnly: input.headers_only });
+    // Type, disposition and CSP together, from the class of this revision's bytes only (never a stored MIME's say).
+    const policy = bodyHeaders({ media: raw.media, inline: input.inline ?? false, pdfInline: ctx.core.config.pdfInline, filename: raw.filename, attachmentType: raw.mime });
+    return { ...raw, headers: policy.headers };
+  },
+  // The read audit row names the document (as for read); a partial answer (206, 416) says so.
+  auditTarget: (o) => ({ doc_id: o.doc_id, rev: o.rev }),
+  auditDetail: (_input, o) => (o.range === undefined ? undefined : { range: o.range === 'unsatisfiable' ? 'unsatisfiable' : true }),
+  isolation: ROUTE_ISOLATION,
+});
+
+export const docMediaRoute = defineOp({
+  name: 'doc_media',
+  summary: 'GET /api/v1/docs/{id}/media?rev=: the media class of a revision.',
+  description: 'Class, MIME and image size of the bytes of the head or of revision rev, and whether raw?inline=1 shows them inline.',
+  input: z.object({ id: IdSchema, rev: QueryInt(1).optional() }).strict(),
+  output: z.object({
+    doc_id: z.string(),
+    rev: z.number().int(),
+    hash: z.string(),
+    size: z.number().int(),
+    class: MediaClassSchema,
+    mime: z.string(),
+    width: z.number().int().optional(),
+    height: z.number().int().optional(),
+    inline: z.boolean(),
+  }),
+  effect: 'read',
+  requires: 'any',
+  expose: ['rest'],
+  featureSet: 'brain.read',
+  idempotent: false,
+  handler: (ctx, input) => mediaInfo(ctx, input.id, input.rev),
+  auditTarget: (o) => ({ doc_id: o.doc_id, rev: o.rev }),
+  isolation: ROUTE_ISOLATION,
+});
+
+export const fileGetRoute = defineOp({
+  name: 'file_get',
+  summary: 'GET /api/v1/files/{space}/{path…}: redirect to the inline body of the live document at a path.',
+  description: 'Guarded as read by path (missing, hidden and deleted are the same not_found); 302 to raw?rev=<head>&inline=1.',
+  input: z.object({ space: SlugSchema, path: PathSchema }).strict(),
+  output: z.object({ doc_id: z.string(), rev: z.number().int() }),
+  effect: 'read',
+  requires: 'any',
+  expose: ['rest'],
+  featureSet: 'brain.read',
+  idempotent: false,
+  handler: (ctx, input) => fileAtPath(ctx, input.space, input.path),
   auditTarget: (o) => ({ doc_id: o.doc_id, rev: o.rev }),
   isolation: ROUTE_ISOLATION,
 });
@@ -127,7 +209,7 @@ export const importRoute = defineOp({
 });
 
 const ROUTES = new Map<string, AnyOp>(
-  ([docRawRoute, exportDownloadRoute, fileUploadRoute, importRoute] as unknown as AnyOp[]).map((op) => [op.name, op]),
+  ([docRawRoute, docMediaRoute, fileGetRoute, exportDownloadRoute, fileUploadRoute, importRoute] as unknown as AnyOp[]).map((op) => [op.name, op]),
 );
 
 export function getRouteOp(name: string): AnyOp | undefined {

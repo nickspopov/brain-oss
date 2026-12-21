@@ -128,7 +128,7 @@ export interface OpDef<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.
   /** Request limit class when it is not the one of the effect: `search` for operations that run the search engine. */
   rateClass?: 'search';
   /** `detail` field of the audit row of a successful call (e.g. the search query string). */
-  auditDetail?: (input: z.output<I>, output: z.output<O>) => Record<string, unknown>;
+  auditDetail?: (input: z.output<I>, output: z.output<O>) => Record<string, unknown> | undefined;
   /** Document and revision of a successful read for the audit row (who read the document). */
   auditTarget?: (output: z.output<O>) => { doc_id: string; rev?: number };
   /**

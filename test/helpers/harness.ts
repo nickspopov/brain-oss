@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Writable } from 'node:stream';
 import { createApp, type App } from '../../src/app.js';
+import type { TransferLimits } from '../../src/adapters/http/transfer.js';
 import { loadConfig, type Config } from '../../src/config.js';
 import type { Core } from '../../src/core/context.js';
 import { runDoctor, type DoctorReport } from '../../src/core/doctor.js';
@@ -45,6 +46,8 @@ export interface HarnessOptions {
   env?: Record<string, string>;
   /** Do not delete the data directory on close (for checks after shutdown). */
   keepData?: boolean;
+  /** Upload and body-stream capacity overrides. */
+  transfer?: Partial<TransferLimits>;
 }
 
 export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> {
@@ -75,9 +78,9 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
       cb();
     },
   });
-  const app = createApp(config, { now: clock.now, logStream });
+  const app = createApp(config, { now: clock.now, logStream, ...(opts.transfer ? { transfer: opts.transfer } : {}) });
   let opCalls = 0;
-  // File/raw/export/import routes authenticate before reading the body: a rejection is answered from
+  // File/raw/media/export/import routes authenticate before reading the body: a rejection is answered from
   // their scope's onRequest, before preHandler, so their calls are counted per HTTP request.
   // A body-size rejection by the parser (413) is not counted as an operation, as before.
   // Counted when headers are sent, not on 'finish': the client may finish reading a streamed body
@@ -85,7 +88,7 @@ export async function startHarness(opts: HarnessOptions = {}): Promise<Harness> 
   // A request without credentials leaves no audit line and is not counted as a call.
   const anonymous = (headers: Record<string, unknown>) => headers.authorization === undefined && headers.cookie === undefined;
   app.server.server.on('request', (req: { url?: string; headers: Record<string, unknown> }, res: { statusCode: number; writeHead: (...a: unknown[]) => unknown }) => {
-    if (!/^\/api\/v1\/(files\/|docs\/[^/]+\/raw|exports\/|import)/.test(req.url ?? '') || anonymous(req.headers)) return;
+    if (!/^\/api\/v1\/(files\/|docs\/[^/]+\/(raw|media)|exports\/|import)/.test(req.url ?? '') || anonymous(req.headers)) return;
     const writeHead = res.writeHead;
     let counted = false;
     res.writeHead = function (this: unknown, ...args: unknown[]) {
