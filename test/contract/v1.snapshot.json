@@ -14805,6 +14805,13 @@
               "display_name": {
                 "type": "string"
               },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "human",
+                  "agent"
+                ]
+              },
               "external": {
                 "type": "boolean"
               },
@@ -14824,6 +14831,7 @@
             "required": [
               "name",
               "display_name",
+              "kind",
               "external",
               "manager",
               "owner_label"
@@ -14839,6 +14847,13 @@
               "display_name": {
                 "type": "string"
               },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "human",
+                  "agent"
+                ]
+              },
               "external": {
                 "type": "boolean"
               },
@@ -14858,6 +14873,7 @@
             "required": [
               "name",
               "display_name",
+              "kind",
               "external",
               "manager",
               "owner_label"
@@ -14939,6 +14955,13 @@
                     "display_name": {
                       "type": "string"
                     },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "human",
+                        "agent"
+                      ]
+                    },
                     "external": {
                       "type": "boolean"
                     },
@@ -14958,6 +14981,7 @@
                   "required": [
                     "name",
                     "display_name",
+                    "kind",
                     "external",
                     "manager",
                     "owner_label"
@@ -14973,6 +14997,13 @@
                     "display_name": {
                       "type": "string"
                     },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "human",
+                        "agent"
+                      ]
+                    },
                     "external": {
                       "type": "boolean"
                     },
@@ -14992,6 +15023,7 @@
                   "required": [
                     "name",
                     "display_name",
+                    "kind",
                     "external",
                     "manager",
                     "owner_label"

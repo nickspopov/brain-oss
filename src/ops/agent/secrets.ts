@@ -53,6 +53,7 @@ const Names = z
 const Party = z.object({
   name: z.string(),
   display_name: z.string(),
+  kind: z.enum(['human', 'agent']),
   external: z.boolean(),
   manager: z.string().nullable(),
   owner_label: z.string().nullable(),

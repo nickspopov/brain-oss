@@ -163,6 +163,15 @@ export const today = {
   you: 'You',
   notAnswered: (age: string) => `not answered · ${age}`,
 
+  // Secret requests (design §6): someone asks you for named secrets; Send opens the sender page
+  secretRequests: 'Secret requests',
+  secretTo: (receiver: string) => `For ${receiver}`,
+  secretExternal: 'external',
+  secretLeft: (ms: number) => (ms < 60_000 ? 'less than a minute left' : `${Math.floor(ms / 60_000)} min left`),
+  secretSend: 'Send',
+  secretDecline: 'Decline',
+  secretDeclineFailed: 'Could not decline the request. Try again.',
+
   // First run (§7)
   firstRun: 'Brain is ready. Agents’ work and questions for you will show up here.',
   connectAgent: 'Connect an agent',

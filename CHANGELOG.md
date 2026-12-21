@@ -40,6 +40,16 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
   `x-brain-sensitive: true` (also in MCP input schemas). `POST /api/v1/ops/{name}` with `X-Brain-Render: text` answers
   `{"ok": true, "content": [...]}` with the text blocks of the MCP `tools/call` result for the same call; errors keep
   the error envelope.
+- **Secret sender page `/secrets/:id`** and a Today card **Secret requests**. The page is a separate, minimal bundle
+  (no React, no Markdown; every server string is shown as text) served only at that URL with its own strict CSP: only
+  its own script and stylesheet (SRI), fetch only to `secret_get`/`secret_send`/`secret_cancel`, Trusted Types with no
+  policy, no framing, `no-store`. It shows who receives (name, display name, internal or external with the owner label,
+  manager) before the names, takes one masked field per name (a pasted `NAME='value'` `.env` fills them; any name not
+  requested is refused), re-reads the request and refuses if the receiver, the names or the state changed, then seals
+  in the browser (HPKE, `@hpke/core` 1.10.1) and clears the fields. Values are single-line only (a pasted value with
+  a line break is refused); multi-line values are planned for v2. Decline closes the request. The Today card lists
+  open requests where you are the sender, with Send and Decline; Guest-only people use the link the receiver's CLI
+  prints. `secret_get`/`secret_list` parties now include `kind` (`human` or `agent`).
 
 ### Upgrading
 

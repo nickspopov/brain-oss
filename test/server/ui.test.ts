@@ -1,11 +1,12 @@
 // Serving the UI (adapters/http/ui.ts) and the UI path over REST with a session:
 // login → spaces → tree → read → search → attachment download; CSP and headers; escaping the
 // directory is impossible; API addresses are not replaced by index.html; the invisible stays invisible via the UI too.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { UI_CSP } from '../../src/adapters/http/ui.js';
+import { loadSecretPage, UI_CSP } from '../../src/adapters/http/ui.js';
 import { setGrant } from '../../src/core/grants.js';
 import { createPrincipal } from '../../src/core/principals.js';
 import { assertNoMarkers, buildWorld, hiddenMarkers, ALICE_PASSWORD, seedBeta, type World } from '../helpers/fixtures.js';
@@ -13,6 +14,15 @@ import { startHarness, type Harness } from '../helpers/harness.js';
 
 const INDEX = '<!doctype html><html><head><script type="module" src="/assets/app-1.js"></script></head><body><div id="root"></div></body></html>';
 const SECRET = 'outside-web-dir-must-not-be-served';
+/** The shape Vite builds for the sender page (web/secrets.html). */
+const SECRETS_HTML =
+  '<!doctype html><html lang="en"><head><meta charset="UTF-8" /><title>Send secrets</title>' +
+  '<script type="module" crossorigin src="/assets/secrets-1.js"></script><link rel="stylesheet" crossorigin href="/assets/secrets-1.css"></head>' +
+  '<body><div id="app"></div></body></html>';
+const SECRETS_JS = 'console.log("secrets")';
+const SECRETS_CSS = '.sp{}';
+const sha384 = (s: string) => `sha384-${createHash('sha384').update(s).digest('base64')}`;
+const CHANNEL = 'AAAAAAAAAAAAAAAAAAAAAA';
 
 let base: string;
 let webDir: string;
@@ -24,6 +34,9 @@ beforeAll(() => {
   fs.writeFileSync(path.join(webDir, 'index.html'), INDEX);
   fs.writeFileSync(path.join(webDir, 'assets', 'app-1.js'), 'console.log("ui")');
   fs.writeFileSync(path.join(webDir, 'assets', 'app-1.css'), 'body{}');
+  fs.writeFileSync(path.join(webDir, 'secrets.html'), SECRETS_HTML);
+  fs.writeFileSync(path.join(webDir, 'assets', 'secrets-1.js'), SECRETS_JS);
+  fs.writeFileSync(path.join(webDir, 'assets', 'secrets-1.css'), SECRETS_CSS);
   fs.writeFileSync(path.join(webDir, '.env'), SECRET);
   fs.writeFileSync(path.join(base, 'secret.txt'), SECRET);
 });
@@ -132,6 +145,92 @@ describe('static UI', () => {
     h = await startHarness({ env: { BRAIN_WEB_DIR: '' } });
     buildWorld(h);
     expect((await get('/s/x')).status).toBe(404);
+  });
+});
+
+describe('the secret sender page /secrets/:id', () => {
+  it('serves secrets.html with SRI and its own strict headers, exactly', async () => {
+    const r = await get(`/secrets/${CHANNEL}`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get('content-type')).toMatch(/^text\/html/);
+    const o = h.config.origin;
+    expect(r.headers.get('content-security-policy')).toBe(
+      [
+        "default-src 'none'",
+        `script-src ${o}/assets/secrets-1.js`,
+        `style-src ${o}/assets/secrets-1.css`,
+        `connect-src ${o}/api/v1/ops/secret_get ${o}/api/v1/ops/secret_send ${o}/api/v1/ops/secret_cancel`,
+        "img-src 'self'",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'none'",
+        "require-trusted-types-for 'script'",
+        "trusted-types 'none'",
+      ].join('; '),
+    );
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(r.headers.get('x-frame-options')).toBe('DENY');
+    expect(r.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(r.text).toContain(`<script type="module" crossorigin integrity="${sha384(SECRETS_JS)}" src="/assets/secrets-1.js"></script>`);
+    expect(r.text).toContain(`<link rel="stylesheet" crossorigin integrity="${sha384(SECRETS_CSS)}" href="/assets/secrets-1.css">`);
+    // The same query-free page whatever the query; never the app's index.html.
+    expect((await get(`/secrets/${CHANNEL}?x=1`)).text).toBe(r.text);
+    expect(r.text).not.toBe(INDEX);
+  });
+
+  it('a malformed id, the bare prefix and the file itself are the normal 404', async () => {
+    for (const p of ['/secrets/', '/secrets/short', `/secrets/${CHANNEL}A`, `/secrets/${CHANNEL.slice(1)}.`, `/secrets/${CHANNEL}/x`, '/secrets/%41%41', '/secrets.html']) {
+      const r = await get(p);
+      expect(r.status, p).toBe(404);
+      expect(JSON.parse(r.text), p).toMatchObject({ ok: false, error: { code: 'not_found' } });
+      expect(r.headers.get('content-security-policy') ?? '', p).not.toContain('trusted-types');
+    }
+  });
+
+  it('finds the bundle from the built secrets.html and refuses any other shape', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brain-secrets-page-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'assets'));
+      fs.writeFileSync(path.join(dir, 'assets', 'secrets-1.js'), SECRETS_JS);
+      fs.writeFileSync(path.join(dir, 'assets', 'secrets-1.css'), SECRETS_CSS);
+      fs.writeFileSync(path.join(dir, 'assets', 'other.js'), 'x');
+      const page = (html: string | null) => {
+        if (html === null) fs.rmSync(path.join(dir, 'secrets.html'), { force: true });
+        else fs.writeFileSync(path.join(dir, 'secrets.html'), html);
+        return loadSecretPage(dir, 'https://brain.example');
+      };
+      const ok = page(SECRETS_HTML);
+      expect(ok?.csp).toContain('script-src https://brain.example/assets/secrets-1.js;');
+      expect(ok?.html).toContain(sha384(SECRETS_JS));
+      const bad: Record<string, string | null> = {
+        missing: null,
+        'second script': SECRETS_HTML.replace('</head>', '<script type="module" crossorigin src="/assets/other.js"></script></head>'),
+        'inline script': SECRETS_HTML.replace('</head>', '<script>alert(1)</script></head>'),
+        'inline style': SECRETS_HTML.replace('</head>', '<style>body{}</style></head>'),
+        modulepreload: SECRETS_HTML.replace('</head>', '<link rel="modulepreload" crossorigin href="/assets/other.js"></head>'),
+        'missing file': SECRETS_HTML.replace('secrets-1.js', 'secrets-2.js'),
+        'script outside assets': SECRETS_HTML.replace('/assets/secrets-1.js', '/secrets-1.js'),
+        'external script': SECRETS_HTML.replace('src="/assets/secrets-1.js"', 'src="https://cdn.example/x.js"'),
+      };
+      for (const [what, html] of Object.entries(bad)) expect(page(html), what).toBeNull();
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('without a usable secrets.html every /secrets/ URL is 404 and the app still works', async () => {
+    await h.close();
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brain-ui-nosecrets-'));
+    try {
+      fs.writeFileSync(path.join(dir, 'index.html'), INDEX);
+      h = await startHarness({ env: { BRAIN_WEB_DIR: dir } });
+      buildWorld(h);
+      expect((await get(`/secrets/${CHANNEL}`)).status).toBe(404);
+      expect((await get('/')).text).toBe(INDEX);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

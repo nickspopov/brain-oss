@@ -288,6 +288,24 @@ describe('secret channel: who may exchange (the pair rule)', () => {
 });
 
 describe('secret channel: reachable for every principal', () => {
+  it('both parties carry their kind (human or agent), as each side sees the other (the sender page button)', async () => {
+    const { r, s } = await setup();
+    const o = await open(r);
+    type Party = { name: string; kind: string };
+    type V = { receiver: Party; sender: Party };
+    const asSender = await s.call<V>('secret_get', { channel_id: o.channel_id });
+    expect([asSender.receiver.kind, asSender.sender.kind]).toEqual(['agent', 'agent']);
+    const { createPrincipal } = await import('../../src/core/principals.js');
+    const gina = createPrincipal(h.core, { name: 'gina', kind: 'human', trust: 'trusted' }, w.principals.alice.id);
+    setGrant(h.core, { spaceId: w.spaces.handoff.id, scope: 'space', pathPrefix: null, docId: null, role: 'write', subjectType: 'principal', subjectId: gina.id }, w.principals.alice.id);
+    const g = makeClient('rest', h, issueToken(h.core, gina.id, { label: 'g' }).token);
+    const o2 = await g.call<Opened>('secret_open', { pubkey: key(), names: ['A_KEY'], sender: 'alphabot' });
+    const seen = await r.call<V>('secret_get', { channel_id: o2.channel_id });
+    expect(seen.receiver).toMatchObject({ name: 'gina', kind: 'human' });
+    expect(seen.sender).toMatchObject({ name: 'alphabot', kind: 'agent' });
+    expect((await g.call<V>('secret_get', { channel_id: o2.channel_id })).receiver.kind).toBe('human');
+  });
+
   it('a Guest-only person can open a request with someone it can mail', async () => {
     await setup();
     const core = h.core;
