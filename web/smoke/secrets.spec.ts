@@ -230,3 +230,16 @@ test('leaving the page and coming back shows empty fields', async ({ page, reque
   // pageshow-persisted path is covered by the unit test.
   await agent(request, 'secret_cancel', { channel_id: id });
 });
+
+test('a used or expired link and an unknown id show the same "ask for a new one" page', async ({ page, request }) => {
+  const { id } = await openChannel(request);
+  await agent(request, 'secret_cancel', { channel_id: id });
+  await login(page, 'alice', ALICE_PASSWORD);
+  const GONE = 'This request has expired or was already used. Ask the receiver for a new one.';
+  await page.goto(`/secrets/${id}`);
+  await expect(page.locator('body')).toContainText(GONE);
+  const used = await page.locator('body').innerHTML();
+  await page.goto(`/secrets/${'A'.repeat(22)}`);
+  await expect(page.locator('body')).toContainText(GONE);
+  expect(await page.locator('body').innerHTML()).toBe(used);
+});

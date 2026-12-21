@@ -50,7 +50,8 @@ export const text = {
   sent: 'Sent.',
   notInstalled: "The receiver installs it and confirms on its side; this page can't see that.",
   declined: 'Declined.',
-  notAvailable: 'This request is not available.',
+  // The one answer for every not_found (expired, used, never existed, not yours): it reveals nothing to outsiders.
+  notAvailable: 'This request has expired or was already used. Ask the receiver for a new one.',
   expired: 'This request has expired.',
   signIn: 'Sign in to answer this request.',
   signInLink: 'Sign in',

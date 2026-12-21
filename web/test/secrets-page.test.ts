@@ -8,6 +8,9 @@ import type { ApiResult, Call } from '../src/secrets/api';
 import { looksLikeEnv, parseEnv } from '../src/secrets/env';
 import { buttonLabel, changed, channelIdFrom, mount, type ChannelView, type Party } from '../src/secrets/page';
 
+/** The one page for every not_found (design §6 addendum, v0.6.1). */
+const GONE = 'This request has expired or was already used. Ask the receiver for a new one.';
+
 const ID = 'AAAAAAAAAAAAAAAAAAAAAA';
 const AGENT: Party = { name: 'test-agent', display_name: 'Test Agent', kind: 'agent', external: false, manager: 'alice', owner_label: null };
 const view = (over: Partial<ChannelView> = {}): ChannelView => ({
@@ -220,14 +223,25 @@ describe('sender page', () => {
     expect(root.querySelector('[role=alert]')?.textContent).toBe('The pasted value has a line break and was not filled: single-line values only (see the note above).');
   });
 
+  it('an expired or used link, a request never opened and one for someone else render the same page, word for word', async () => {
+    // The server answers not_found for all of them (to the pair and to outsiders alike); the page must not tell them apart.
+    const pages = await Promise.all(
+      [[{ ok: false, status: 404, code: 'not_found' } as Answer], [view({ role: 'receiver' })], [{ ok: false, status: 404, code: 'not_found' } as Answer]].map(async (gets) => (await page(gets)).root.innerHTML),
+    );
+    const bad = document.createElement('div');
+    await mount(bad, { call: fakeServer([view()]).call, channelId: channelIdFrom('/secrets/short') });
+    expect(new Set([...pages, bad.innerHTML]).size).toBe(1);
+    expect(bad.textContent).toBe(GONE);
+  });
+
   it('not the sender, gone, or a bad id: one neutral answer; no session: a sign-in link back here', async () => {
     for (const gets of [[view({ role: 'receiver' })], [{ ok: false, status: 404, code: 'not_found' } as Answer]]) {
       const { root } = await page(gets);
-      expect(root.textContent).toBe('This request is not available.');
+      expect(root.textContent).toBe(GONE);
     }
     const root = document.createElement('div');
     await mount(root, { call: fakeServer([view()]).call, channelId: channelIdFrom('/secrets/short') });
-    expect(root.textContent).toBe('This request is not available.');
+    expect(root.textContent).toBe(GONE);
     expect(channelIdFrom(`/secrets/${ID}`)).toBe(ID);
     const { root: r2 } = await page([{ ok: false, status: 401, code: 'unauthenticated' }]);
     expect(r2.querySelector('a')?.getAttribute('href')).toBe(`/login?next=%2Fsecrets%2F${ID}`);
@@ -315,13 +329,13 @@ describe('the page drops every value when its flow ends or the page goes away', 
 
   const notFound: Answer = { ok: false, status: 404, code: 'not_found' };
   const terminal: [string, (ChannelView | Answer)[], Record<string, Answer>, 'Send' | 'Decline', string][] = [
-    ['the re-fetch answers not available', [view(), notFound], {}, 'Send', 'This request is not available.'],
+    ['the re-fetch answers not available', [view(), notFound], {}, 'Send', GONE],
     ['the re-fetch answers no session', [view(), { ok: false, status: 401, code: 'unauthenticated' }], {}, 'Send', 'Sign in to answer this request.Sign in'],
-    ['the send answers not available', [view()], { secret_send: notFound }, 'Send', 'This request is not available.'],
+    ['the send answers not available', [view()], { secret_send: notFound }, 'Send', GONE],
     ['the send answers already answered (conflict)', [view()], { secret_send: { ok: false, status: 409, code: 'conflict' } }, 'Send', 'This request was already answered. Nothing more was sent.'],
     ['the re-fetched request changed', [view(), view({ names: ['DUMMY_KEY', 'DUMMY_OTHER'] })], {}, 'Send', 'This request changed since the page loaded. Nothing was sent. Reload the page to see it.'],
     ['the send is refused as changed', [view()], { secret_send: { ok: false, status: 400, code: 'invalid_input' } }, 'Send', 'This request changed since the page loaded. Nothing was sent. Reload the page to see it.'],
-    ['the decline answers not available', [view()], { secret_cancel: notFound }, 'Decline', 'This request is not available.'],
+    ['the decline answers not available', [view()], { secret_cancel: notFound }, 'Decline', GONE],
     ['the decline answers already answered', [view()], { secret_cancel: { ok: false, status: 409, code: 'conflict' } }, 'Decline', 'This request was already answered. Nothing more was sent.'],
   ];
   for (const [what, gets, other, press, says] of terminal) {
