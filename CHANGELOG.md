@@ -29,6 +29,17 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
   no idempotency row and no generic audit row; each state change writes one metadata-only audit row (names, parties,
   outcome as the receiver's claim), never values or ciphertext. Every principal has them, externals and Guests
   included; MCP does not list them.
+- **Client CLI: the operations of your token.** `brain ops` lists what MCP `tools/list` lists for the same token
+  (`--all` adds REST-only operations, labelled `[rest]`); `brain <op> --field value …` and `brain call <op> --input
+  file.json|-` call any of them and print the text MCP would return (`--json`: the REST envelope). Operations that
+  return a credential (`admin_token_issue`, `admin_agent_connect`), inputs that set a sensitive field (a password) and
+  `secret_*` are refused before anything is sent. CI checks the listing against `tools/list` for every role. See
+  [docs/cli.md](docs/cli.md#operations).
+- **Contract 1.25, for clients:** OpenAPI operations carry `x-brain-adapters` (where they are listed),
+  `x-brain-credential: true` when the answer is a credential, and input fields that carry a password
+  `x-brain-sensitive: true` (also in MCP input schemas). `POST /api/v1/ops/{name}` with `X-Brain-Render: text` answers
+  `{"ok": true, "content": [...]}` with the text blocks of the MCP `tools/call` result for the same call; errors keep
+  the error envelope.
 
 ### Upgrading
 

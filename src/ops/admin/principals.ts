@@ -2,14 +2,14 @@
 import { z } from 'zod';
 import { adminPrincipalCreate, adminPrincipalList, adminPrincipalSetDisabled, adminPrincipalUpdate } from '../../core/admin.js';
 import { CONTACT_MAX, WHAT_I_DO_MAX } from '../../core/profiles.js';
-import { defineOp } from '../define.js';
+import { defineOp, sensitive } from '../define.js';
 import { TrustSchema } from '../types.js';
 import { ADMIN, ADMIN_ISOLATION, LimitsInputSchema, NameSchema, PrincipalViewSchema, RequestId, principalOut } from './common.js';
 
 const OwnerLabel = z.string().trim().min(1).max(100);
 
 const Out = z.object({ principal: PrincipalViewSchema });
-const Password = z.string().min(1).max(1024);
+const Password = sensitive(z.string().min(1).max(1024));
 
 export const adminPrincipalCreateOp = defineOp({
   name: 'admin_principal_create',

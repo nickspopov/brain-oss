@@ -186,6 +186,14 @@ export function adapterOf(via: Caller['via']): Adapter | null {
   }
 }
 
+/**
+ * The adapter whose presentation the answer follows (notes, attachments, hint lines): MCP for REST calls with
+ * `X-Brain-Render: text`, otherwise the adapter of `via`. Visibility always uses `adapterOf(via)`.
+ */
+export function presentationOf(caller: Caller): Adapter | null {
+  return caller.render === 'text' ? 'mcp' : adapterOf(caller.via);
+}
+
 /** Whether the operation is visible to this caller through this adapter (`requires` and `expose`). */
 export function isVisibleTo(op: AnyOp, caller: Caller): boolean {
   const adapter = adapterOf(caller.via);

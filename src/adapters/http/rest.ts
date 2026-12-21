@@ -1,6 +1,8 @@
 // REST adapter: POST /api/v1/ops/{name} → execute → envelope. No logic.
 import type { FastifyInstance } from 'fastify';
 import { EVENTS_FILTERS, type EventsFilter, type Executor } from '../../ops/execute.js';
+import { getOp } from '../../ops/registry.js';
+import { toolResult } from '../mcp/tools.js';
 import { authenticateRequest, presentedCredential, type AuthDeps, type RequestAuth } from './auth.js';
 import { sendCode, sendError, sendOk } from './envelope.js';
 
@@ -8,6 +10,13 @@ const OP_NAME_RE = /^[a-z][a-z0-9_]{0,63}$/;
 
 /** The client CLI (`brain`, cli/) sends `X-Brain-Client: cli/<version>`; with a bearer token it labels the audit route only. */
 const CLI_CLIENT_RE = /^cli\/[0-9A-Za-z.+-]{1,32}$/;
+
+/**
+ * `X-Brain-Render: text` (contract 1.25): the success answer is `{ok: true, content}` with the `content` blocks MCP
+ * `tools/call` returns for the same call (rendered output, notes, attachments), built by the MCP adapter. Errors keep the
+ * error envelope. Secret channel ops (ephemeral) ignore it and answer the plain envelope: nothing of theirs is rendered.
+ */
+export const RENDER_HEADER = 'x-brain-render';
 
 function routeOf(auth: RequestAuth, client: string | string[] | undefined): string | undefined {
   return auth.via === 'rest' && typeof client === 'string' && CLI_CLIENT_RE.test(client) ? 'cli' : undefined;
@@ -63,6 +72,11 @@ export function registerRest(app: FastifyInstance, deps: AuthDeps & { executor: 
         : undefined;
     // Operation answers are per caller and may carry a secret shown once (a token, a Connect-agent bundle).
     reply.header('cache-control', 'no-store');
+    const renderHeader = req.headers[RENDER_HEADER];
+    if (renderHeader !== undefined && (typeof renderHeader !== 'string' || renderHeader.trim().toLowerCase() !== 'text')) {
+      return sendCode(reply, 'invalid_input', { issues: [{ path: 'X-Brain-Render', message: 'Only "text" is supported.' }] });
+    }
+    const render = renderHeader !== undefined && getOp(name)?.ephemeral !== true;
     // The client going away releases a parked wait (handoff_wait, secret_wait) at once.
     const abort = new AbortController();
     reply.raw.on('close', () => abort.abort());
@@ -75,7 +89,9 @@ export function registerRest(app: FastifyInstance, deps: AuthDeps & { executor: 
       ip: req.ip ?? null,
       requestId,
       signal: abort.signal,
+      ...(render ? { render: 'text' as const } : {}),
     });
+    if (res.ok && render) return reply.code(200).send({ ok: true, content: toolResult(res).content });
     if (res.ok) return sendOk(reply, res.result, res.handoff);
     return sendError(reply, res.status, res.error);
   });
