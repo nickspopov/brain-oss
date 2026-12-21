@@ -30,6 +30,7 @@ import type {
   HandoffRecipient,
   HistoryOut,
   ListOut,
+  MediaInfo,
   ReadOut,
   SearchOut,
   SessionPrincipal,
@@ -145,6 +146,9 @@ export const api = {
   spaces: () => call<{ spaces: SpaceInfo[] }>('spaces'),
   list: (input: { space: string; path?: string; depth?: number; include_deleted?: boolean; include_messages?: boolean; cursor?: string; limit?: number }) => call<ListOut>('list', input),
   read: (input: DocRef & { rev?: number; format?: 'full' | 'meta'; max_bytes?: number }) => call<ReadOut>('read', input),
+  /** How one revision of a document may be shown, classified from its bytes (contract 1.26). */
+  media: (id: string, rev?: number) =>
+    request<MediaInfo>('GET', `/api/v1/docs/${encodeURIComponent(id)}/media${rev !== undefined ? `?rev=${rev}` : ''}`),
   search: (input: { query: string; spaces?: string[]; cursor?: string; limit?: number }) => call<SearchOut>('search', input),
 
   // Editing and history. `request_id` makes a retry after a network failure safe.
@@ -285,7 +289,33 @@ export function filesUrl(space: string, path: string): string {
   return `/api/v1/files/${encodeURIComponent(space)}/${path.split('/').map(encodeURIComponent).join('/')}`;
 }
 
-/** Download link for the body: `attachment` + `nosniff`, nothing is served inline. */
+/** Download link for the body: always `attachment` + `nosniff`. */
 export function rawUrl(id: string, rev?: number): string {
   return `/api/v1/docs/${encodeURIComponent(id)}/raw${rev !== undefined ? `?rev=${rev}` : ''}`;
+}
+
+/**
+ * The pinned revision's bytes for showing in the page (`inline=1`). The server decides from those bytes whether they are
+ * served inline (sandboxed) or as the same attachment as `rawUrl`; the UI only uses it where `media` said `inline`.
+ */
+export function inlineUrl(id: string, rev: number): string {
+  return `/api/v1/docs/${encodeURIComponent(id)}/raw?rev=${rev}&inline=1`;
+}
+
+/**
+ * `GET /api/v1/files/{space}/{path…}` (a redirect to the live document's inline bytes) for a path in the space, or
+ * `null` when the path leaves the space root. `.`/empty segments are dropped and `..` is resolved here, so the
+ * browser's own dot-segment removal cannot turn the address into another route; each segment is then encoded.
+ */
+export function fileUrl(space: string, path: string): string | null {
+  const out: string[] = [];
+  for (const seg of path.split('/')) {
+    if (seg === '' || seg === '.') continue;
+    if (seg === '..') {
+      if (out.length === 0) return null;
+      out.pop();
+    } else out.push(seg);
+  }
+  if (out.length === 0 || space === '') return null;
+  return filesUrl(space, out.join('/'));
 }

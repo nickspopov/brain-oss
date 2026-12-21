@@ -13,7 +13,11 @@ import { useTopBar } from '../ui/TopBar';
 import { baseName } from '../lib/format';
 import { docCrumbs } from './read/ReadPage';
 import '../pages/read/read.css';
-import { asConflict, invalidateSpace, joinPath, pathProblem, requestIdFor, type Conflict } from '../lib/edit';
+import { asConflict, folderOf, invalidateSpace, joinPath, pathProblem, requestIdFor, type Conflict } from '../lib/edit';
+import { formatSize } from '../lib/format';
+import { fileLink, uploadNew } from '../lib/upload';
+import { errorText } from '../ui/InlineError';
+import { useMaxFileBytes } from './library/DropUpload';
 import { splitFrontmatter } from '../lib/frontmatter';
 import { routes } from '../lib/routes';
 import { useSession } from '../session';
@@ -53,7 +57,16 @@ export function EditPage() {
   if (q.data.truncated) {
     return <Refusal space={space} path={path} text={tx.editPage.tooLarge} />;
   }
-  return <EditorScreen key={`${space}/${path}`} space={space} initialPath={path} initial={{ text: q.data.content ?? '', baseRev: doc.rev }} markdown={doc.mime === 'text/markdown'} />;
+  return (
+    <EditorScreen
+      key={`${space}/${path}`}
+      space={space}
+      initialPath={path}
+      initial={{ text: q.data.content ?? '', baseRev: doc.rev }}
+      markdown={doc.mime === 'text/markdown'}
+      writeRoute={q.data.write_route}
+    />
+  );
 }
 
 /** A new document: `/s/{space}/new?folder=` or with a ready path `?path=` (e.g. `AGENTS.md`). */
@@ -86,12 +99,15 @@ function EditorScreen({
   initial,
   creating = false,
   markdown,
+  writeRoute,
 }: {
   space: string;
   initialPath: string;
   initial: Draft;
   creating?: boolean;
   markdown?: boolean;
+  /** What a write of this document by the caller does (`read.write_route`); unknown for a new document. */
+  writeRoute?: 'commit' | 'propose' | undefined;
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -107,6 +123,7 @@ function EditorScreen({
   const idFor = useMemo(() => requestIdFor(), []);
   const dirty = draft.text !== saved || (creating && draft.text !== '');
   const isMarkdown = markdown ?? /\.md$/i.test(path);
+  const files = useFileDrop(space, path, writeRoute);
 
   // An unsaved edit isn't lost when the tab is closed.
   useEffect(() => {
@@ -232,11 +249,20 @@ function EditorScreen({
       </div>
       <div className="panes">
         <div className={tab === 'text' ? 'pane' : 'pane off'}>
-          <Editor value={draft.text} onChange={(text) => setDraft((d) => ({ ...d, text }))} label={tx.editPage.docText} onSave={() => submit()} />
+          <Editor value={draft.text} onChange={(text) => setDraft((d) => ({ ...d, text }))} label={tx.editPage.docText} onSave={() => submit()} onFiles={files.onFiles} />
         </div>
         <section aria-label={tx.editPage.preview} className={tab === 'preview' ? 'pane pv' : 'pane pv off'}>
           {isMarkdown ? <Markdown source={body} env={{ space, docPath: path }} /> : <pre className="mono">{body}</pre>}
         </section>
+      </div>
+
+      <div className="file-drop" role="status">
+        <p className="dim">{writeRoute === 'propose' ? tx.media.needsDirect : tx.media.editorNote}</p>
+        {files.lines.map((l, i) => (
+          <p key={i} className={l.bad ? 'warn-t' : 'dim'}>
+            {l.text}
+          </p>
+        ))}
       </div>
 
       <form
@@ -264,4 +290,48 @@ function EditorScreen({
       </form>
     </div>
   );
+}
+
+/**
+ * Files dropped on or pasted into the editor: each is uploaded next to the document (`<doc folder>/<name>`, a free
+ * name if it is taken) right away, and the editor gets Markdown links to the uploaded ones. A writer whose edits go to
+ * review cannot upload: the server takes no files as proposals.
+ */
+function useFileDrop(space: string, path: string, writeRoute: 'commit' | 'propose' | undefined) {
+  const qc = useQueryClient();
+  const limit = useMaxFileBytes();
+  const [lines, setLines] = useState<{ text: string; bad: boolean }[]>([]);
+  const onFiles = async (files: File[]): Promise<string | null> => {
+    if (writeRoute === 'propose') {
+      setLines([{ text: tx.media.needsDirect, bad: true }]);
+      return null;
+    }
+    const folder = folderOf(path);
+    const links: string[] = [];
+    const out: { text: string; bad: boolean }[] = [];
+    const show = (text: string, bad = false) => {
+      out.push({ text, bad });
+      setLines([...out]);
+    };
+    for (const file of files) {
+      if (limit !== null && file.size > limit) {
+        show(`${file.name}: ${tx.media.tooLarge(formatSize(limit))}`, true);
+        continue;
+      }
+      try {
+        const up = await uploadNew(space, folder, file);
+        if (!up) show(tx.media.namesTaken(file.name), true);
+        else if (up.res.status !== 'committed' || !up.res.doc) show(`${file.name}: ${tx.media.needsDirect}`, true);
+        else {
+          links.push(fileLink(up.name));
+          show(`${up.name}: ${tx.media.uploaded(up.res.doc.rev)}`);
+        }
+      } catch (err) {
+        show(`${file.name}: ${tx.media.failed(errorText(err))}`, true);
+      }
+    }
+    if (links.length > 0) await qc.invalidateQueries({ queryKey: ['list', space] });
+    return links.length > 0 ? links.join('\n') : null;
+  };
+  return { onFiles, lines };
 }

@@ -69,6 +69,22 @@ export function Rendered({ html, className, tasks }: { html: string; className: 
       for (const box of boxes) box.disabled = true;
     };
   }, [html, interactive]);
+  // An embedded file that fails to load (missing, not readable, not shown inline) leaves its alt text, as a caption.
+  useEffect(() => {
+    const root = ref.current;
+    if (!root) return;
+    const onError = (e: Event) => {
+      const el = e.target as HTMLElement;
+      if (el.tagName !== 'IMG' && el.tagName !== 'VIDEO') return;
+      const caption = document.createElement('span');
+      caption.className = 'md-image-link';
+      caption.textContent = tx.markdown.image(el.tagName === 'IMG' ? (el.getAttribute('alt') ?? '') : (el.textContent ?? ''));
+      el.replaceWith(caption);
+    };
+    // `error` does not bubble: caught on the way down.
+    root.addEventListener('error', onError, true);
+    return () => root.removeEventListener('error', onError, true);
+  }, [html]);
   useEffect(() => {
     const root = ref.current;
     if (!root) return;

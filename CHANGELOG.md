@@ -22,6 +22,16 @@ Media (contract 1.26, REST only; no migration: classification is lazy, from the 
   `If-Range` against the ETag `"<content hash>"`. Bodies are streamed from disk, never read whole for serving.
 - `BRAIN_UPLOAD_INFLIGHT_MB` (default 64) and `BRAIN_PDF_INLINE` (default 0).
 - New file uploads store the classified MIME (display only).
+- **Web UI: files in the page.** Read shows an uploaded image or SVG (with a lightbox) and video from `doc_media`; static
+  HTML opens in a new tab at `/view/{id}?rev=` under a banner, in an `<iframe sandbox="">`; scripted HTML and PDF (with
+  `BRAIN_PDF_INLINE` off) are downloads. The type shown is the classified one.
+- **Web UI: Markdown embeds.** `![alt](path)` of a file in the same space (relative or `/` from the space root) loads
+  through `/api/v1/files/`; `.mp4`/`.webm` become a video (`preload="none"`); at most 20 embeds per document, the rest
+  are links; a failed load shows the alt text. External images stay links.
+- **Web UI: drag-and-drop and paste upload.** Files dropped on a space in Library upload one after another with a status
+  each, the size limit checked first; an existing path is only replaced through the revision-checked replace. Files
+  dropped on or pasted into the editor upload next to the document (a free `name-2`…`name-9` if taken) and insert a
+  link at the cursor; writers whose edits go to review are told uploads need direct write access.
 
 ### Security
 
@@ -37,6 +47,9 @@ Media (contract 1.26, REST only; no migration: classification is lazy, from the 
   after 60 s.
 - Every `raw` answer, Range, HEAD and 416 included, comes after authorization and writes its audit row (`range: true`,
   or `range: "unsatisfiable"`); a read counts towards read marks only when the whole head body is sent.
+- Web UI: embedded media is kept by the sanitiser only with a `src` under `/api/v1/files/` (or a `data:` image), and
+  a video only with `src`, `controls` and `preload`; embed paths are normalised and encoded per segment, so a path can
+  neither leave its space nor reach another route.
 
 ## [0.6.1] - 2026-12-21
 

@@ -4,6 +4,7 @@
 // of the same space inside the UI.
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
+import { fileUrl } from '../api/client';
 import { resolveDocLink, routes } from './routes';
 import { tx } from '../i18n';
 
@@ -36,7 +37,13 @@ interface RenderState {
   headings?: Heading[];
   slugs?: Map<string, number>;
   tasks?: TaskItem[];
+  /** File embeds rendered so far (images and videos from the space). */
+  embeds?: number;
 }
+
+/** At most this many file embeds are loaded per document; the rest become links (each one is a request). */
+export const MAX_EMBEDS = 20;
+const VIDEO_RE = /\.(?:mp4|webm)$/i;
 
 const md = new MarkdownIt({ html: false, linkify: true, typographer: false, breaks: false });
 
@@ -162,8 +169,19 @@ md.renderer.rules.image = (tokens, idx, options, env, self) => {
   if (/^data:image\/(png|gif|jpeg|webp);/i.test(src)) {
     return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}">`;
   }
-  // The image is not loaded; a caption takes its place (and a link, if the address is external).
   const label = tx.markdown.image(alt ? escapeHtml(alt) : '');
+  // A file of the same space (relative, or `/` from the space root; no scheme): through `/api/v1/files/`, which
+  // serves only what the reader may read, inline only when its bytes are safe to show.
+  const state = env as (RenderEnv & RenderState) | undefined;
+  const local = state?.space ? resolveDocLink(state.docPath, src) : null;
+  const url = state && local ? fileUrl(state.space, local.path) : null;
+  if (state && local && url) {
+    state.embeds = (state.embeds ?? 0) + 1;
+    if (state.embeds > MAX_EMBEDS) return `<a href="${escapeHtml(routes.doc(state.space, local.path))}" data-internal="1" class="md-image-link">${label}</a>`;
+    if (VIDEO_RE.test(local.path)) return `<video controls preload="none" src="${escapeHtml(url)}">${escapeHtml(alt)}</video>`;
+    return `<img loading="lazy" src="${escapeHtml(url)}" alt="${escapeHtml(alt)}">`;
+  }
+  // The image is not loaded; a caption takes its place (and a link, if the address is external).
   if (/^https?:\/\//i.test(src)) {
     return `<a href="${escapeHtml(src)}" class="md-image-link">${label}</a>`;
   }
@@ -195,16 +213,38 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   }
 });
 
+// Media elements come only from the image rule above; anything else is dropped: `src` must be a `data:` image (img
+// only) or a file of the space under `/api/v1/files/` (not `//host`, not another route), and a video keeps nothing
+// but `src`, `controls` and `preload` (no autoplay, poster, loop).
+const FILES_SRC = /^\/api\/v1\/files\/[^/]/;
+const DATA_IMAGE = /^data:image\/(?:png|gif|jpeg|webp);/i;
+const VIDEO_ATTRS = new Set(['src', 'controls', 'preload']);
+DOMPurify.addHook('uponSanitizeAttribute', (node, data) => {
+  if ((node as Element).tagName === 'VIDEO' && !VIDEO_ATTRS.has(data.attrName)) data.keepAttr = false;
+});
+DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+  if (node.tagName !== 'IMG' && node.tagName !== 'VIDEO') return;
+  const src = node.getAttribute('src') ?? '';
+  if (!(FILES_SRC.test(src) || (node.tagName === 'IMG' && DATA_IMAGE.test(src)))) node.remove();
+});
+
 const PURIFY = {
-  ADD_ATTR: ['data-internal', 'data-scroll', 'data-task'],
-  FORBID_TAGS: ['style', 'form', 'button', 'iframe', 'object', 'embed', 'svg', 'math'],
+  ADD_ATTR: ['data-internal', 'data-scroll', 'data-task', 'loading', 'preload'],
+  // Their values (`lazy`, `none`) are not addresses; without this the URI check drops them.
+  ADD_URI_SAFE_ATTR: ['loading', 'preload'],
+  FORBID_TAGS: ['style', 'form', 'button', 'iframe', 'object', 'embed', 'svg', 'math', 'audio', 'source', 'track', 'picture'],
   FORBID_ATTR: ['style'],
   ALLOWED_URI_REGEXP: /^(?:https?:|mailto:|\/|#|data:image\/(?:png|gif|jpeg|webp);)/i,
 };
 
 /** Safe preview HTML. */
 export function renderMarkdown(src: string, env: RenderEnv): string {
-  const html = md.render(src, { ...env, tasks: [] });
+  const html = md.render(src, { ...env, tasks: [], embeds: 0 });
+  return sanitize(html);
+}
+
+/** The sanitiser of both renderers (exported for its tests: markdown-it alone cannot produce hostile markup). */
+export function sanitize(html: string): string {
   return DOMPurify.sanitize(html, PURIFY) as unknown as string;
 }
 
@@ -213,8 +253,8 @@ export function renderMarkdown(src: string, env: RenderEnv): string {
  * (`data-task` of each checkbox is its index here).
  */
 export function renderDocument(src: string, env: RenderEnv): { html: string; headings: Heading[]; tasks: TaskItem[] } {
-  const state: RenderState & RenderEnv = { ...env, headings: [], slugs: new Map(), tasks: [] };
-  const html = DOMPurify.sanitize(md.render(src, state as unknown as Record<string, unknown>), PURIFY) as unknown as string;
+  const state: RenderState & RenderEnv = { ...env, headings: [], slugs: new Map(), tasks: [], embeds: 0 };
+  const html = sanitize(md.render(src, state as unknown as Record<string, unknown>));
   return { html, headings: state.headings ?? [], tasks: state.tasks ?? [] };
 }
 

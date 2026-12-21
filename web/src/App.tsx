@@ -16,6 +16,7 @@ import { SearchPage } from './pages/SearchPage';
 import { SpacePage } from './pages/SpacePage';
 import { SpacesPage } from './pages/SpacesPage';
 import { TrashPage } from './pages/TrashPage';
+import { ViewPage } from './pages/ViewPage';
 import { ProposalHistory, ProposalPage } from './pages/today/ProposalReview';
 import { TodayPage } from './pages/today/TodayPage';
 import { ActivityPage } from './pages/activity/ActivityPage';
@@ -62,6 +63,8 @@ export function App() {
   return (
     <Routes>
       <Route path="/login" element={<Navigate to="/" replace />} />
+      {/* An uploaded HTML file, sandboxed: without the shell, so nothing of Brain's own UI sits beside it. */}
+      <Route path="/view/:id" element={<ViewPage />} />
       <Route
         element={
           // The ⌘K palette (W10) over every screen of the shell.

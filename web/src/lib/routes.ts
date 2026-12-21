@@ -13,6 +13,8 @@ export const routes = {
   newSpace: () => '/new-space',
   doc: (space: string, path: string, rev?: number) => `/s/${encodeURIComponent(space)}/d/${enc(path)}${rev !== undefined ? `?rev=${rev}` : ''}`,
   edit: (space: string, path: string) => `/s/${encodeURIComponent(space)}/edit/${enc(path)}`,
+  /** An uploaded static HTML file, sandboxed under a banner (pages/ViewPage). */
+  view: (id: string, rev?: number) => `/view/${encodeURIComponent(id)}${rev !== undefined ? `?rev=${rev}` : ''}`,
   history: (space: string, path: string) => `/s/${encodeURIComponent(space)}/history/${enc(path)}`,
   newDoc: (space: string, folder?: string) => `/s/${encodeURIComponent(space)}/new${folder ? `?folder=${encodeURIComponent(folder)}` : ''}`,
   trash: (space: string) => `/s/${encodeURIComponent(space)}/trash`,

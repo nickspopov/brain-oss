@@ -30,6 +30,7 @@ import { Tag, TrustBadge } from '../../ui/Tag';
 import { useTopBar } from '../../ui/TopBar';
 import { PHONE_QUERY, useMedia } from '../../ui/useMedia';
 import { isoTitle, shortWhen, whenWithClock } from '../library/time';
+import { FileView, useFileMedia } from './FileView';
 
 const t = tx.library.read;
 
@@ -171,6 +172,8 @@ function ReadBody({
   const headings = (rendered?.headings ?? []).filter((h) => h.level === 2 || h.level === 3);
   const outline = headings.some((h) => h.level === 2) ? headings.filter((h) => h.level === 2) : headings;
   const r = data.revision;
+  // A file's type as shown is the one classified from the shown revision's bytes (shared with FileView's query).
+  const media = useFileMedia(space, doc.id, r.rev, doc.kind === 'file');
   // The reader's own task toggle is not news: the read after it would otherwise say "1 new revision since you read it".
   const ownToggle = tasks.saved !== null && data.you_read_rev === tasks.saved.from && doc.rev === tasks.saved.to;
   const newSince =
@@ -198,10 +201,7 @@ function ReadBody({
         <MetaLine doc={doc} rev={r} old={old} summary={summary} words={markdown || doc.kind === 'text' ? text : ''} />
         <DocPanels space={space} doc={doc} panel={panel} setPanel={setPanel} />
         {doc.kind === 'file' ? (
-          <div className="file-card">
-            <Icon name="doc" />
-            <p>{tx.doc.attachment(doc.mime, formatSize(doc.size))}</p>
-          </div>
+          <FileView space={space} doc={doc} rev={r.rev} />
         ) : body.isPending ? (
           <Skeleton rows={6} label={t.loading} />
         ) : body.isError ? (
@@ -277,7 +277,7 @@ function ReadBody({
               </dd>
               <dt>{tx.doc.size}</dt>
               <dd>
-                {formatSize(doc.size)} · {doc.mime}
+                {formatSize(doc.size)} · {media.data?.mime ?? doc.mime}
               </dd>
               <dt>{t.id}</dt>
               <dd className="mono">{doc.id}</dd>
