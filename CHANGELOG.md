@@ -6,6 +6,38 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+Media (contract 1.26, REST only; no migration: classification is lazy, from the bytes).
+
+### Added
+
+- **`GET /api/v1/docs/{id}/media?rev=`** (`doc_media`): class (`image`, `svg`, `video`, `html`, `html_active`, `pdf`,
+  `none`), MIME, image width/height and `inline` of the bytes of one revision.
+- **`GET /api/v1/docs/{id}/raw?inline=1`**: images (PNG, JPEG, GIF, WebP within 16384 px a side and 40 MP), SVG, MP4/WebM
+  video and static HTML are served inline under a sandboxing CSP; PDF only with `BRAIN_PDF_INLINE=1` (default 0); any
+  other class gets the attachment answer as without the flag.
+- **`GET /api/v1/files/{space}/{path}`** (`file_get`, for Markdown embeds): the live document at a path, guarded as
+  `read` (missing, hidden and deleted are the same `not_found`), redirected (302, no-store) to its head revision's
+  inline body.
+- **Range, HEAD and ETag on `raw`**: one range answers 206 (or 416), several or malformed ones the full body;
+  `If-Range` against the ETag `"<content hash>"`. Bodies are streamed from disk, never read whole for serving.
+- `BRAIN_UPLOAD_INFLIGHT_MB` (default 64) and `BRAIN_PDF_INLINE` (default 0).
+- New file uploads store the classified MIME (display only).
+
+### Security
+
+- **Inline type comes only from the requested revision's bytes, read from offset 0** (also for a Range): a stored or
+  imported MIME, or another revision of the same document, can never make bytes inline or unsandboxed. Type,
+  disposition and CSP are derived together from the class; HTML with script, event handlers, `javascript:`, frames,
+  embeds, forms or `meta http-equiv` is download only.
+- **Upload capacity is reserved before the body is read**: `PUT /api/v1/files` needs a `Content-Length` (else
+  `invalid_input`), above `BRAIN_MAX_FILE_MB` is `too_large`, and beyond `BRAIN_UPLOAD_INFLIGHT_MB` in the process or two
+  uploads per principal is `rate_limited` — all without reading a body byte. A body must arrive within 120 s; the
+  reservation is released once, on response or disconnect.
+- **Body streams are capped**: 16 at once in the process and 4 per principal (`rate_limited`), an idle stream is closed
+  after 60 s.
+- Every `raw` answer, Range, HEAD and 416 included, comes after authorization and writes its audit row (`range: true`,
+  or `range: "unsatisfiable"`); a read counts towards read marks only when the whole head body is sent.
+
 ## [0.6.1] - 2026-12-21
 
 Fixes from the security review of 0.6.0's secret channels and client CLI. Contract 1.25 and the database are unchanged;

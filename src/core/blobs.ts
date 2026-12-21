@@ -105,6 +105,45 @@ export function readBlob(core: Core, hash: string, as: 'text' | 'file'): Body | 
   return as === 'file' ? { kind: 'bytes', bytes } : { kind: 'text', text: bytes.toString('utf8') };
 }
 
+/**
+ * Where the body behind a hash lives, without reading it: a file blob as its path and size (served with a ranged
+ * read stream), an inline text blob as its bytes. `undefined` if there is no body (purged or lost).
+ */
+export type BlobSource = { storage: 'file'; file: string; size: number } | { storage: 'inline'; bytes: Buffer; size: number };
+
+export function blobSource(core: Core, hash: string): BlobSource | undefined {
+  const row = getBlob(core.db, hash);
+  if (!row) return undefined;
+  if (row.storage === 'inline') {
+    const bytes = Buffer.from(row.text ?? '', 'utf8');
+    return { storage: 'inline', bytes, size: bytes.length };
+  }
+  const file = blobPath(core, hash);
+  try {
+    return { storage: 'file', file, size: fs.statSync(file).size };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The first `n` bytes of a body (fewer if it is shorter). */
+export function readSourcePrefix(src: BlobSource, n: number): Buffer {
+  if (src.storage === 'inline') return src.bytes.subarray(0, n);
+  const buf = Buffer.alloc(Math.min(n, src.size));
+  const fd = fs.openSync(src.file, 'r');
+  try {
+    let got = 0;
+    while (got < buf.length) {
+      const k = fs.readSync(fd, buf, got, buf.length - got, got);
+      if (k === 0) break;
+      got += k;
+    }
+    return buf.subarray(0, got);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /** Body text of a text document, or `undefined` (no body). */
 export function readTextBlob(core: Core, hash: string): string | undefined {
   const b = readBlob(core, hash, 'text');
