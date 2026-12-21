@@ -121,6 +121,7 @@ export function setDisabled(core: Core, p: PrincipalRow, disabled: boolean): voi
         updatePrincipal(core.db, p.id, { disabled_at: core.now() });
         deleteSessionsOf(core.db, p.id);
         core.waiters.revokePrincipal(p.id);
+        core.secrets.wakePrincipal(p.id);
       } else if (!disabled && p.disabled_at !== null) {
         updatePrincipal(core.db, p.id, { disabled_at: null });
       }

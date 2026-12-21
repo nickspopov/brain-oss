@@ -100,6 +100,14 @@ export interface OpDef<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.
    * OpenAPI shows `x-brain-idempotent: false`. Checked by defineOp; the registry test names the only op that sets it.
    */
   replay?: false;
+  /**
+   * Secret channels (`secret_*`, contract 1.25): nothing about the call is kept by the generic pipeline — no
+   * request_id (the input rejects one), no idempotency row (not even the input hash), no success audit row and no
+   * response attachments (orientation, handoff hints) in `execute`; the core writes its own metadata-only audit row per
+   * state transition. Admitted to every caller's tool set (ops/orient.ts), the pair rule decides each call. Checked by
+   * defineOp: only the SECRET_OPS names, REST only, `idempotent: false`, a strict object input without request_id.
+   */
+  ephemeral?: true;
   /** Request limit class when it is not the one of the effect: `search` for operations that run the search engine. */
   rateClass?: 'search';
   /** `detail` field of the audit row of a successful call (e.g. the search query string). */
@@ -114,6 +122,8 @@ export interface OpDef<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.
 }
 
 const NAME_RE = /^[a-z][a-z0-9_]*$/;
+/** The only operations that may be `ephemeral` (secret channels). */
+export const SECRET_OPS: ReadonlySet<string> = new Set(['secret_open', 'secret_get', 'secret_list', 'secret_send', 'secret_wait', 'secret_ack', 'secret_cancel']);
 /** The only write allowed to opt out of request_id replay (`replay: false`, spec §9.3.2). */
 const REPLAY_OPT_OUT: ReadonlySet<string> = new Set(['space_pin']);
 
@@ -124,6 +134,14 @@ export function defineOp<I extends z.ZodType, O extends z.ZodType>(def: OpDef<I,
   }
   if (def.peopleOnlyUi && (def.requires !== 'human' || def.expose.length !== 1 || def.expose[0] !== 'rest')) {
     throw new Error(`people-only UI operations require a person and REST only: ${def.name}`);
+  }
+  if (def.ephemeral) {
+    if (!SECRET_OPS.has(def.name)) throw new Error(`only secret_* operations may be ephemeral: ${def.name}`);
+    if (def.expose.length !== 1 || def.expose[0] !== 'rest' || def.idempotent || def.replay !== undefined || def.withholdReplay !== undefined || def.peopleOnlyUi) {
+      throw new Error(`an ephemeral operation is REST only, not idempotent and has no replay options: ${def.name}`);
+    }
+    if (!strictWithout(def.input, 'request_id')) throw new Error(`an ephemeral operation needs a strict object input without request_id: ${def.name}`);
+    return def;
   }
   if (def.replay === false) {
     if (def.effect !== 'write' || def.idempotent) {
@@ -137,17 +155,31 @@ export function defineOp<I extends z.ZodType, O extends z.ZodType>(def: OpDef<I,
     // The input must actually reject undeclared keys (a strict object): a default object would silently strip a
     // request_id and a passthrough/catchall object would keep it, so a client could send a replay key to a write that
     // is never replayed.
-    const zdef = (def.input as unknown as { _zod?: { def?: { type?: string; shape?: Record<string, unknown>; catchall?: { _zod?: { def?: { type?: string } } } } } })._zod?.def;
-    if (zdef?.type !== 'object' || zdef.catchall?._zod?.def?.type !== 'never') {
+    if (!isStrictObject(def.input)) {
       throw new Error(`a write without replay needs a strict object input that rejects undeclared keys: ${def.name}`);
     }
-    if (zdef.shape === undefined || 'request_id' in zdef.shape) {
+    if (!strictWithout(def.input, 'request_id')) {
       throw new Error(`a write without replay takes no request_id: ${def.name}`);
     }
   } else if (def.effect === 'write' && !def.idempotent) {
     throw new Error(`write operations accept request_id: ${def.name}`);
   }
   return def;
+}
+
+type ZodObjectDef = { type?: string; shape?: Record<string, unknown>; catchall?: { _zod?: { def?: { type?: string } } } };
+const zodDef = (schema: unknown): ZodObjectDef | undefined => (schema as { _zod?: { def?: ZodObjectDef } })._zod?.def;
+
+/** A strict object: a default object would silently strip undeclared keys, a passthrough/catchall one keep them. */
+function isStrictObject(schema: unknown): boolean {
+  const zdef = zodDef(schema);
+  return zdef?.type === 'object' && zdef.catchall?._zod?.def?.type === 'never';
+}
+
+/** A strict object input that does not declare `key`. */
+function strictWithout(schema: unknown, key: string): boolean {
+  const shape = zodDef(schema)?.shape;
+  return isStrictObject(schema) && shape !== undefined && !(key in shape);
 }
 
 /** A registry operation not bound to specific schema types. */

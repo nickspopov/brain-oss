@@ -21,6 +21,7 @@ import { whoami } from './agent/whoami.js';
 import { startHereOp } from './agent/start_here.js';
 import { handoffAckOp, handoffInboxOp, handoffRecipientsOp, handoffSendOp } from './agent/handoff.js';
 import { handoffWaitOp } from './agent/handoff_wait.js';
+import { SECRET_OP_DEFS } from './agent/secrets.js';
 import { profileGetOp, profileUpdateOp } from './agent/profile.js';
 import { curationUnsortedListOp } from './agent/curation.js';
 import { catalogOp } from './agent/catalog.js';
@@ -110,6 +111,7 @@ const ALL = [
   spacePinOp,
   recentsOp,
   digestOp,
+  ...SECRET_OP_DEFS,
   adminSpaceCreateOp,
   adminSpaceUpdateOp,
   adminSpaceArchiveOp,

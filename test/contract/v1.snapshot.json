@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.24",
+  "contract_version": "1.25",
   "operations": {
     "activity": {
       "effect": "read",
@@ -14642,6 +14642,593 @@
         },
         "required": [
           "results"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "secret_ack": {
+      "effect": "write",
+      "requires": "any",
+      "expose": [
+        "rest"
+      ],
+      "idempotent": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "description": "The channel id from secret_open."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "installed",
+              "decrypt_failed",
+              "names_rejected",
+              "sink_failed",
+              "expired_locally"
+            ]
+          },
+          "sink": {
+            "type": "string",
+            "enum": [
+              "env",
+              "files"
+            ]
+          }
+        },
+        "required": [
+          "channel_id",
+          "outcome"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "const": "closed"
+          },
+          "outcome": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "secret_cancel": {
+      "effect": "write",
+      "requires": "any",
+      "expose": [
+        "rest"
+      ],
+      "idempotent": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "description": "The channel id from secret_open."
+          }
+        },
+        "required": [
+          "channel_id"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "const": "closed"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "cancelled",
+              "declined"
+            ]
+          }
+        },
+        "required": [
+          "state",
+          "outcome"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "secret_get": {
+      "effect": "read",
+      "requires": "any",
+      "expose": [
+        "rest"
+      ],
+      "idempotent": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "description": "The channel id from secret_open."
+          }
+        },
+        "required": [
+          "channel_id"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "accepted",
+              "delivered"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "receiver",
+              "sender"
+            ]
+          },
+          "receiver": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "external": {
+                "type": "boolean"
+              },
+              "manager": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "owner_label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "display_name",
+              "external",
+              "manager",
+              "owner_label"
+            ],
+            "additionalProperties": false
+          },
+          "sender": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "display_name": {
+                "type": "string"
+              },
+              "external": {
+                "type": "boolean"
+              },
+              "manager": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "owner_label": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "name",
+              "display_name",
+              "external",
+              "manager",
+              "owner_label"
+            ],
+            "additionalProperties": false
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pubkey": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel_id",
+          "state",
+          "role",
+          "receiver",
+          "sender",
+          "names",
+          "pubkey",
+          "expires_at"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "secret_list": {
+      "effect": "read",
+      "requires": "any",
+      "expose": [
+        "rest"
+      ],
+      "idempotent": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "channels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "channel_id": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "open",
+                    "accepted",
+                    "delivered"
+                  ]
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "receiver",
+                    "sender"
+                  ]
+                },
+                "receiver": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "display_name": {
+                      "type": "string"
+                    },
+                    "external": {
+                      "type": "boolean"
+                    },
+                    "manager": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "owner_label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "display_name",
+                    "external",
+                    "manager",
+                    "owner_label"
+                  ],
+                  "additionalProperties": false
+                },
+                "sender": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "display_name": {
+                      "type": "string"
+                    },
+                    "external": {
+                      "type": "boolean"
+                    },
+                    "manager": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "owner_label": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "display_name",
+                    "external",
+                    "manager",
+                    "owner_label"
+                  ],
+                  "additionalProperties": false
+                },
+                "names": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "pubkey": {
+                  "type": "string"
+                },
+                "expires_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "channel_id",
+                "state",
+                "role",
+                "receiver",
+                "sender",
+                "names",
+                "pubkey",
+                "expires_at"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "channels"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "secret_open": {
+      "effect": "write",
+      "requires": "any",
+      "expose": [
+        "rest"
+      ],
+      "idempotent": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "pubkey": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "description": "X25519 public key, 32 bytes base64url."
+          },
+          "names": {
+            "minItems": 1,
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "Names of the secrets, e.g. STRIPE_KEY."
+          },
+          "sender": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Who sends: a principal name."
+          },
+          "ttl_seconds": {
+            "description": "Lifetime, default 600.",
+            "type": "integer",
+            "minimum": 60,
+            "maximum": 3600
+          }
+        },
+        "required": [
+          "pubkey",
+          "names",
+          "sender"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "channel_id",
+          "expires_at",
+          "url"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "secret_send": {
+      "effect": "write",
+      "requires": "any",
+      "expose": [
+        "rest"
+      ],
+      "idempotent": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "description": "The channel id from secret_open."
+          },
+          "receiver": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Who receives, as you understand it."
+          },
+          "names": {
+            "minItems": 1,
+            "maxItems": 32,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "description": "The names you are sending."
+          },
+          "enc": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "description": "HPKE enc, base64url."
+          },
+          "ct": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 87382,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "HPKE ciphertext, base64url."
+          }
+        },
+        "required": [
+          "channel_id",
+          "receiver",
+          "names",
+          "enc",
+          "ct"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "const": "accepted"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "secret_wait": {
+      "effect": "read",
+      "requires": "any",
+      "expose": [
+        "rest"
+      ],
+      "idempotent": false,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "channel_id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{22}$",
+            "description": "The channel id from secret_open."
+          },
+          "wait_seconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 50
+          }
+        },
+        "required": [
+          "channel_id"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "superseded",
+              "cancelled",
+              "declined",
+              "delivered"
+            ]
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "sender": {
+            "type": "string"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "enc": {
+            "type": "string"
+          },
+          "ct": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "expires_at"
         ],
         "additionalProperties": false
       }
