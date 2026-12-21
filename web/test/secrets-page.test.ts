@@ -256,6 +256,114 @@ describe('sender page', () => {
   });
 });
 
+describe('the page drops every value when its flow ends or the page goes away', () => {
+  const filled = async (gets: (ChannelView | Answer)[], other: Record<string, Answer> = {}) => {
+    const p = await page(gets, other);
+    fill(p.root, 'dummy-value-0001', 'dummy-value-0002');
+    return { ...p, inputs: fields(p.root) };
+  };
+  const emptyAndOff = (inputs: HTMLInputElement[]) => {
+    expect(inputs.map((i) => i.value)).toEqual(['', '']);
+    expect(inputs.every((i) => i.disabled)).toBe(true);
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it('pagehide clears every field; a later Send has nothing to send', async () => {
+    const { root, inputs, calls } = await filled([view()]);
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    expect(inputs.map((i) => i.value)).toEqual(['', '']);
+    button(root, /^Send/).click();
+    await flush();
+    expect(root.querySelector('[role=alert]')?.textContent).toBe('DUMMY_KEY is empty.');
+    expect(calls.map((c) => c.op)).toEqual(['secret_get']);
+  });
+
+  it('a page restored from the back/forward cache shows empty fields, never restored values', async () => {
+    const { inputs } = await filled([view()]);
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    expect(inputs.map((i) => i.value)).toEqual(['', '']);
+  });
+
+  it('the request expiring while the page is open clears and disables the fields, Send and Decline', async () => {
+    vi.useFakeTimers();
+    const { root, inputs, calls } = await filled([view({ expires_at: new Date(Date.now() + 5_000).toISOString() })]);
+    vi.advanceTimersByTime(6_000);
+    emptyAndOff(inputs);
+    expect(root.querySelector('[role=alert]')?.textContent).toBe('This request has expired.');
+    expect(button(root, /^Send/).disabled).toBe(true);
+    expect(button(root, /^Decline$/).disabled).toBe(true);
+    expect(calls.map((c) => c.op)).toEqual(['secret_get']);
+  });
+
+  it('an expiry while Send is in flight sends nothing', async () => {
+    vi.useFakeTimers();
+    let release = () => {};
+    seal.mockImplementationOnce(() => new Promise((r) => (release = () => r({ enc: 'E'.repeat(43), ct: 'C'.repeat(40) }))));
+    const { root, inputs, sent } = await filled([view({ expires_at: new Date(Date.now() + 5_000).toISOString() })]);
+    button(root, /^Send/).click();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seal).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(6_000);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    emptyAndOff(inputs);
+    expect(button(root, /^Send/).disabled).toBe(true);
+    expect(button(root, /^Decline$/).disabled).toBe(true);
+    expect(sent()).toHaveLength(0);
+    expect((seal.mock.calls[0] as unknown as [{ values: Map<string, string> }])[0].values.size).toBe(0);
+  });
+
+  const notFound: Answer = { ok: false, status: 404, code: 'not_found' };
+  const terminal: [string, (ChannelView | Answer)[], Record<string, Answer>, 'Send' | 'Decline', string][] = [
+    ['the re-fetch answers not available', [view(), notFound], {}, 'Send', 'This request is not available.'],
+    ['the re-fetch answers no session', [view(), { ok: false, status: 401, code: 'unauthenticated' }], {}, 'Send', 'Sign in to answer this request.Sign in'],
+    ['the send answers not available', [view()], { secret_send: notFound }, 'Send', 'This request is not available.'],
+    ['the send answers already answered (conflict)', [view()], { secret_send: { ok: false, status: 409, code: 'conflict' } }, 'Send', 'This request was already answered. Nothing more was sent.'],
+    ['the re-fetched request changed', [view(), view({ names: ['DUMMY_KEY', 'DUMMY_OTHER'] })], {}, 'Send', 'This request changed since the page loaded. Nothing was sent. Reload the page to see it.'],
+    ['the send is refused as changed', [view()], { secret_send: { ok: false, status: 400, code: 'invalid_input' } }, 'Send', 'This request changed since the page loaded. Nothing was sent. Reload the page to see it.'],
+    ['the decline answers not available', [view()], { secret_cancel: notFound }, 'Decline', 'This request is not available.'],
+    ['the decline answers already answered', [view()], { secret_cancel: { ok: false, status: 409, code: 'conflict' } }, 'Decline', 'This request was already answered. Nothing more was sent.'],
+  ];
+  for (const [what, gets, other, press, says] of terminal) {
+    it(`${what}: every field is cleared and turned off`, async () => {
+      const { root, inputs } = await filled(gets, other);
+      button(root, press === 'Send' ? /^Send/ : /^Decline$/).click();
+      await vi.waitFor(() => expect((root.querySelector('[role=alert]') ?? root).textContent).toBe(says));
+      emptyAndOff(inputs);
+      if (fields(root).length > 0) expect(button(root, /^Send/).disabled).toBe(true);
+      for (const c of seal.mock.calls as unknown as [{ values: Map<string, string> }][]) expect(c[0].values.size).toBe(0);
+    });
+  }
+
+  it('this browser failing to encrypt ends the flow here: fields cleared and off, Send off', async () => {
+    seal.mockRejectedValueOnce(new Error('no X25519'));
+    const { root, inputs, sent } = await filled([view()]);
+    button(root, /^Send/).click();
+    await vi.waitFor(() => expect(root.querySelector('[role=alert]')?.textContent).toBe('This browser could not encrypt the values. Use the brain CLI instead.'));
+    emptyAndOff(inputs);
+    expect(button(root, /^Send/).disabled).toBe(true);
+    expect(sent()).toHaveLength(0);
+  });
+
+  it('a failure worth retrying keeps the fields for another try', async () => {
+    const { root, inputs } = await filled([view()], { secret_send: { ok: false, status: 0, code: 'network' } });
+    button(root, /^Send/).click();
+    await vi.waitFor(() => expect(root.querySelector('[role=alert]')?.textContent).toBe('Could not send. Try again.'));
+    expect(inputs.map((i) => [i.value, i.disabled])).toEqual([
+      ['dummy-value-0001', false],
+      ['dummy-value-0002', false],
+    ]);
+    expect(button(root, /^Send/).disabled).toBe(false);
+  });
+
+  it('after a send the page says the receiver installs and confirms on its side, not that it is installed', async () => {
+    const { root } = await filled([view()]);
+    button(root, /^Send/).click();
+    await vi.waitFor(() => expect(root.querySelector('h1')?.textContent).toBe('Sent.'));
+    expect(root.textContent).toBe("Sent.Sent 2 secrets to test-agent (agent, internal).The receiver installs it and confirms on its side; this page can't see that.");
+  });
+});
+
 describe('the sender bundle source', () => {
   const dir = path.resolve(import.meta.dirname, '../src/secrets');
   const files = readdirSync(dir).filter((f) => f.endsWith('.ts'));
