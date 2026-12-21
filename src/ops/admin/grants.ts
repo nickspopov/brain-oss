@@ -141,7 +141,7 @@ export const adminSpacesPreviewOp = defineOp({
     'messages by status, revisions, bytes), the mail folders, and per principal the inbox role, the project role ' +
     'before/after (inbox-only members become guest, never editor), the membership that would be added, messages ' +
     'readable before/after, and flags (gains_oversight: a project admin would read historic mail). blocked lists ' +
-    'why a pair cannot be applied. Apply is `brain migrate-spaces --apply` on the server host only.',
+    'why a pair cannot be applied. Apply is `brain-admin migrate-spaces --apply` on the server host only.',
   input: z
     .object({
       pairs: z.array(z.object({ project: SlugSchema, inbox: SlugSchema }).strict()).min(1).max(20),

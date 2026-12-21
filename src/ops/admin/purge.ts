@@ -13,7 +13,7 @@ export const adminPurgeOp = defineOp({
     'document grants, search index entry, and bodies no one else references. With revs only the bodies of those ' +
     'non-head revisions are erased; the revision rows stay with purged = true and read/diff/revert of them answer ' +
     'purged. A revision whose body equals the head cannot be purged (conflict head_body): write a fixed version ' +
-    'first. Temporary exports of the space are dropped. Run `brain vacuum` afterwards to rewrite the database ' +
+    'first. Temporary exports of the space are dropped. Run `brain-admin vacuum` afterwards to rewrite the database ' +
     'file; backups made earlier still contain the data (rotate them). reason goes to the audit log.',
   input: z
     .object({
@@ -37,7 +37,7 @@ export const adminPurgeOp = defineOp({
   auditTarget: (o) => ({ doc_id: o.id }),
   render: (o) =>
     o.scope === 'document'
-      ? `Document ${o.id} erased (${o.bodies_deleted} bodies deleted). Run brain vacuum.`
-      : `Revisions ${o.revs?.join(', ')} of ${o.id} purged (${o.bodies_deleted} bodies deleted, ${o.bodies_kept} still referenced). Run brain vacuum.`,
+      ? `Document ${o.id} erased (${o.bodies_deleted} bodies deleted). Run brain-admin vacuum.`
+      : `Revisions ${o.revs?.join(', ')} of ${o.id} purged (${o.bodies_deleted} bodies deleted, ${o.bodies_kept} still referenced). Run brain-admin vacuum.`,
   isolation: ADMIN_ISOLATION,
 });
