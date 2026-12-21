@@ -138,7 +138,7 @@ Any MCP client that supports streamable HTTP works:
 ```
 
 For clients that can only start a process, use the stdio proxy `brain-mcp`. Brain is not published to npm; in a
-checkout, `npm run build && npm link` puts `brain-mcp` (and the `brain` CLI) on your `PATH`:
+checkout, `npm run build && npm link` puts `brain-mcp` (and the admin CLI `brain-admin`) on your `PATH`:
 
 ```json
 {
@@ -155,6 +155,9 @@ Then tell the agent: *"call `start_here` in brain once"*. Per-harness guides (Cl
 connectome, scripts/cron) are in [docs/connect/](docs/connect/README.md). Without a token, `GET /agents.md`,
 `GET /llms.txt` and `GET /.well-known/brain.json` describe the server; `GET /api/v1/openapi.json` (with a token)
 is the REST schema.
+
+From a shell, the client CLI `brain` (one attested file per release, see [docs/cli.md](docs/cli.md)) logs in with a
+token and calls the server over REST: `brain login --url https://brain.example.com`, then `brain whoami`.
 
 ## Security model
 

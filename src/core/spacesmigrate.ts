@@ -472,7 +472,7 @@ export function renderSpacesMigration(m: SpacesMigration): string {
   lines.push(
     m.ok
       ? m.dry_run
-        ? 'Apply with: brain migrate-spaces --apply (same --pair flags), with the server stopped.'
+        ? 'Apply with: brain-admin migrate-spaces --apply (same --pair flags), with the server stopped.'
         : 'Restart the server.'
       : 'Nothing can be applied until every declared pair is ready.',
   );

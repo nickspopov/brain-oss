@@ -30,7 +30,7 @@ const restrict = (...patterns) => ({
 });
 
 export default tseslint.config(
-  { ignores: ['node_modules/', 'dist/', '.perf-dist/', 'data/', 'web/', 'coverage/'] },
+  { ignores: ['node_modules/', 'dist/', '.perf-dist/', 'data/', 'web/', 'coverage/', 'cli/node_modules/', 'cli/dist/'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

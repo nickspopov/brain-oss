@@ -115,6 +115,6 @@ describe('brain CLI', () => {
   it('unknown command → usage, exit code 2', () => {
     const r = brain(['frobnicate']);
     expect(r.code).toBe(2);
-    expect(r.stderr).toContain('usage: brain');
+    expect(r.stderr).toContain('usage: brain-admin');
   });
 });

@@ -13,7 +13,7 @@
     "node": ">=22.22"
   },
   "bin": {
-    "brain": "dist/src/cli.js",
+    "brain-admin": "dist/src/cli.js",
     "brain-mcp": "dist/src/adapters/stdio/bin.js"
   },
   "scripts": {
@@ -32,9 +32,12 @@
     "dev:web": "npm run web:install && npm --prefix web run dev",
     "build:web": "npm run web:install && npm --prefix web run build",
     "ci:web": "npm run web:install && npm --prefix web run ci",
+    "cli:install": "[ cli/node_modules/.package-lock.json -nt cli/package-lock.json ] || npm --prefix cli ci --no-audit --no-fund",
+    "build:cli": "npm run cli:install && npm --prefix cli run build",
+    "ci:cli": "npm run cli:install && npm --prefix cli run ci",
     "screenshots": "npm run web:install && { [ -f web/dist/index.html ] && [ -z \"$(find web/src web/index.html web/package-lock.json -newer web/dist/index.html -print -quit)\" ] || npm --prefix web run build; } && npm --prefix web run screenshots",
     "screenshots:fleet": "npm run web:install && { [ -f web/dist/index.html ] && [ -z \"$(find web/src web/index.html web/package-lock.json -newer web/dist/index.html -print -quit)\" ] || npm --prefix web run build; } && npm --prefix web run screenshots:fleet",
-    "ci": "npm run typecheck && npm run lint && npm run test && npm run contract-check && npm run ci:web"
+    "ci": "npm run typecheck && npm run lint && npm run ci:cli && npm run test && npm run contract-check && npm run ci:web"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
