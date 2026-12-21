@@ -116,7 +116,16 @@ export class SecretChannels {
   }
 }
 
-export const newChannelId = (): string => randomBytes(16).toString('base64url');
+/**
+ * 128 random bits, base64url. Never starting with `-`: the id is a positional argument of `brain secret send|status|…`,
+ * and a leading dash reads as an option there (and in most CLIs). A redraw costs nothing (1 in 64) and leaves 127.9 bits.
+ */
+export function newChannelId(): string {
+  for (;;) {
+    const id = randomBytes(16).toString('base64url');
+    if (!id.startsWith('-')) return id;
+  }
+}
 
 // --- audit ----------------------------------------------------------------------------------------------
 

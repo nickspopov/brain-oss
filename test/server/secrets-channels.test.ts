@@ -525,6 +525,17 @@ describe('secret channel: states, replay, failure (§3.4)', () => {
   });
 });
 
+describe('channel ids', () => {
+  it('never start with a dash (the id is a positional CLI argument); 22 base64url characters', async () => {
+    const { newChannelId } = await import('../../src/core/secrets/channels.js');
+    // A leading '-' has probability 1/64 per id: 5000 ids without one is a certainty for a working guard.
+    const ids = Array.from({ length: 5000 }, () => newChannelId());
+    expect(ids.filter((id) => id.startsWith('-'))).toEqual([]);
+    expect(ids.every((id) => /^[A-Za-z0-9_-]{22}$/.test(id))).toBe(true);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
 describe('defineOp: ephemeral is enforced in the factory', () => {
   const base = {
     summary: 's',
