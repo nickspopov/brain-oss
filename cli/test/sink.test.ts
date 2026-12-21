@@ -4,8 +4,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { checkDestination, install, linkInto, parseSink, preflight, renameInto } from '../src/secret/sink.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { checkDestination, install, InstallError, linkInto, parseSink, preflight, renameInto } from '../src/secret/sink.js';
 
 let base: string;
 let oldUmask: number;
@@ -15,6 +15,7 @@ beforeEach(() => {
   oldUmask = process.umask(0o022);
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   process.umask(oldUmask);
   fs.chmodSync(base, 0o700);
   fs.rmSync(base, { recursive: true, force: true });
@@ -162,5 +163,105 @@ describe('install', () => {
     fs.writeFileSync(path.join(base, '.a.env.brain-lock'), '');
     expect(refusal(() => install({ kind: 'env', path: dest }, [['DUMMY_A', VALUE]]))).toMatch(/another install is running/);
     expect(fs.existsSync(dest)).toBe(false);
+  });
+});
+
+describe('install re-checks the destination before any write', () => {
+  const snap = (d: string) => ({ entries: fs.readdirSync(d).sort(), mtime: fs.statSync(d, { bigint: true }).mtimeNs });
+
+  it('a parent that changed after preflight (symlink elsewhere, .git above, group-writable): refused, no lock or stage written anywhere', () => {
+    const cases: [string, (parent: string) => string[], RegExp][] = [
+      [
+        'symlink',
+        (parent) => {
+          fs.renameSync(parent, `${parent}-old`);
+          fs.mkdirSync(`${parent}-other`, { mode: 0o700 });
+          fs.symlinkSync(`${parent}-other`, parent);
+          return [`${parent}-old`, `${parent}-other`];
+        },
+        /is a symlink/,
+      ],
+      ['git', (parent) => (fs.mkdirSync(path.join(path.dirname(parent), '.git')), [parent]), /inside a git work tree/],
+      ['group-writable', (parent) => (fs.chmodSync(parent, 0o770), [parent]), /writable by group or others/],
+    ];
+    for (const [label, change, msg] of cases) {
+      const parent = path.join(base, label, 'parent');
+      fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
+      for (const kind of ['env', 'files'] as const) {
+        const sink = { kind, path: path.join(parent, `x-${kind}`) };
+        preflight(sink);
+        const watched = change(parent);
+        const before = watched.map(snap);
+        expect([label, kind, refusal(() => install(sink, [['DUMMY_A', VALUE]]))]).toEqual([label, kind, expect.stringMatching(msg)]);
+        expect([label, kind, watched.map(snap)]).toEqual([label, kind, before]);
+        // Undo the change for the next kind.
+        if (label === 'symlink') {
+          fs.unlinkSync(parent);
+          fs.rmdirSync(`${parent}-other`);
+          fs.renameSync(`${parent}-old`, parent);
+        } else if (label === 'git') fs.rmdirSync(path.join(path.dirname(parent), '.git'));
+        else fs.chmodSync(parent, 0o700);
+      }
+    }
+  });
+
+  it('a parent swapped while the lock is created: refused before any stage; the stray lock is reported', () => {
+    const parent = path.join(base, 'p');
+    fs.mkdirSync(parent, { mode: 0o700 });
+    fs.mkdirSync(path.join(base, 'other'), { mode: 0o700 });
+    const dest = path.join(parent, 'a.env');
+    const open = fs.openSync;
+    vi.spyOn(fs, 'openSync').mockImplementation(((file: fs.PathLike, ...rest: never[]) => {
+      const fd = (open as (...a: unknown[]) => number)(file, ...rest);
+      if (String(file).endsWith('.brain-lock')) {
+        fs.renameSync(parent, path.join(base, 'p-old'));
+        fs.symlinkSync(path.join(base, 'other'), parent);
+      }
+      return fd;
+    }) as typeof fs.openSync);
+    const before = snap(path.join(base, 'other'));
+    let e: unknown;
+    try {
+      install({ kind: 'env', path: dest }, [['DUMMY_A', VALUE]]);
+    } catch (x) {
+      e = x;
+    }
+    expect(e).toBeInstanceOf(InstallError);
+    expect([(e as InstallError).message, (e as InstallError).left]).toEqual([`${parent} changed during the install`, [path.join(parent, '.a.env.brain-lock')]]);
+    expect(snap(path.join(base, 'other'))).toEqual(before);
+    // No stage anywhere; the lock (no value) stays in the moved directory, where no path of this install leads.
+    expect(fs.readdirSync(path.join(base, 'p-old'))).toEqual(['.a.env.brain-lock']);
+  });
+});
+
+describe('install: cleanup after the publish', () => {
+  /** Every removal of a path matching `re` fails (unlink and rm alike). */
+  const failRemoval = (re: RegExp) => {
+    for (const m of ['unlinkSync', 'rmSync', 'rmdirSync'] as const) {
+      const orig = fs[m] as (...a: unknown[]) => unknown;
+      vi.spyOn(fs, m).mockImplementation(((p: fs.PathLike, ...rest: unknown[]) => {
+        if (re.test(String(p))) throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+        return orig(p, ...rest);
+      }) as never);
+    }
+  };
+
+  it('env: the stage cannot be unlinked after link: installed, the stage is reported as left', () => {
+    const dest = path.join(base, 'a.env');
+    failRemoval(/brain-stage-/);
+    let left: string[] = [];
+    expect(refusal(() => (left = install({ kind: 'env', path: dest }, [['DUMMY_A', VALUE]])))).toBe('no error');
+    expect(fs.readFileSync(dest, 'utf8')).toBe(`DUMMY_A='${VALUE}'\n`);
+    expect(left).toEqual([expect.stringMatching(new RegExp(`^${base}/\\.a\\.env\\.brain-stage-[0-9a-f]{12}$`))]);
+    expect(fs.readdirSync(base).sort()).toEqual([path.basename(left[0]!), 'a.env'].sort());
+  });
+
+  it('files: the lock cannot be removed after rename: installed, the lock is reported as left', () => {
+    const dest = path.join(base, 'bundle');
+    failRemoval(/brain-lock$/);
+    let left: string[] = [];
+    expect(refusal(() => (left = install({ kind: 'files', path: dest }, [['DUMMY_A', VALUE]])))).toBe('no error');
+    expect(fs.readFileSync(path.join(dest, 'DUMMY_A'), 'utf8')).toBe(VALUE);
+    expect(left).toEqual([path.join(base, '.bundle.brain-lock')]);
   });
 });

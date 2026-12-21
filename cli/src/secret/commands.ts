@@ -12,7 +12,7 @@ import { decodeUtf8, EnvError, envValueProblem, parseEnv } from './envfile.js';
 import { SECRET_EXIT, SecretError } from './exit.js';
 import { harden } from './harden.js';
 import { fromB64url, newReceiverKey, openSealed, seal, SealFailure, type CryptoKeyPair } from './seal.js';
-import { install, parseSink, preflight, SinkError, type Sink } from './sink.js';
+import { install, InstallError, parseSink, preflight, SinkError, type Sink } from './sink.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -240,16 +240,23 @@ async function receive(session: Target, id: string, receiver: string, names: str
       return refuse(session, id, 'sink_failed', sink, SECRET_EXIT.sink, `the value for --name #${bad + 1} ${why}, so it cannot go into an env file; ask for it with --into files:<dir>. Nothing was written`);
     }
   }
+  let left: string[];
   try {
-    install(sink, entries);
+    left = install(sink, entries);
   } catch (err) {
-    if (err instanceof SinkError) return refuse(session, id, 'sink_failed', sink, SECRET_EXIT.sink, `${err.message}; nothing was written`);
+    // Nothing was published. A stage or lock that could not be removed is named; it is not an install.
+    if (err instanceof InstallError) {
+      const stays = err.left.length > 0 ? `; nothing was installed, but these could not be removed (remove them by hand): ${err.left.join(', ')}` : '; nothing was written';
+      return refuse(session, id, 'sink_failed', sink, SECRET_EXIT.sink, `${err.message}${stays}. The values need a new request`);
+    }
     throw err;
   }
   const line = `${names.join(', ')} → ${sink.path}${sink.kind === 'files' ? '/' : ''} (new, ${sink.kind === 'env' ? '0600' : '0700, files 0600'}) from ${sender}\n`;
   // Retried until the local deadline, and for at least a few seconds when the install ended close to it.
   const confirmed = await ack(session, id, 'installed', sink, Math.max(deadline, performance.now() + 15_000));
   print(line);
+  // Published: what could not be cleaned up afterwards is named, and the install stands.
+  for (const p of left) printErr(`brain secret: installed, but could not remove ${p}; remove it by hand (a stage is a second name of the installed file)\n`);
   if (!confirmed) {
     printErr('brain secret: installed, but the server did not confirm the ack (it will record the request as unknown)\n');
     return SECRET_EXIT.unacked;

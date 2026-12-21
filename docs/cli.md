@@ -208,13 +208,30 @@ The receiver's `--into` is required; a suggested place is `~/.local/share/brain/
 - `files:<dir>`: one directory, staged as a hidden sibling (`0700`, a `0600` file per name), published with one
   `rename(2)`. It accepts any value it receives, but senders can't produce a line break yet: Single-line values only in v1; multi-line (PEM, JSON keys) planned for v2 via --value-file and a textarea, files: sink only.
 
-For both, before the request is opened and again at publish: every path component is checked with `lstat` and no
-symlinks are allowed; each ancestor must belong to root or you and not be writable by group or others (so `/tmp` is
-refused); the parent must be yours and must exist; the destination must not be inside a git work tree (a `.git` in any
-parent) or under a synced folder (Dropbox, OneDrive, Google Drive, iCloud Drive, `~/Library/CloudStorage`); and it must
-not exist (create-only: there is no merge and no overwrite). A lock file (`.<name>.brain-lock`, `0600`) in the parent
-keeps two installs apart. If anything fails before the publish, nothing is visible and the receiver tells the server
-`sink_failed`.
+For both, before the request is opened, again when the secrets arrive (before the lock or any staged file is created)
+and a last time right before the publish: every path component is checked with `lstat` and no symlinks are allowed;
+each ancestor must belong to root or you and not be writable by group or others (so `/tmp` is refused); the parent must
+be yours and must exist; the destination must not be inside a git work tree (a `.git` in any parent) or under a synced
+folder (Dropbox, OneDrive, Google Drive, iCloud Drive, `~/Library/CloudStorage`); and it must not exist (create-only:
+there is no merge and no overwrite). So a parent that became a symlink, a git work tree or group-writable during the
+wait receives nothing, not even a staged copy. A lock file (`.<name>.brain-lock`, `0600`) in the parent keeps two
+installs apart.
+
+The checked parent is held open while installing, and before and after each file it creates (lock, stage, a file of
+the staged directory) the CLI verifies that the path still leads to that same directory (device and inode) and that it
+is still yours and not group- or world-writable; values are written only into a file that passed that check. Node has
+no `openat(2)`, so files are still created by path: a same-user process that swaps the parent in the instant between a
+check and the create it guards can still get an empty lock or stage file created in the new place (the CLI then
+refuses and names it), and one that swaps it between the last check and the publish can redirect the publish itself.
+`rename(2)` also replaces an **empty** directory that appears at a `files:` destination after the last check; that loses
+nothing.
+
+If anything fails before the publish, nothing is installed and the receiver tells the server `sink_failed` (exit 5); if
+a stage or the lock could not be removed, the message names it. A failure after the publish (removing the stage name
+of an `env:` file, which is a second link to the installed file, or the lock) does not undo the install: the result
+line is printed, a warning on stderr names what is left to remove by hand, the server is told `installed`, and the
+exit code is 0 (7 if the confirmation does not get through). No message suggests running the same request again: if
+values are missing, the sender answers a new request.
 
 ### Timing and retries
 
@@ -230,12 +247,12 @@ until the deadline (at least 15 seconds); if it never gets through, the files st
 
 | Code | `request` | `send` | `pending`, `status`, `cancel`, `decline` |
 | --- | --- | --- | --- |
-| 0 | installed and confirmed | sent | done |
+| 0 | installed and confirmed (also when a leftover stage or lock is named on stderr) | sent | done |
 | 1 | the server refused (too many open requests, …) | already answered; a different payload was already sent; other refusals | the server refused; `decline` after sending |
 | 2 | usage: arguments, names, `--ttl`, `--into` syntax, unknown sender, refused flags | usage; a stdin that is not the strict format; a value the format refuses | usage; `cancel` as the sender or `decline` as the receiver |
 | 3 | not authenticated, or a redirect | same | same |
 | 4 | the receiver cancelled or the sender declined | — | — |
-| 5 | the destination failed its checks (before the request, or at publish), or could not be written | — | — |
+| 5 | the destination failed its checks (before the request, on arrival or at publish), or could not be written; nothing was installed | — | — |
 | 6 | decryption failed, or not exactly the requested names arrived | not the sender; receiver ≠ `--to`; names ≠ `--name`; names in stdin ≠ `--name` | — |
 | 7 | installed, but the server never confirmed | — | — |
 | 8 | channel lost (gone, superseded by another wait, Brain restarted) or the server stayed unreachable | no such request for you, or unreachable | same |
