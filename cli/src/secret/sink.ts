@@ -1,10 +1,12 @@
 // Sinks of `brain secret request` (design §5): where received values are installed, create-only and atomically.
 //   env:<path>   one private file, NAME='value' lines (envfile.ts), published by link(2), which never replaces.
 //   files:<dir>  one directory with a file per name, published by one rename(2) of a staged sibling directory.
-// Every path is checked at preflight (before the channel is opened) and again at publish: every component lstat'ed and
-// no symlinks; each ancestor owned by root or the user and not group- or world-writable; the parent owned by the user;
-// not inside a git work tree; not under a known synced folder; the destination must not exist. A sink never returns
-// values, and its errors name the path, never a value.
+// Every path is checked at preflight (before the channel is opened), again at install before the lock or any stage is
+// created, and a last time right before the publish: every component lstat'ed and no symlinks; each ancestor owned by
+// root or the user and not group- or world-writable; the parent owned by the user; not inside a git work tree; not
+// under a known synced folder; the destination must not exist. The checked parent is held open and its identity
+// re-verified around every create (Node has no openat(2); see Pinned). A sink never returns values, and its errors name
+// the path, never a value.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -54,8 +56,8 @@ function lstatOrNull(p: string): fs.Stats | null {
   }
 }
 
-/** All path rules for a destination that does not exist yet. */
-export function checkDestination(dest: string): void {
+/** All path rules for a destination that does not exist yet; returns the parent's lstat. */
+export function checkDestination(dest: string): fs.Stats {
   const me = uid();
   const parent = path.dirname(dest);
   const parts = parent.split(path.sep).filter(Boolean);
@@ -72,11 +74,13 @@ export function checkDestination(dest: string): void {
     if (st.uid !== 0 && st.uid !== me) throw new SinkError(`${dir} belongs to another user`);
     if ((st.mode & 0o022) !== 0) throw new SinkError(`${dir} is writable by group or others`);
   }
-  if (fs.lstatSync(parent).uid !== me) throw new SinkError(`${parent} is not owned by the current user`);
+  const parentStat = fs.lstatSync(parent);
+  if (parentStat.uid !== me) throw new SinkError(`${parent} is not owned by the current user`);
   for (let i = chain.length - 1; i >= 0; i--) {
     if (lstatOrNull(path.join(chain[i]!, '.git'))) throw new SinkError(`${dest} is inside a git work tree (${chain[i]}); choose a directory outside it`);
   }
   if (lstatOrNull(dest)) throw new SinkError(`${dest} already exists; secret sinks are create-only`);
+  return parentStat;
 }
 
 const lockPath = (dest: string) => path.join(path.dirname(dest), `.${path.basename(dest)}.brain-lock`);
@@ -89,16 +93,83 @@ export function preflight(sink: Sink): void {
 }
 
 const CREATE = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_NOFOLLOW;
+const DIR = fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW;
 
-function writeNew(file: string, text: string): void {
+const sameFile = (a: fs.Stats, b: fs.Stats): boolean => a.dev === b.dev && a.ino === b.ino;
+
+/**
+ * A checked directory held open. While the fd is open its inode can't be reused, so a path that now leads to another
+ * directory (moved away, replaced by a symlink) is detected by dev/ino. Node has no openat(2), so files are still
+ * created through the path: each create is bracketed by verify(). Residual race: a swap between a verify() and the
+ * create right after it (see docs/cli.md).
+ */
+class Pinned {
+  private constructor(
+    readonly dir: string,
+    private readonly fd: number,
+    private readonly id: fs.Stats,
+  ) {}
+
+  static open(dir: string, checked: fs.Stats): Pinned {
+    let fd: number;
+    try {
+      fd = fs.openSync(dir, DIR);
+    } catch {
+      throw new SinkError(`${dir} changed during the install`);
+    }
+    const pin = new Pinned(dir, fd, fs.fstatSync(fd));
+    if (!sameFile(pin.id, checked)) {
+      pin.close();
+      throw new SinkError(`${dir} changed during the install`);
+    }
+    return pin;
+  }
+
+  /** The path still leads to this directory, which is still the user's and not writable by group or others. */
+  verify(): void {
+    const now = fs.fstatSync(this.fd);
+    const at = lstatOrNull(this.dir);
+    if (!at || !sameFile(at, now) || now.uid !== uid() || (now.mode & 0o022) !== 0) throw new SinkError(`${this.dir} changed during the install`);
+  }
+
+  same(st: fs.Stats): boolean {
+    return sameFile(st, this.id);
+  }
+
+  close(): void {
+    fs.closeSync(this.fd);
+  }
+}
+
+/** A new empty 0600 file, created between two verify()s of its directory. On failure, `left` gets what stays. */
+function createIn(dir: Pinned, file: string, left: string[]): number {
+  dir.verify();
   const fd = fs.openSync(file, CREATE, 0o600);
   try {
+    dir.verify();
     fs.fchmodSync(fd, 0o600);
-    fs.writeFileSync(fd, text);
-    fs.fsyncSync(fd);
-  } finally {
+  } catch (err) {
+    if (!removeOwn(file, fd)) left.push(file);
     fs.closeSync(fd);
+    throw err;
   }
+  return fd;
+}
+
+/** Unlinks `file` only while it is still the file open as `fd`; false when it could not be removed. */
+function removeOwn(file: string, fd: number): boolean {
+  try {
+    if (!sameFile(fs.lstatSync(file), fs.fstatSync(fd))) return false;
+    fs.unlinkSync(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function writeAll(fd: number, text: string): void {
+  fs.writeFileSync(fd, text);
+  fs.fsyncSync(fd);
 }
 
 function fsyncDir(dir: string): void {
@@ -114,7 +185,7 @@ function fsyncDir(dir: string): void {
   }
 }
 
-/** link(2): fails if `dest` exists, so it never replaces; then the stage name is dropped. */
+/** link(2): fails if `dest` exists, so it never replaces. The caller drops the stage name. */
 export function linkInto(stage: string, dest: string): void {
   try {
     fs.linkSync(stage, dest);
@@ -122,11 +193,12 @@ export function linkInto(stage: string, dest: string): void {
     if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new SinkError(`${dest} appeared meanwhile; nothing was overwritten`);
     throw new SinkError(`cannot publish ${dest}`);
   }
-  fs.rmSync(stage, { force: true });
-  fsyncDir(path.dirname(dest));
 }
 
-/** One rename(2) of the staged directory: refused onto a non-empty directory or a file. */
+/**
+ * One rename(2) of the staged directory: refused onto a non-empty directory or a file. An empty directory created
+ * after the last check is replaced (rename allows it); that loses nothing.
+ */
 export function renameInto(stage: string, dest: string): void {
   try {
     fs.renameSync(stage, dest);
@@ -135,64 +207,134 @@ export function renameInto(stage: string, dest: string): void {
     if (code === 'ENOTEMPTY' || code === 'EEXIST' || code === 'ENOTDIR') throw new SinkError(`${dest} appeared meanwhile; nothing was overwritten`);
     throw new SinkError(`cannot publish ${dest}`);
   }
-  fsyncDir(path.dirname(dest));
 }
 
-function stageEnv(stage: string, entries: [string, string][]): void {
+/** The staged env file, created empty and written only after the parent is verified; returns its open fd. */
+function stageEnv(parent: Pinned, stage: string, entries: [string, string][], left: string[]): number {
   const text = serializeEnv(entries);
-  writeNew(stage, text);
-  // The staged file itself must read back exactly through the same strict parser.
-  const fd = fs.openSync(stage, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
-  let back: [string, string][];
+  const fd = createIn(parent, stage, left);
   try {
-    back = parseEnv(decodeUtf8(fs.readFileSync(fd)));
-  } finally {
+    writeAll(fd, text);
+    // The staged file itself must read back exactly through the same strict parser.
+    const rd = fs.openSync(stage, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    let back: [string, string][];
+    try {
+      if (!sameFile(fs.fstatSync(rd), fs.fstatSync(fd))) throw new SinkError(`${parent.dir} changed during the install`);
+      back = parseEnv(decodeUtf8(fs.readFileSync(rd)));
+    } finally {
+      fs.closeSync(rd);
+    }
+    if (back.length !== entries.length || back.some(([k, v], i) => k !== entries[i]![0] || v !== entries[i]![1])) throw new EnvError('the staged file does not read back');
+  } catch (err) {
+    if (!removeOwn(stage, fd)) left.push(stage);
     fs.closeSync(fd);
+    throw err;
   }
-  if (back.length !== entries.length || back.some(([k, v], i) => k !== entries[i]![0] || v !== entries[i]![1])) throw new EnvError('the staged file does not read back');
+  return fd;
 }
 
-function stageFiles(stage: string, entries: [string, string][]): void {
+/** Removes a staged directory only while the path still leads to it (a moved parent leaves it where nothing points). */
+function dropStageDir(stage: string, dir: Pinned | null, left: string[]): void {
+  try {
+    if (!dir?.same(fs.lstatSync(stage))) throw new Error('moved');
+    fs.rmSync(stage, { recursive: true });
+  } catch {
+    left.push(stage);
+  }
+}
+
+/** The staged directory, pinned itself, then one file per name; returns the open pin. On failure, `left` gets what stays. */
+function stageFiles(parent: Pinned, stage: string, entries: [string, string][], left: string[]): Pinned {
+  parent.verify();
   fs.mkdirSync(stage, { mode: 0o700 });
-  fs.chmodSync(stage, 0o700);
-  for (const [name, value] of entries) writeNew(path.join(stage, name), value);
-  fsyncDir(stage);
+  let dir: Pinned | null = null;
+  try {
+    parent.verify();
+    dir = Pinned.open(stage, fs.lstatSync(stage));
+    fs.chmodSync(stage, 0o700);
+    for (const [name, value] of entries) {
+      const fd = createIn(dir, path.join(stage, name), left);
+      try {
+        writeAll(fd, value);
+      } finally {
+        fs.closeSync(fd);
+      }
+    }
+    fsyncDir(stage);
+    return dir;
+  } catch (err) {
+    dropStageDir(stage, dir, left);
+    dir?.close();
+    throw err;
+  }
+}
+
+/** A failure of install() before the publish. `left` names a stage or lock that could not be removed. */
+export class InstallError extends SinkError {
+  constructor(
+    message: string,
+    readonly left: string[],
+  ) {
+    super(message);
+  }
 }
 
 /**
- * Installs `entries` (name → value, in this order): a lock file (O_EXCL, 0600) in the parent, the whole bundle staged
- * next to the destination, then one no-replace publish. On any failure before the publish nothing is visible: the
- * stage is removed and a SinkError is thrown.
+ * Installs `entries` (name → value, in this order): the destination checks again, a lock file (O_EXCL, 0600) in the
+ * pinned parent, the whole bundle staged next to the destination, the checks a last time, then one no-replace publish.
+ * Before the publish any failure throws an InstallError and nothing is published. After the publish nothing throws:
+ * the result lists what could not be cleaned up (an env stage, which is a second link to the installed file, or the
+ * lock).
  */
-export function install(sink: Sink, entries: [string, string][]): void {
+export function install(sink: Sink, entries: [string, string][]): string[] {
   const dest = sink.path;
-  // The path was checked at preflight; it is checked again right before the publish, after staging.
-  const lock = lockPath(dest);
-  let lockFd: number;
+  let parent: Pinned;
   try {
-    lockFd = fs.openSync(lock, CREATE, 0o600);
-  } catch {
-    throw new SinkError(`${lock} exists or cannot be created: another install is running or crashed; remove it if not`);
-  }
-  const stage = stagePath(dest);
-  try {
-    if (sink.kind === 'env') {
-      stageEnv(stage, entries);
-      // Re-checked at publish: the destination (and its path) as at preflight.
-      checkDestination(dest);
-      linkInto(stage, dest);
-    } else {
-      stageFiles(stage, entries);
-      checkDestination(dest);
-      renameInto(stage, dest);
-    }
+    // Before anything is created: the parent may have changed during the wait.
+    parent = Pinned.open(path.dirname(dest), checkDestination(dest));
   } catch (err) {
-    fs.rmSync(stage, { recursive: true, force: true });
-    if (err instanceof SinkError) throw err;
-    if (err instanceof EnvError) throw new SinkError(`cannot write ${dest}: ${err.message}`);
-    throw new SinkError(`cannot write ${dest}`);
-  } finally {
-    fs.closeSync(lockFd);
-    fs.rmSync(lock, { force: true });
+    throw new InstallError(err instanceof SinkError ? err.message : `cannot inspect ${path.dirname(dest)}`, []);
   }
+  const left: string[] = [];
+  const lock = lockPath(dest);
+  const stage = stagePath(dest);
+  let lockFd: number | null = null;
+  let stageFd: number | null = null;
+  let stageDir: Pinned | null = null;
+  try {
+    try {
+      lockFd = createIn(parent, lock, left);
+    } catch (err) {
+      if (err instanceof SinkError) throw err;
+      throw new SinkError(`${lock} exists or cannot be created: another install is running or crashed; remove it if not`);
+    }
+    try {
+      if (sink.kind === 'env') stageFd = stageEnv(parent, stage, entries, left);
+      else stageDir = stageFiles(parent, stage, entries, left);
+      // The last check, right before the publish: the destination (and its path) as at preflight, the same parent.
+      if (!parent.same(checkDestination(dest))) throw new SinkError(`${parent.dir} changed during the install`);
+      parent.verify();
+      if (sink.kind === 'env') linkInto(stage, dest);
+      else renameInto(stage, dest);
+    } catch (err) {
+      if (stageFd !== null && !removeOwn(stage, stageFd)) left.push(stage);
+      if (stageDir) dropStageDir(stage, stageDir, left);
+      throw err;
+    }
+    fsyncDir(parent.dir);
+    if (stageFd !== null && !removeOwn(stage, stageFd)) left.push(stage);
+  } catch (err) {
+    const message = err instanceof SinkError ? err.message : err instanceof EnvError ? `cannot write ${dest}: ${err.message}` : `cannot write ${dest}`;
+    throw new InstallError(message, left);
+  } finally {
+    if (stageFd !== null) fs.closeSync(stageFd);
+    stageDir?.close();
+    // A lock that stays is added to `left`, also the InstallError's (the same array).
+    if (lockFd !== null) {
+      if (!removeOwn(lock, lockFd)) left.push(lock);
+      fs.closeSync(lockFd);
+    }
+    parent.close();
+  }
+  return left;
 }

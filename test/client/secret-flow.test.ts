@@ -291,6 +291,62 @@ describe('brain secret request: install failures and the receiver checks', () =>
     expect(ackOutcomes(sw.h)).toEqual(['sink_failed']);
   });
 
+  it('the parent changes during the wait (a symlink elsewhere, a .git above, group-writable): exit 5, ack sink_failed, no write in any directory', async () => {
+    const { recvEnv, sendEnv, dir } = await setup();
+    // A directory's listing and mtime (ns): a stage or lock file created and removed again still changes the mtime.
+    const snap = (d: string) => ({ entries: fs.readdirSync(d).sort(), mtime: fs.statSync(d, { bigint: true }).mtimeNs });
+    const cases: [string, (parent: string) => string[], string][] = [
+      [
+        'symlink',
+        (parent) => {
+          // The checked parent moves away; its name now points to another private directory.
+          fs.renameSync(parent, `${parent}-old`);
+          fs.mkdirSync(`${parent}-other`, { mode: 0o700 });
+          fs.symlinkSync(`${parent}-other`, parent);
+          return [`${parent}-old`, `${parent}-other`];
+        },
+        'is a symlink; use the real path',
+      ],
+      [
+        'git',
+        (parent) => {
+          fs.mkdirSync(path.join(path.dirname(parent), '.git'));
+          return [parent];
+        },
+        'inside a git work tree',
+      ],
+      [
+        'group-writable',
+        (parent) => {
+          fs.chmodSync(parent, 0o770);
+          return [parent];
+        },
+        'is writable by group or others',
+      ],
+    ];
+    const outcomes: string[] = [];
+    for (const [label, change, msg] of cases) {
+      const top = path.join(dir, label);
+      fs.mkdirSync(path.join(top, 'parent'), { recursive: true, mode: 0o700 });
+      const parent = path.join(top, 'parent');
+      const dest = path.join(parent, 'x.env');
+      const recv = startCli(request(NAMES, `env:${dest}`), { env: recvEnv });
+      const [, id] = await recv.waitStderr(CHANNEL);
+      const watched = change(parent);
+      const before = watched.map(snap);
+      const sent = await rec(runCli(sendArgs(id!, NAMES), { env: sendEnv, input: FILE }));
+      expect(sent.code, sent.stderr).toBe(0);
+      const r = await rec(recv.done);
+      expect([label, r.code]).toEqual([label, 5]);
+      expect(r.stderr).toContain(msg);
+      expect(r.stderr).toContain('nothing was written');
+      expect(r.stdout).toBe('');
+      expect([label, watched.map(snap)]).toEqual([label, before]);
+      outcomes.push('sink_failed');
+    }
+    expect(ackOutcomes(sw.h)).toEqual(outcomes);
+  });
+
   /** A sender that seals by hand (as a broken or hostile client could), through REST. */
   async function rawSend(id: string, plaintext: string, opts: { names?: string[]; aadNames?: string[]; garbage?: boolean } = {}): Promise<void> {
     const betabot = sw.w.client('betabot');
