@@ -1,6 +1,8 @@
 // The client CLI's generic commands (contract 1.25): the projection of OpenAPI equals MCP tools/list for every role,
 // the output is the server-rendered MCP text, and credential ops, sensitive inputs and secret_* are refused client-side.
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -210,4 +212,63 @@ describe('brain <op> and brain call', () => {
     expect(offline.code).toBe(2);
     expect(h.opCalls()).toBe(before);
   });
+
+  it('op help lists no sensitive flag, and naming one is refused even next to --help, before any operation request', async () => {
+    const before = h.opCalls();
+    const help = await brain(w.tokens.alice, ['admin_principal_create', '--help']);
+    expect(help.code, help.stderr).toBe(0);
+    expect(help.stdout).toContain('--name <string>');
+    expect(help.stdout).not.toMatch(/--password|password-json|sensitive/i);
+    const runs = [
+      await brain(w.tokens.alice, ['admin_principal_create', '--name', 'dummy-human', '--password', DUMMY, '--help']),
+      await brain(w.tokens.alice, ['admin_principal_update', '--name', 'betabot', `--password=${DUMMY}`]),
+      await brain(w.tokens.alice, ['admin_principal_update', '--name', 'betabot', '--PASSWORD', DUMMY]),
+    ];
+    for (const r of runs) {
+      expect(r.code, r.stderr).toBe(2);
+      expect(r.stderr).toContain('the input sets password, a sensitive field');
+      expect(r.stdout + r.stderr).not.toContain(DUMMY);
+    }
+    expect(h.opCalls()).toBe(before);
+  });
+
+  it('against a server whose schema has no x-brain-sensitive mark, the fallback names are hidden and refused', async () => {
+    let posts = 0;
+    const input = { type: 'object', properties: { name: { type: 'string' }, password: { type: 'string' }, token: { type: 'string' } } };
+    const doc = {
+      openapi: '3.1.0',
+      paths: { '/api/v1/ops/legacy_op': { post: { operationId: 'legacy_op', summary: 'An op of an older server.', 'x-brain-adapters': ['mcp', 'rest'], requestBody: { content: { 'application/json': { schema: input } } } } } },
+    };
+    const server = http.createServer((req, res) => {
+      res.setHeader('content-type', 'application/json');
+      if (req.method === 'POST') posts++;
+      res.end(JSON.stringify(req.method === 'GET' ? doc : { ok: true, result: { done: true } }));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const old = (args: string[], stdin?: string) =>
+      runCli(args, { env: env('brn_dummy_token_0001', `http://127.0.0.1:${(server.address() as AddressInfo).port}`), ...(stdin !== undefined ? { input: stdin } : {}) });
+    try {
+      const help = await old(['legacy_op', '--help']);
+      expect(help.code, help.stderr).toBe(0);
+      expect(help.stdout).toContain('--name <string>');
+      expect(help.stdout).not.toMatch(/--password|--token/);
+      const runs = [
+        await old(['legacy_op', '--name', 'x', '--password', DUMMY]),
+        await old(['legacy_op', '--token', DUMMY]),
+        await old(['call', 'legacy_op', '--input', '-'], JSON.stringify({ name: 'x', nested: [{ New_Password: DUMMY }] })),
+      ];
+      for (const r of runs) {
+        expect(r.code, r.stderr).toBe(2);
+        expect(r.stderr).toMatch(/the input sets (password|token|new_password), a sensitive field/);
+        expect(r.stdout + r.stderr).not.toContain(DUMMY);
+      }
+      expect(posts).toBe(0);
+      const ok = await old(['legacy_op', '--name', 'x', '--json']);
+      expect(ok.code, ok.stderr).toBe(0);
+      expect(posts).toBe(1);
+    } finally {
+      await new Promise((r) => server.close(() => r(undefined)));
+    }
+  });
 });
+

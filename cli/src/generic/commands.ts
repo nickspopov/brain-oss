@@ -7,7 +7,7 @@ import { callOp, getOpenApi, type OpAnswer } from '../http.js';
 import { print } from '../output.js';
 import { resolveSession } from '../profile.js';
 import { fieldsOf, parseOpArgs } from './args.js';
-import { OP_NAME_RE, opsOf, projection, refusal, refusalByName, sensitiveKey, sensitiveNames, sensitiveRefusal, type OpInfo } from './discovery.js';
+import { OP_NAME_RE, opsOf, projection, refusal, refusalByName, refusedNames, sensitiveKey, sensitiveRefusal, type OpInfo } from './discovery.js';
 
 type Env = Record<string, string | undefined>;
 
@@ -61,7 +61,7 @@ async function resolveOp(name: string, env: Env, profile: string | undefined) {
 }
 
 async function send(session: Parameters<typeof callOp>[0], op: OpInfo, input: unknown, json: boolean): Promise<number> {
-  const field = sensitiveKey(input, sensitiveNames(op.input));
+  const field = sensitiveKey(input, refusedNames(op.input));
   if (field) fail(sensitiveRefusal(field));
   const answer = await callOp(session, op.name, input, { render: !json, timeoutMs: CALL_TIMEOUT_MS });
   print(json ? `${JSON.stringify(answer.envelope, null, 2)}\n` : renderedText(answer));
@@ -78,11 +78,9 @@ export function renderedText(answer: OpAnswer): string {
 }
 
 function opHelp(op: OpInfo): string {
-  const names = sensitiveNames(op.input);
   const flags = fieldsOf(op.input).map((f) => {
     const flag = f.kind === 'json' ? `--${f.name}-json <JSON>` : f.kind === 'boolean' ? `--${f.name} | --no-${f.name}` : `--${f.name} <${f.kind}>`;
-    const notes = [f.required ? 'required' : '', names.has(f.name.toLowerCase()) ? 'sensitive: not settable from brain' : ''].filter(Boolean).join(', ');
-    return `  ${flag}${notes ? `  (${notes})` : ''}${f.description ? `\n      ${f.description}` : ''}\n`;
+    return `  ${flag}${f.required ? '  (required)' : ''}${f.description ? `\n      ${f.description}` : ''}\n`;
   });
   return `${op.name}: ${op.summary}\n\n${op.description}\n\nusage: brain ${op.name} [flags] [--json] [--profile <name>]\n${flags.join('')}`;
 }

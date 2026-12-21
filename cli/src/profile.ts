@@ -1,10 +1,10 @@
 // Where the target of a call comes from: BRAIN_TOKEN (+ BRAIN_URL, BRAIN_HEADERS) override profiles,
 // as for brain-mcp; otherwise the named profile (default "default").
-import { readCredentials, writeCredentials, type StoredProfile } from './credentials.js';
+import { credentialsPath, readCredentials, writeCredentials, type StoredProfile } from './credentials.js';
 import { CliError, EXIT, usageError } from './exit.js';
 import { checkHeaderNames, checkHeaderValue, parseHeadersEnv } from './headers.js';
 import type { Target } from './http.js';
-import { keystoreAvailable, keystoreClear, keystoreLoad, keystoreSave } from './keystore.js';
+import { keystoreAvailable, keystoreClear, keystoreLoad, keystoreSave, type KeystoreItem } from './keystore.js';
 import { parseOrigin } from './origin.js';
 import { registerSecret } from './output.js';
 
@@ -35,17 +35,32 @@ interface Secret {
   headers: Record<string, string>;
 }
 
-function secretOf(name: string, p: StoredProfile, env: Env): Secret {
+/** The keystore payload: the secret bound to the origin and profile it was saved for. */
+interface KeystorePayload extends Secret {
+  origin: string;
+  profile: string;
+}
+
+const itemOf = (env: Env, profile: string, origin: string): KeystoreItem => ({ config: credentialsPath(env), origin, profile });
+
+/** One text for a missing, unreadable, older (no origin) or mismatched keystore entry; nothing has been sent yet. */
+export const keystoreRefusal = (name: string): string =>
+  `The OS keystore has no valid entry for profile ${name} and its server (missing, from an older brain, or saved for another server); run brain login again.`;
+
+function secretOf(name: string, p: StoredProfile, origin: string, env: Env): Secret {
   if (p.store === 'secret-tool') {
-    const raw = keystoreLoad(name, env);
-    let s: Partial<Secret> | null = null;
+    const raw = keystoreLoad(itemOf(env, name, origin), env);
+    let s: Partial<KeystorePayload> | null = null;
     try {
-      s = raw === null ? null : (JSON.parse(raw) as Partial<Secret>);
+      s = raw === null ? null : (JSON.parse(raw) as Partial<KeystorePayload>);
     } catch {
       s = null;
     }
-    if (!s || typeof s.token !== 'string') throw new CliError(EXIT.auth, `Cannot read the token of profile ${name} from the OS keystore; run brain login again.`);
-    return { token: s.token, headers: s.headers ?? {} };
+    const headers = s?.headers;
+    if (!s || typeof s !== 'object' || s.origin !== origin || s.profile !== name || typeof s.token !== 'string' || !headers || typeof headers !== 'object' || Array.isArray(headers)) {
+      throw new CliError(EXIT.auth, keystoreRefusal(name));
+    }
+    return { token: s.token, headers };
   }
   if (typeof p.token !== 'string') throw new CliError(EXIT.auth, `Profile ${name} has no token; run brain login again.`);
   return { token: p.token, headers: p.headers ?? {} };
@@ -66,7 +81,7 @@ export function resolveSession(env: Env, profile: string | undefined): Session {
   const stored = readCredentials(env).profiles[name];
   if (!stored) throw new CliError(EXIT.auth, `No profile ${name}: run brain login --url <origin>${name === DEFAULT_PROFILE ? '' : ` --profile ${name}`}.`);
   const origin = parseOrigin(stored.origin, `profile ${name}`);
-  const secret = secretOf(name, stored, env);
+  const secret = secretOf(name, stored, origin, env);
   registerSecret(secret.token);
   for (const v of Object.values(secret.headers)) registerSecret(v);
   checkToken(secret.token, `profile ${name}`);
@@ -81,24 +96,28 @@ export function resolveSession(env: Env, profile: string | undefined): Session {
   return { origin, token: secret.token, headers, source: `profile ${name}` };
 }
 
-/** Saves a verified profile; returns where the token went. */
+/**
+ * Saves a verified profile; returns where the token went. Order: the new keystore item (under the new origin), then
+ * the file (atomic), then the old item. An interruption leaves either the old profile with its own item or the new one
+ * with its own; the keystore payload names its origin, so no other state is ever used.
+ */
 export function saveProfile(env: Env, name: string, target: Target): string {
   const data = readCredentials(env);
   const previous = data.profiles[name];
-  const secret: Secret = { token: target.token, headers: target.headers };
+  const payload: KeystorePayload = { origin: target.origin, profile: name, token: target.token, headers: target.headers };
   const entry: StoredProfile = { origin: target.origin, header_names: Object.keys(target.headers), store: 'file' };
   let where: string;
-  if (keystoreAvailable(env) && keystoreSave(name, JSON.stringify(secret), env)) {
+  if (keystoreAvailable(env) && keystoreSave(itemOf(env, name, target.origin), JSON.stringify(payload), env)) {
     entry.store = 'secret-tool';
     where = 'the OS keystore (secret-tool)';
   } else {
-    entry.token = secret.token;
-    entry.headers = secret.headers;
+    entry.token = target.token;
+    entry.headers = target.headers;
     where = 'the credentials file';
   }
   data.profiles[name] = entry;
   writeCredentials(env, data);
-  if (previous?.store === 'secret-tool' && entry.store === 'file') keystoreClear(name, env);
+  if (previous?.store === 'secret-tool' && (entry.store === 'file' || previous.origin !== entry.origin)) keystoreClear(itemOf(env, name, previous.origin), env);
   return where;
 }
 
@@ -109,6 +128,6 @@ export function removeProfile(env: Env, name: string): boolean {
   if (!previous) return false;
   delete data.profiles[name];
   writeCredentials(env, data);
-  if (previous.store === 'secret-tool') keystoreClear(name, env);
+  if (previous.store === 'secret-tool') keystoreClear(itemOf(env, name, previous.origin), env);
   return true;
 }

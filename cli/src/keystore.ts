@@ -26,22 +26,32 @@ export function keystoreAvailable(env: Env): boolean {
   return process.platform === 'linux' && !!env.DBUS_SESSION_BUS_ADDRESS && onPath('secret-tool', env);
 }
 
-const attrs = (profile: string) => ['service', 'brain-cli', 'profile', profile];
+/**
+ * Which keystore item: the config root (the credentials file), the canonical origin and the profile name. A login to
+ * another origin, or the same profile name under another config root, is another item and never reads this one.
+ */
+export interface KeystoreItem {
+  config: string;
+  origin: string;
+  profile: string;
+}
+
+const attrs = (k: KeystoreItem) => ['service', 'brain-cli', 'config', k.config, 'origin', k.origin, 'profile', k.profile];
 
 function run(args: string[], env: Env, input?: string) {
   return spawnSync('secret-tool', args, { env, input, encoding: 'utf8', timeout: TIMEOUT_MS, stdio: ['pipe', 'pipe', 'ignore'] });
 }
 
-/** Stores `secret` for the profile; false when the keystore refused (no daemon, locked, timed out). */
-export function keystoreSave(profile: string, secret: string, env: Env): boolean {
-  return run(['store', `--label=Brain CLI (${profile})`, ...attrs(profile)], env, secret).status === 0;
+/** Stores `secret` for the item; false when the keystore refused (no daemon, locked, timed out). */
+export function keystoreSave(k: KeystoreItem, secret: string, env: Env): boolean {
+  return run(['store', `--label=Brain CLI (${k.profile} at ${k.origin})`, ...attrs(k)], env, secret).status === 0;
 }
 
-export function keystoreLoad(profile: string, env: Env): string | null {
-  const r = run(['lookup', ...attrs(profile)], env);
+export function keystoreLoad(k: KeystoreItem, env: Env): string | null {
+  const r = run(['lookup', ...attrs(k)], env);
   return r.status === 0 && r.stdout ? r.stdout.replace(/\n$/, '') : null;
 }
 
-export function keystoreClear(profile: string, env: Env): void {
-  run(['clear', ...attrs(profile)], env);
+export function keystoreClear(k: KeystoreItem, env: Env): void {
+  run(['clear', ...attrs(k)], env);
 }
