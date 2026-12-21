@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { connectAgent, type Connected } from '../helpers/clients/sdk.js';
 import { buildWorld, type World } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
+import { SECRET_REST_OPS } from '../helpers/secret-ops.js';
 
 /** A plain writer agent's REST tool names in 0.4.1 (the agent core, 19). */
 const REST_041 = [
@@ -60,7 +61,8 @@ describe('a plain agent keeps the 0.4.1 tool names (0.5.0, contract 1.23)', () =
       .filter((p) => p.startsWith('/api/v1/ops/'))
       .map((p) => p.slice('/api/v1/ops/'.length))
       .sort();
-    expect(ops).toEqual(REST_041);
+    // 1.25: plus the secret channel ops, REST only and in every principal's tool set.
+    expect(ops).toEqual([...REST_041, ...SECRET_REST_OPS].sort());
     for (const op of UI_V2_OPS) expect(ops, op).not.toContain(op);
   });
 });

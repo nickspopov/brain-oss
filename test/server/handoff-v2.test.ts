@@ -14,6 +14,7 @@ import type { Harness } from '../helpers/harness.js';
 import { cloneHarness } from '../helpers/twin.js';
 import { handoffMatrix, type Inbox, type ReadOut, type Sent } from '../helpers/matrix-handoff.js';
 import { missingShape, sessionLogin, uiPassword, type UiWorld } from '../helpers/uiworld.js';
+import { SECRET_REST_OPS } from '../helpers/secret-ops.js';
 
 const HOUR = 60 * 60 * 1000;
 const DAY = 24 * HOUR;
@@ -387,7 +388,9 @@ describe('handoff_wait, start_here and the agent tool list are unchanged', () =>
     const p = u.principals['bob-helper'];
     const principal = { id: p.id, name: p.name, kind: 'agent' as const, role: p.role, trust: p.trust, admin: false };
     const names = (via: 'rest' | 'mcp') => callerOps({ ...contextFor(h.core, principal), caller: { principal, via, ip: null } }).map((o) => o.name).sort();
-    expect(names('rest')).toHaveLength(19);
+    // 1.25: REST adds the 7 secret channel ops (every principal); MCP is unchanged.
+    expect(names('rest')).toHaveLength(19 + SECRET_REST_OPS.length);
+    expect(names('rest').filter((n) => !SECRET_REST_OPS.includes(n))).toHaveLength(19);
     expect(names('mcp')).toHaveLength(18);
     for (const op of ['conversations', 'conversation_get']) expect(names('rest')).not.toContain(op);
     const a = u.principals['ops-admin'];
@@ -423,6 +426,8 @@ describe('handoff_wait, start_here and the agent tool list are unchanged', () =>
         'mcpl': ['activity', 'admin_access_explain', 'admin_agent_connect', 'admin_agent_connection', 'admin_audit_query', 'admin_connect_guide', 'admin_grant_list', 'admin_grant_remove', 'admin_grant_set', 'admin_group_create', 'admin_group_delete', 'admin_group_list', 'admin_group_members_set', 'admin_group_update', 'admin_home_space_create', 'admin_principal_create', 'admin_principal_disable', 'admin_principal_enable', 'admin_principal_list', 'admin_principal_update', 'admin_profile_get', 'admin_purge', 'admin_settings_get', 'admin_settings_update', 'admin_space_archive', 'admin_space_create', 'admin_space_list', 'admin_space_members', 'admin_space_unarchive', 'admin_space_update', 'admin_spaces_preview', 'admin_token_issue', 'admin_token_list', 'admin_token_revoke', 'changes', 'diff', 'export', 'history', 'list', 'profile_get', 'profile_update', 'proposal_get', 'proposal_list', 'read', 'search', 'spaces', 'start_here', 'whoami'],
       },
     };
+    // 1.25 added the secret channel ops to every principal's REST tool set (and nothing to MCP).
+    const since125 = (via: string, names: string[]) => (via === 'rest' ? [...names, ...SECRET_REST_OPS].sort() : names);
     const restHttp = async (token: string) => {
       const r = await fetch(`${h.url}/api/v1/openapi.json`, { headers: { authorization: `Bearer ${token}` } });
       const d = (await r.json()) as { paths: Record<string, { post?: { operationId: string } }> };
@@ -441,9 +446,9 @@ describe('handoff_wait, start_here and the agent tool list are unchanged', () =>
       const principal = authenticateToken(h.core, token, null)!.principal;
       for (const via of ['rest', 'mcp', 'mcpl'] as const) {
         const got = callerOps({ ...contextFor(h.core, principal), caller: { principal, via, ip: null } }).map((o) => o.name).sort();
-        expect(got, `${name} ${via}`).toEqual(BASE_120[name][via]);
+        expect(got, `${name} ${via}`).toEqual(since125(via, BASE_120[name][via]));
       }
-      expect(await restHttp(token), `${name} rest-http`).toEqual(BASE_120[name]['rest-http']);
+      expect(await restHttp(token), `${name} rest-http`).toEqual(since125('rest', BASE_120[name]['rest-http']));
       expect(await mcpHttp(token), `${name} mcp-http`).toEqual(BASE_120[name]['mcp-http']);
       // Not callable either: every new op answers exactly like an unknown op, on REST and on MCP.
       for (const adapter of ['rest', 'mcp'] as const) {

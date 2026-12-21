@@ -74,6 +74,8 @@ export function createExecutor(core: Core): Executor {
   }
 
   async function run(op: AnyOp | undefined, name: string, rawInput: unknown, caller: Caller, registryOp: boolean): Promise<ExecResult> {
+    // Secret channels keep nothing of the request: not even the client's request_id reaches an audit row.
+    if (op?.ephemeral) caller = { ...caller, requestId: undefined };
     // 1. An unknown or invisible operation, or one outside the caller's tool set, is indistinguishable from a
     // non-existent one; the refusal is audited under the operation's name.
     if (!op || !isVisibleTo(op, caller) || (registryOp && outsideSet(op, caller))) {
@@ -147,6 +149,8 @@ export function createExecutor(core: Core): Executor {
         }
         result = out.data;
       }
+      // Ephemeral (secret channels): the core audited each transition itself; no success row, no attachments.
+      if (op.ephemeral) return { ok: true, status: 200, result, op: op.name };
       // Orientation, rules and Next (1.14): computed before the audit row, which records the rules delivered.
       let attach: Attachments = { blocks: [], rules: [] };
       try {

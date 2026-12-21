@@ -23,6 +23,7 @@ import { buildWorld, type World } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
 import { missingShape, type UiWorld } from '../helpers/uiworld.js';
 import { errorOf, NEW_FIELDS, pinsOf, w2Matrix, type RecentsOut, type SpaceOut } from '../helpers/matrix-w2.js';
+import { SECRET_REST_OPS } from '../helpers/secret-ops.js';
 
 const MIN = 60 * 1000;
 const DAY = 24 * 60 * MIN;
@@ -247,8 +248,9 @@ describe('spaces: kind, home_of, pinned, pin_order (§9.2)', () => {
       .filter((p) => p.startsWith('/api/v1/ops/'))
       .map((p) => p.slice('/api/v1/ops/'.length))
       .sort();
-    expect(rest).toEqual([...CORE_TOOLS].sort());
-    expect(rest).toHaveLength(19);
+    // 1.25: plus the secret channel ops (REST only, every principal).
+    expect(rest).toEqual([...CORE_TOOLS, ...SECRET_REST_OPS].sort());
+    expect(rest).toHaveLength(19 + SECRET_REST_OPS.length);
     const transport = new StreamableHTTPClientTransport(new URL(`${s.h.url}/mcp/v1`), { requestInit: { headers: { authorization: `Bearer ${s.w.tokens.betabot}` } } });
     const sdk = new SdkClient({ name: 'brain-test', version: '0.0.0' });
     await sdk.connect(transport);

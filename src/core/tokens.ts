@@ -59,6 +59,7 @@ export function revokeToken(core: Core, tokenId: string, by: string | null): voi
   storeRevoke(core.db, tokenId, core.now(), by);
   // A parked wait for mail on this token ends at once.
   core.waiters.revokeToken(tokenId);
+  core.secrets.revokeToken(tokenId);
 }
 
 /** What the adapter knows about the caller after authentication. */

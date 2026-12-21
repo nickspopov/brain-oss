@@ -12,6 +12,7 @@ import { listOps } from '../../src/ops/registry.js';
 import { CONTRACT_VERSION } from '../../src/version.js';
 import { buildWorld, ALICE_PASSWORD, SPACES, AGENTS, seedBeta, type World } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
+import { SECRET_REST_OPS } from '../helpers/secret-ops.js';
 
 const ROOT = path.resolve(import.meta.dirname, '../..');
 let h: Harness;
@@ -122,7 +123,8 @@ describe('/api/v1/openapi.json', () => {
       .filter((o) => o.requires === 'any' && o.expose.includes('rest') && CORE_TOOLS.has(o.name))
       .map((o) => o.name)
       .sort();
-    expect(opIds(d)).toEqual(agentOps);
+    // 1.25: plus the secret channel ops, in every principal's tool set.
+    expect(opIds(d)).toEqual([...agentOps, ...SECRET_REST_OPS].sort());
     expect(agentOps).toEqual([...CORE_TOOLS].sort());
     const write = d.paths['/api/v1/ops/write']!.post!;
     expect(write.requestBody.content['application/json'].schema.properties).toHaveProperty('expected_rev');

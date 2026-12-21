@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { ZodType } from 'zod';
 import { listOps } from '../../src/ops/registry.js';
 import { ERROR_CODES, ERROR_HTTP } from '../../src/ops/errors.js';
+import { SECRET_REST_OPS } from '../helpers/secret-ops.js';
 
 const HIDDEN = { space: 'proj-beta', paths: ['a.md'], docIds: ['01JZZZZZZZZZZZZZZZZZZZZZZZ'], proposalIds: ['01JZZZZZZZZZZZZZZZZZZZZZZY'], queries: ['zq'] };
 
@@ -41,14 +42,17 @@ describe('operation registry', () => {
       expect(['admin', 'superadmin']).toContain(op.requires);
       expect(op.effect).toBe('admin');
     }
-    // Every write is idempotent (request_id replay) unless it explicitly opts out with `replay: false`.
-    if (op.effect === 'write') expect(op.idempotent, op.name).toBe(op.replay !== false);
+    // Every write is idempotent (request_id replay) unless it explicitly opts out with `replay: false` or is an
+    // ephemeral secret channel op (1.25).
+    if (op.effect === 'write') expect(op.idempotent, op.name).toBe(op.replay !== false && op.ephemeral !== true);
     else expect(op.replay, op.name).toBeUndefined();
   });
 
   it('space_pin is the only write that opts out of request_id replay, and it takes no request_id', () => {
     expect(ops.filter((o) => o.replay === false).map((o) => o.name)).toEqual(['space_pin']);
-    expect(ops.filter((o) => o.effect === 'write' && !o.idempotent).map((o) => o.name)).toEqual(['space_pin']);
+    expect(ops.filter((o) => o.effect === 'write' && !o.idempotent && !o.ephemeral).map((o) => o.name)).toEqual(['space_pin']);
+    // The ephemeral ones (1.25) are exactly the secret channel ops.
+    expect(ops.filter((o) => o.ephemeral).map((o) => o.name).sort()).toEqual([...SECRET_REST_OPS]);
     const pin = ops.find((o) => o.name === 'space_pin')!;
     expect(Object.keys((pin.input as unknown as { shape: Record<string, unknown> }).shape)).not.toContain('request_id');
   });

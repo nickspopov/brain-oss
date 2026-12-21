@@ -13,6 +13,7 @@ import { startBackground } from './core/janitor.js';
 import { hasSuperadmin } from './core/principals.js';
 import { createRateLimiter } from './core/ratelimit.js';
 import { WaiterMap } from './core/waiters.js';
+import { SecretChannels, sweepSecrets } from './core/secrets/channels.js';
 import { ensureSecretKey } from './core/secretkey.js';
 import { ensureSearchIndex } from './core/search/index.js';
 import { authenticateSession, changeOwnPassword, login, logout, SESSION_COOKIE } from './core/sessions.js';
@@ -69,6 +70,7 @@ export function openCore(config: Config, opts: AppOptions = {}): Core {
     events: createEventBus(),
     orient: createOrientTracker(() => now()),
     waiters: new WaiterMap(config.limits.inboxWaiters),
+    secrets: new SecretChannels(),
   };
   // Search index for the current tokenizer version.
   if (ensureSearchIndex(core)) core.log.info('search index rebuilt');
@@ -110,6 +112,9 @@ export function createApp(config: Config, opts: AppOptions = {}): App {
     owner: config.owner,
   });
   const stopBackground = config.background ? startBackground(core, { readOps: readOpNames() }) : async () => {};
+  // Secret channels expire on their own clock even without traffic: the ciphertext leaves memory at the TTL.
+  const secretSweep = setInterval(() => sweepSecrets(core), 15_000);
+  secretSweep.unref();
   // server.close() closes idle keep-alive sockets once, at its start. A response still being sent
   // then (a download the client has already read to content-length) leaves its socket idle afterwards,
   // and close waited for keepAliveTimeout (72 s) — flaky test hooks, slow shutdown. While closing,
@@ -127,6 +132,8 @@ export function createApp(config: Config, opts: AppOptions = {}): App {
     async close() {
       // Parked waits first: the HTTP server waits for open requests before it closes.
       core.waiters.closeAll();
+      clearInterval(secretSweep);
+      core.secrets.closeAll();
       closing = true;
       await server.close();
       await stopBackground();

@@ -7,6 +7,7 @@ import { connectAgent, textOf, tool, type Connected } from '../helpers/clients/s
 import { makeClient } from '../helpers/clients/index.js';
 import { buildWorld, type World } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
+import { SECRET_REST_OPS } from '../helpers/secret-ops.js';
 
 /** Operations a plain agent could call by name before 1.20 and no longer can. */
 const OUTSIDE = ['spaces', 'diff', 'changes', 'export', 'propose', 'restore', 'proposal_list'];
@@ -76,14 +77,14 @@ describe('REST', () => {
     }
   });
 
-  it('OpenAPI lists exactly the set (REST-exposed core)', async () => {
+  it('OpenAPI lists exactly the set (REST-exposed core, plus the secret channel ops of 1.25)', async () => {
     const res = await fetch(`${h.url}/api/v1/openapi.json`, { headers: { authorization: `Bearer ${w.tokens.alphabot}` } });
     const doc = (await res.json()) as { paths: Record<string, unknown> };
     const ops = Object.keys(doc.paths)
       .filter((p) => p.startsWith('/api/v1/ops/'))
       .map((p) => p.slice('/api/v1/ops/'.length))
       .sort();
-    expect(ops).toEqual([...CORE_TOOLS].sort());
+    expect(ops).toEqual([...CORE_TOOLS, ...SECRET_REST_OPS].sort());
   });
 
   it('the inbox route and byte routes are not operations: GET /api/v1/inbox still answers an agent', async () => {

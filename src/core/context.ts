@@ -5,6 +5,7 @@ import type { Db } from '../db/open.js';
 import type { EventBus } from './events.js';
 import type { OrientTracker } from './orient.js';
 import type { RateLimiter } from './ratelimit.js';
+import type { SecretChannels } from './secrets/channels.js';
 import type { WaiterMap } from './waiters.js';
 
 export type Clock = () => number;
@@ -35,6 +36,8 @@ export interface Core {
   orient: OrientTracker;
   /** Parked waits for mail: GET /api/v1/inbox?wait and handoff_wait. */
   waiters: WaiterMap;
+  /** Secret channels (contract 1.25): in process memory only, lost on restart. */
+  secrets: SecretChannels;
 }
 
 export type { Logger };

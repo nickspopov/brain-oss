@@ -17,6 +17,18 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
   followed (exit 3). See [docs/cli.md](docs/cli.md).
 - The audit records REST calls of the client CLI (header `X-Brain-Client: cli/<version>` with a bearer token) with
   route `cli`.
+- **Secret channels (server, contract 1.25).** `secret_open`, `secret_get`, `secret_list`, `secret_send`,
+  `secret_wait`, `secret_ack` and `secret_cancel` (REST only): a receiver asks exactly one sender for named secrets,
+  sealed in the sender's client with HPKE for the receiver's one-time key. Brain keeps the names, the public key and
+  the ciphertext in memory only, until the receiver acks or the request expires (60–3600 s); a restart drops every
+  channel. Who may exchange: both must be able to mail each other (`handoff_recipients` in both directions), checked
+  at open, at send and on every read and wait; when that stops holding the channel closes for both. The sender
+  restates the receiver and the names, and the server compares them with the request. Waits, acks and the receiver's
+  cancel work only with the token that opened the channel. Names follow one strict rule (`^[A-Z_][A-Z0-9_]{0,63}$`,
+  no reserved environment names, nothing that looks like a key). These operations are `ephemeral`: no `request_id`,
+  no idempotency row and no generic audit row; each state change writes one metadata-only audit row (names, parties,
+  outcome as the receiver's claim), never values or ciphertext. Every principal has them, externals and Guests
+  included; MCP does not list them.
 
 ### Upgrading
 

@@ -34,6 +34,7 @@ import { conversationsMatrix } from '../helpers/matrix-conversations.js';
 import { digestMatrix } from '../helpers/matrix-digest.js';
 import { handoffMatrix } from '../helpers/matrix-handoff.js';
 import { w2Matrix } from '../helpers/matrix-w2.js';
+import { SECRET_REST_OPS } from '../helpers/secret-ops.js';
 
 const MIN = 60 * 1000;
 const DAY = 24 * 60 * MIN;
@@ -251,7 +252,8 @@ describe('the §9.4 world, checked through 1.20 operations', () => {
     const r = await fetch(`${h.url}/api/v1/openapi.json`, { headers: { authorization: `Bearer ${u.tokens['bob-helper']}` } });
     const d = (await r.json()) as { paths: Record<string, { post?: { operationId: string } }> };
     const tools = Object.keys(d.paths).filter((k) => k.startsWith('/api/v1/ops/'));
-    expect(tools.length).toBe(19);
+    // 1.25: 19 plus the secret channel ops (every principal).
+    expect(tools.length).toBe(19 + SECRET_REST_OPS.length);
     for (const op of REGISTERED_HERE) {
       expect(hasOp(op), op).toBe(true);
       expect(getOp(op)!.requires, op).toBe('human');
@@ -266,7 +268,7 @@ describe('the §9.4 world, checked through 1.20 operations', () => {
     const p = u.principals['bob-helper'];
     const caller = { principal: { id: p.id, name: p.name, kind: 'agent' as const, role: p.role, trust: p.trust, admin: false }, via: 'rest' as const, ip: null };
     const tools = callerOps({ ...contextFor(h.core, caller.principal), caller }).map((o) => o.name);
-    expect(tools.length).toBe(19);
+    expect(tools.length).toBe(19 + SECRET_REST_OPS.length);
     for (const name of W3_OPS) {
       const op = getOp(name);
       expect(op, name).toBeDefined();
@@ -285,8 +287,8 @@ describe('the §9.4 world, checked through 1.20 operations', () => {
     const ops = Object.keys(((await res.json()) as { paths: Record<string, unknown> }).paths)
       .filter((p) => p.startsWith('/api/v1/ops/'))
       .map((p) => p.slice('/api/v1/ops/'.length));
-    expect(ops).toHaveLength(19);
-    expect(ops.sort()).toEqual([...CORE_TOOLS].sort());
+    expect(ops).toHaveLength(19 + SECRET_REST_OPS.length);
+    expect(ops.sort()).toEqual([...CORE_TOOLS, ...SECRET_REST_OPS].sort());
     for (const op of W2_OPS) expect(ops, op).not.toContain(op);
   });
 });

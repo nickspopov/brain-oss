@@ -214,6 +214,8 @@ export function usableBy(ctx: OpContext, ops: AnyOp[]): AnyOp[] {
   const onlyInbox = messageOnly(ctx);
   let guestOnlyCaller: boolean | undefined;
   return ops.filter((op) => {
+    // Secret channels are for every principal (externals and Guests included): the pair rule decides each call.
+    if (op.ephemeral) return true;
     if (op.name.startsWith('handoff_')) return handoff;
     if (onlyInbox && !EXTERNAL_SURFACE.has(op.name)) return false;
     if (op.peopleOnlyUi && (guestOnlyCaller ??= guestOnly(ctx))) return false;
@@ -232,7 +234,7 @@ export function callerOps(ctx: OpContext): AnyOp[] {
   const p = ctx.caller.principal;
   if (p.kind !== 'agent' || hasAdminCapability(p) || messageOnly(ctx)) return usable;
   const curator = isCuratorMember(ctx.snapshot, p.id);
-  return usable.filter((op) => CORE_TOOLS.has(op.name) || (curator && CURATOR_TOOLS.has(op.name)));
+  return usable.filter((op) => CORE_TOOLS.has(op.name) || op.ephemeral === true || (curator && CURATOR_TOOLS.has(op.name)));
 }
 
 export type { Caller };

@@ -25,6 +25,7 @@ import { RANDOM_ID } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
 import { digestMatrix } from '../helpers/matrix-digest.js';
 import { buildUiWorld, missingShape, type UiName, type UiSpace, type UiWorld, type WMsg } from '../helpers/uiworld.js';
+import { SECRET_REST_OPS } from '../helpers/secret-ops.js';
 
 const TZ = 'Europe/Berlin';
 const MIN = 60 * 1000;
@@ -111,9 +112,10 @@ describe('the op', () => {
     const token = u.tokens['bob-helper'];
     const r = await fetch(`${h.url}/api/v1/openapi.json`, { headers: { authorization: `Bearer ${token}` } });
     const rest = Object.keys(((await r.json()) as { paths: Record<string, unknown> }).paths).filter((k) => k.startsWith('/api/v1/ops/'));
-    expect(rest).toHaveLength(19);
+    // 1.25: plus the secret channel ops (REST only, every principal).
+    expect(rest).toHaveLength(19 + SECRET_REST_OPS.length);
     expect(rest).not.toContain('/api/v1/ops/digest');
-    expect(rest.map((k) => k.slice('/api/v1/ops/'.length)).sort()).toEqual(REST_120);
+    expect(rest.map((k) => k.slice('/api/v1/ops/'.length)).sort()).toEqual([...REST_120, ...SECRET_REST_OPS].sort());
     const transport = new StreamableHTTPClientTransport(new URL(`${h.url}/mcp/v1`), { requestInit: { headers: { authorization: `Bearer ${token}` } } });
     const c = new SdkClient({ name: 'brain-test', version: '0.0.0' });
     await c.connect(transport);

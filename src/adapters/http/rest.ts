@@ -63,6 +63,9 @@ export function registerRest(app: FastifyInstance, deps: AuthDeps & { executor: 
         : undefined;
     // Operation answers are per caller and may carry a secret shown once (a token, a Connect-agent bundle).
     reply.header('cache-control', 'no-store');
+    // The client going away releases a parked wait (handoff_wait, secret_wait) at once.
+    const abort = new AbortController();
+    reply.raw.on('close', () => abort.abort());
     const res = await deps.executor.execute(name, body ?? {}, {
       principal: auth.principal,
       tokenId: auth.tokenId,
@@ -71,6 +74,7 @@ export function registerRest(app: FastifyInstance, deps: AuthDeps & { executor: 
       route: routeOf(auth, req.headers['x-brain-client']),
       ip: req.ip ?? null,
       requestId,
+      signal: abort.signal,
     });
     if (res.ok) return sendOk(reply, res.result, res.handoff);
     return sendError(reply, res.status, res.error);
