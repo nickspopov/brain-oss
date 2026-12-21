@@ -6,11 +6,17 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-21
+
+Contract 1.24 → 1.25 (additive: the `secret_*` operations, `kind` on their parties, OpenAPI `x-brain-*` fields and the
+`X-Brain-Render: text` request header). The database is unchanged, no migration. Secret channels live in process
+memory only, so a restart drops any open request.
+
 ### Added
 
 - **Client CLI `brain`** (`cli/`, its own package). One file, `brain.mjs`, attached to each GitHub release with a
   checksum and a GitHub artifact attestation (`gh attestation verify brain.mjs -R nickspopov/brain-oss`); Node.js 22,
-  nothing to install. This release has `login`, `logout`, `whoami`, `help` and `--version`, with profiles (origin, token,
+  nothing to install. It has `login`, `logout`, `whoami`, `help` and `--version`, with profiles (origin, token,
   extra header names) kept in the OS keystore (`secret-tool` on Linux) or in a `0600` credentials file, and
   `BRAIN_URL`/`BRAIN_TOKEN`/`BRAIN_HEADERS` as for `brain-mcp`. The token is read from stdin or a hidden prompt, never
   from the command line; requests go only to the profile's https origin (http only on loopback), and a redirect is never
@@ -61,11 +67,18 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
   own (4 cancelled or declined, 5 sink, 6 decrypt or names, 7 installed but not confirmed, 8 channel lost or server
   unreachable, 9 expired): see [docs/cli.md](docs/cli.md#secret-channels-brain-secret).
 
+### Fixed
+
+- Secret request ids never start with `-` (found before release: 1 in 64 ids was read as an option by
+  `brain secret send`).
+
 ### Upgrading
 
 - The admin CLI's `bin` entry is renamed from `brain` to **`brain-admin`** (same program, `dist/src/cli.js`), so that
   `brain` is the client CLI. If you used `npm link`, run it again and call `brain-admin …` where you called `brain …`.
-  `node dist/src/cli.js …` in the container and `npm run brain -- …` in a checkout are unchanged.
+  `node dist/src/cli.js …` in the container and `npm run brain -- …` in a checkout are unchanged. Operator texts
+  (`admin_purge`, the spaces migration preview, the deploy README) now name `brain-admin`.
+- Secret values: single-line only in this release; multi-line values (PEM, JSON keys) are planned.
 
 ## [0.5.3] - 2026-12-11
 
@@ -315,7 +328,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/nickspopov/brain-oss/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/nickspopov/brain-oss/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/nickspopov/brain-oss/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/nickspopov/brain-oss/compare/v0.5.0...v0.5.1

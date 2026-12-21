@@ -109,7 +109,7 @@ docker compose exec brain node dist/src/cli.js doctor   # exit 0 and "doctor: ok
 
 ## Backup (cron)
 
-`brain backup --out <file>` writes a consistent tar (SQLite online backup of `brain.db`, `secret.key`,
+`brain-admin backup --out <file>` writes a consistent tar (SQLite online backup of `brain.db`, `secret.key`,
 `blobs/`). It needs a real file path (no `-` for stdout), so `backup.sh` writes it into the volume's `tmp/`,
 streams it out with `docker compose exec -T brain cat`, checks it lists `brain.db` and `secret.key`, deletes the
 copy in the volume and prunes files older than `KEEP_DAYS` (14):
@@ -134,8 +134,8 @@ format.
 
 ## Restore from a backup tar
 
-A `brain backup` tar is restored by unpacking it into an **empty** data volume (there is no `restore`
-command; `brain import` is a different thing — it imports a space *export* archive, see below). Keep a copy of the
+A `brain-admin backup` tar is restored by unpacking it into an **empty** data volume (there is no `restore`
+command; `brain-admin import` is a different thing — it imports a space *export* archive, see below). Keep a copy of the
 current data first, so a wrong or damaged backup cannot leave you with nothing:
 
 ```sh
@@ -157,7 +157,7 @@ If `doctor` fails, put the old data back the same way from `brain-before-restore
 Deleting the old contents before unpacking matters: a leftover `brain.db-wal` from the old database would be
 replayed on top of the restored one. Migrations newer than the backup run on start (the schema only moves forward).
 
-Space **export** archives (`brain export`, UI export) are imported as a new space:
+Space **export** archives (`brain-admin export`, UI export) are imported as a new space:
 
 ```sh
 docker compose run --rm --no-deps -v "$PWD/notes.tar.gz:/in.tar.gz:ro" brain \
