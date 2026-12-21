@@ -525,6 +525,45 @@ describe('secret channel: states, replay, failure (§3.4)', () => {
   });
 });
 
+describe('secret channel: malformed input keeps no caller text', () => {
+  it('an unknown key (a mis-pasted secret as a property name) is in no response, audit row, DB/WAL file or log line', async () => {
+    const { r, s } = await setup();
+    // Identifier-shaped, so the generic validator would have named it (KEY_RE).
+    const keyCanary = `zqkey${tag}`;
+    const o = await open(r);
+    const inputs: [Client, string, Record<string, unknown>][] = [
+      [r, 'secret_open', { pubkey: key(), names: ['A_KEY'], sender: 'betabot', [keyCanary]: 'x' }],
+      [s, 'secret_send', { channel_id: o.channel_id, receiver: 'alphabot', names: [NAME, 'STRIPE_WEBHOOK_SECRET'], ...sealed(), [keyCanary]: 1 }],
+      [r, 'secret_wait', { channel_id: o.channel_id, wait_seconds: 0, [keyCanary]: true }],
+      [r, 'secret_ack', { channel_id: o.channel_id, outcome: 'installed', [keyCanary]: null }],
+      [r, 'secret_get', { channel_id: o.channel_id, [keyCanary]: 'x' }],
+      [r, 'secret_list', { [keyCanary]: 'x' }],
+      [r, 'secret_cancel', { channel_id: o.channel_id, [keyCanary]: 'x' }],
+    ];
+    for (const [c, op, input] of inputs) {
+      const res = await c.raw(op, input);
+      expect([op, code(res)]).toEqual([op, 'invalid_input']);
+      expect(res.text.includes(keyCanary), op).toBe(false);
+      expect(res.body.ok ? null : res.body.error.details).toEqual({ issues: [{ path: 'input', message: 'unknown field' }] });
+    }
+    // Schema-owned problems are still named, next to the fixed unknown-field issue.
+    const mixed = await r.raw('secret_open', { pubkey: 'short', names: ['A_KEY'], sender: 'betabot', [keyCanary]: 'x' });
+    expect(mixed.body.ok ? null : mixed.body.error.details).toEqual({ issues: [{ path: 'pubkey', message: 'has an invalid format' }, { path: 'input', message: 'unknown field' }] });
+    expect(mixed.text.includes(keyCanary)).toBe(false);
+    const audit = JSON.stringify(h.core.db.prepare("SELECT detail FROM audit").all());
+    expect(audit.includes(keyCanary)).toBe(false);
+    expect(h.core.db.prepare("SELECT detail FROM audit WHERE op = 'secret_open' AND outcome = 'invalid_input'").all().map((x) => JSON.parse((x as { detail: string }).detail).fields)).toEqual([['input'], ['pubkey', 'input']]);
+    h.core.db.pragma('wal_checkpoint(PASSIVE)');
+    const disk = fs.readdirSync(h.dataDir).filter((f) => f.startsWith('brain.db')).map((f) => fs.readFileSync(path.join(h.dataDir, f)).toString('latin1')).join('\n');
+    expect(disk.includes(keyCanary)).toBe(false);
+    expect(h.logs.join('').includes(keyCanary)).toBe(false);
+    // Positive control: the same key on a non-ephemeral op is still named (behaviour outside secret_* unchanged), so the
+    // checks above can see it.
+    const plain = await r.raw('whoami', { [keyCanary]: 'x' });
+    expect(plain.text.includes(keyCanary)).toBe(true);
+  });
+});
+
 describe('channel ids', () => {
   it('never start with a dash (the id is a positional CLI argument); 22 base64url characters', async () => {
     const { newChannelId } = await import('../../src/core/secrets/channels.js');

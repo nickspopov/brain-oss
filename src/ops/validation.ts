@@ -130,3 +130,25 @@ function valueAt(input: unknown, path: readonly PropertyKey[]): unknown {
   }
   return cur;
 }
+
+/**
+ * Issues that name only what the schema owns (contract 1.25, ephemeral ops): a path is kept when its first segment is a
+ * field of the object schema and every further segment is an array index; anything else — an undeclared key, which is
+ * caller text and may be a mis-pasted secret — becomes the fixed `{ path: 'input', message: 'unknown field' }`, once.
+ */
+export function schemaOwnedIssues(schema: z.ZodType, issues: readonly Issue[]): Issue[] {
+  const s = unwrap(schema);
+  const fields = s instanceof z.ZodObject ? new Set(Object.keys(s.shape as Record<string, unknown>)) : new Set<string>();
+  const out: Issue[] = [];
+  let unknown = false;
+  for (const i of issues) {
+    const [first, ...rest] = i.path === '' ? [] : i.path.split('.');
+    const owned = i.path === '' || (first !== undefined && fields.has(first) && rest.every((seg) => /^\d{1,4}$/.test(seg)));
+    if (owned && i.message !== 'unknown field') out.push(i);
+    else if (!unknown) {
+      unknown = true;
+      out.push({ path: 'input', message: 'unknown field' });
+    }
+  }
+  return out;
+}
