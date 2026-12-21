@@ -96,6 +96,10 @@ export function registerFiles(app: FastifyInstance, deps: FilesDeps): void {
         return false;
       }
       const bytes = Number(declared);
+      if (!Number.isSafeInteger(bytes) || bytes < 0) {
+        refuse(req, reply, auth, 'file_upload', new OpError('invalid_input', { issues: [{ path: 'content-length', message: 'Content-Length is required.' }] }));
+        return false;
+      }
       if (bytes > deps.maxFileBytes) {
         // As the body parser's own 413: not an operation call, no audit row.
         sendCode(reply, 'too_large', { limit: deps.maxFileBytes });

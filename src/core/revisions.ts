@@ -3,7 +3,7 @@
 import { boundedPatch, lineStat } from './textdiff.js';
 import { blobSource, readBlob, readSourcePrefix, type BlobSource } from './blobs.js';
 import { classifyCached, inlineAllowed, parseRange, type Classification } from './media.js';
-import { sliceUtf8 } from './content.js';
+import { sliceUtf8, textMime } from './content.js';
 import { docInfo, revInfo, type DocInfoOut, type RevInfoOut } from './docview.js';
 import { invalidInput, notFound, OpError } from './errors.js';
 import { parseText, sectionOf, summaryOf, type Heading } from './frontmatter.js';
@@ -139,7 +139,7 @@ export interface RawBody {
   body: BlobSource;
   /** Class of this revision's bytes from offset 0, also for a Range; decides inline serving. */
   media: Classification;
-  /** MIME of the document; served only as an attachment with nosniff. */
+  /** Attachment type, from this revision's bytes (files) or the path (text); served only as an attachment with nosniff. */
   mime: string;
   /** File name for Content-Disposition (the last path segment). */
   filename: string;
@@ -172,7 +172,8 @@ export function rawBody(ctx: AccessContext, input: RawInput): RawBody {
     size: body.size,
     body,
     media,
-    mime: access.doc.kind === 'text' ? `${access.doc.mime}; charset=utf-8` : access.doc.mime,
+    // The attachment type also comes from these bytes, never from the stored MIME (it may describe another revision).
+    mime: access.doc.kind === 'text' ? `${textMime(access.doc.path)}; charset=utf-8` : media.mime,
     filename: access.doc.path.split('/').pop() ?? 'document',
     ...(range !== undefined ? { range } : {}),
   };

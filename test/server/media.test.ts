@@ -186,6 +186,10 @@ describe('media serving, BRAIN_PDF_INLINE=1', () => {
     expect(old.body.equals(png(5, 7))).toBe(true);
     const head = await raw(bin, '?rev=2&inline=1');
     expect(head.headers['content-security-policy']).toBe(PDF_CSP);
+    // The attachment answer of rev 1 is typed by rev 1's bytes too, not by the head's stored application/pdf.
+    const oldAttachment = await raw(bin, '?rev=1');
+    expect(oldAttachment.headers['content-type']).toBe('image/png');
+    expect(oldAttachment.headers['content-disposition']).toMatch(/^attachment; /);
 
     // rev 1 static HTML, rev 2 scripted, rev 3 PNG bytes: each answer follows its own revision.
     const page = await put('m/page.html', Buffer.from(STATIC_HTML));
@@ -221,7 +225,7 @@ describe('media serving, BRAIN_PDF_INLINE=1', () => {
     expect(imp.status, await imp.clone().text()).toBe(200);
     const alice = s.w.tokens.alice;
     const idOf = async (path: string) => (await s.w.client('alice').call<{ doc: { id: string; mime: string } }>('read', { space: 'imp', path, format: 'meta' })).doc;
-    const want = { 'pic.png': ['image', 'image/png', SANDBOX_CSP("'none'")], 'page.html': ['html', 'text/html; charset=utf-8', SANDBOX_CSP("'self'")], 'x.bin': ['none', 'application/pdf', ATTACHMENT_CSP] } as const;
+    const want = { 'pic.png': ['image', 'image/png', SANDBOX_CSP("'none'")], 'page.html': ['html', 'text/html; charset=utf-8', SANDBOX_CSP("'self'")], 'x.bin': ['none', 'application/octet-stream', ATTACHMENT_CSP] } as const;
     for (const [path, [cls, type, csp]] of Object.entries(want)) {
       const doc = await idOf(path);
       expect(doc.mime, path).toBe('application/pdf'); // display metadata as imported

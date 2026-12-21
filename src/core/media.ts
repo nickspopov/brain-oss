@@ -268,7 +268,7 @@ export interface PolicyInput {
   inline: boolean;
   pdfInline: boolean;
   filename: string;
-  /** Content-Type of the attachment answer (the stored MIME: harmless as an attachment with nosniff and sandbox). */
+  /** Content-Type of the attachment answer: derived from the same revision's bytes (files) or its path (text). */
   attachmentType: string;
 }
 
