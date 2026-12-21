@@ -67,6 +67,11 @@ memory only, so a restart drops any open request.
   own (4 cancelled or declined, 5 sink, 6 decrypt or names, 7 installed but not confirmed, 8 channel lost or server
   unreachable, 9 expired): see [docs/cli.md](docs/cli.md#secret-channels-brain-secret).
 
+### Fixed
+
+- Secret request ids never start with `-` (found before release: 1 in 64 ids was read as an option by
+  `brain secret send`).
+
 ### Upgrading
 
 - The admin CLI's `bin` entry is renamed from `brain` to **`brain-admin`** (same program, `dist/src/cli.js`), so that
