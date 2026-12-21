@@ -4,8 +4,8 @@
 (≥ 22.22) with no dependencies to install. It talks to the server's REST API (`POST /api/v1/ops/{name}`) with a token, like
 any other client; the server decides what the token may do.
 
-This release has the skeleton: `login`, `logout`, `whoami`, `help`, `--version`. Later releases add the operations and
-secret channels.
+It has `login`, `logout`, `whoami`, `help`, `--version`, and generic commands for the operations of your token: the
+same set an MCP client sees (`brain ops`), called by name (`brain <op>`, `brain call`).
 
 The admin CLI that runs on the server host (create the superadmin, issue tokens, backups) is a different program:
 `brain-admin` (`node dist/src/cli.js` in the container).
@@ -80,15 +80,66 @@ Where the token is kept:
 `BRAIN_URL` or `BRAIN_HEADERS` without `BRAIN_TOKEN` is an error, so headers meant for one server never go to a profile's
 server. Errors about these variables name the variable or the header, never a value.
 
+## Operations
+
+The operations come from the server, per token: `brain` reads your OpenAPI document (`/api/v1/openapi.json`) and calls
+`POST /api/v1/ops/{name}`. Built-in commands (`login`, `logout`, `whoami`, `help`, `ops`, `call`, and `secret`, `file`)
+always win over an operation of the same name.
+
+```sh
+brain ops                                   # what MCP tools/list shows for this token
+brain ops --all                             # plus REST-only operations, labelled [rest]
+brain read --id 01J…                        # the text an MCP client would get
+brain write --space notes --path todo.md --content "$(cat todo.md)" --expected_rev 0 --message 'start'
+brain search --query 'deploy' --json        # the REST envelope instead of the text
+brain call handoff_send --input msg.json    # the input as a JSON object from a file, or - for stdin
+brain read --help                           # description and flags of one operation
+```
+
+- **`brain ops [--all] [--json]`** lists exactly what MCP `tools/list` lists for the same token (the operations whose
+  `x-brain-adapters` include `mcp`); `--all` adds the REST-only ones, labelled `[rest]`. `[not callable here]` marks the
+  ones refused below. `--json` prints `name`, `summary`, `adapters`, `rest_only` and `callable` per operation.
+- **`brain <op> [flags]`**: one flag per top-level input field, named exactly like the field (`--expected_rev`):
+  `--<field> <value>` for strings and numbers, `--<field>` / `--no-<field>` for booleans, and `--<field>-json <JSON>`
+  for any field (objects, arrays, `null`, unions; it is the only form for those and for fields named `json`, `profile`,
+  `help` or `input`). Flags and values are not otherwise interpreted.
+- **`brain call <op> --input <file.json|->`**: the whole input as one JSON object.
+- An operation outside your token's set answers `not_found`, as over MCP; nothing is sent.
+
+**Output.** By default `brain` asks for the server-rendered text (`X-Brain-Render: text`): the same text blocks MCP
+`tools/call` returns for that call, with notes, orientation and inbox lines and the `BEGIN … <nonce>` envelopes around
+stored data, printed with a blank line between blocks. Control characters except newline and tab are removed, as for
+everything `brain` prints. `--json` prints the REST envelope (`{"ok": true, "result": …}`) instead. Errors print
+`<code>: <message>` with exit 1.
+
+**Not callable generically** (exit 2 with a fixed message; nothing that carries input is sent):
+
+- operations whose answer is a credential: those marked `x-brain-credential` in OpenAPI, plus `admin_token_issue`,
+  `admin_agent_connect`, `admin_webhook_create` and `admin_webhook_update` in any case. Use the web UI;
+- any input that sets a field marked `x-brain-sensitive` (today `password` of `admin_principal_create` and
+  `admin_principal_update`), from a flag or from `--input`: a key with that name at any depth and in any letter case
+  is refused. Passwords are set in the web UI, never on a command line or in a file;
+- every `secret_*` operation: use `brain secret`, which does the encryption. These are refused before anything is sent.
+
+The file routes (raw documents, uploads, exports) are not generic operations: their paths are never taken from discovery.
+
+### Render mode (`X-Brain-Render: text`)
+
+For other clients: `POST /api/v1/ops/{name}` with the header `X-Brain-Render: text` answers
+`{"ok": true, "content": [{"type": "text", "text": "…"}, …]}`, the `content` of the MCP `tools/call` result for the same
+call (built by the same code), with `Cache-Control: no-store`. Errors keep the error envelope. Any other value of the
+header is `invalid_input`. The `secret_*` operations ignore the header and answer the plain envelope. Orientation notes
+are shown once per token, as over MCP; render calls and MCP calls with the same token share that state.
+
 ## Exit codes
 
 | Code | Meaning |
 | --- | --- |
 | 0 | ok |
 | 1 | the operation answered with an error (the message is printed) |
-| 2 | usage: wrong arguments, a refused URL, bad input on stdin, an unsafe credentials file |
+| 2 | usage: wrong arguments, a refused URL, bad input on stdin, an unsafe credentials file, an operation or input refused above |
 | 3 | not authenticated (wrong, revoked or expired token; no profile), or the server answered with a redirect |
-| 4 | unreachable, timed out (30 s), HTTP 5xx or 429, or an answer that is not from Brain: try again later |
+| 4 | unreachable, timed out (30 s; 70 s for operation calls, as `handoff_wait` parks up to 50 s), HTTP 5xx or 429, or an answer that is not from Brain: try again later |
 
 ## Security notes
 

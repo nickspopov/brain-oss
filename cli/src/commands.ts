@@ -1,6 +1,8 @@
-// Built-in commands. A later phase adds generic operation calls; built-ins win over any operation name.
+// Built-in commands, then generic operation calls (generic/); built-ins win over any operation name.
 import { parseArgs, type ParseArgsConfig } from 'node:util';
 import { CliError, EXIT, usageError } from './exit.js';
+import { CALL_USAGE, callCommand, OP_USAGE, OPS_USAGE, opsCommand, runOp } from './generic/commands.js';
+import { OP_NAME_RE } from './generic/discovery.js';
 import { checkHeaderNames, checkHeaderValue } from './headers.js';
 import { callOp, type Target } from './http.js';
 import { parseOrigin } from './origin.js';
@@ -91,6 +93,7 @@ async function whoami(args: string[], env: Env): Promise<number> {
 
 export function helpText(): string {
   const lines = Object.values(COMMANDS).map((c) => `  ${c.usage}\n      ${c.summary}\n`);
+  lines.push(`  ${OP_USAGE}\n      call an operation; brain <op> --help lists its flags\n`);
   return (
     `usage: brain <command> [options]   (brain ${VERSION})\n\n${lines.join('')}  brain --version\n\n` +
     'Environment: BRAIN_TOKEN (with BRAIN_URL and BRAIN_HEADERS) overrides profiles.\n' +
@@ -113,7 +116,12 @@ export const COMMANDS: Record<string, Command> = {
   logout: { usage: 'brain logout [--profile <name>]', summary: 'remove a saved profile from this machine', run: logout },
   whoami: { usage: 'brain whoami [--profile <name>] [--json]', summary: 'who the token belongs to', run: whoami },
   help: { usage: 'brain help', summary: 'this text', run: help },
+  ops: { usage: OPS_USAGE, summary: 'the operations of this token, as MCP lists them; --all adds REST-only ones ([rest])', run: opsCommand },
+  call: { usage: CALL_USAGE, summary: 'call an operation with a JSON input from a file or stdin (-)', run: callCommand },
 };
+
+/** Names that are never operation calls, registered or not (built-ins of this or a later version). */
+const BUILTIN_NAMES: ReadonlySet<string> = new Set(['login', 'logout', 'whoami', 'help', 'secret', 'file', 'ops', 'call']);
 
 export async function main(argv: string[], env: Env): Promise<number> {
   const [cmd, ...rest] = argv;
@@ -127,6 +135,7 @@ export async function main(argv: string[], env: Env): Promise<number> {
     return EXIT.usage;
   }
   const command = Object.hasOwn(COMMANDS, cmd) ? COMMANDS[cmd] : undefined;
-  if (!command) throw new CliError(EXIT.usage, 'unknown command; see brain help');
-  return command.run(rest, env);
+  if (command) return command.run(rest, env);
+  if (BUILTIN_NAMES.has(cmd) || !OP_NAME_RE.test(cmd)) throw new CliError(EXIT.usage, 'unknown command; see brain help');
+  return runOp(cmd, rest, env);
 }

@@ -5,7 +5,7 @@ import { usageError } from './exit.js';
 const NAME_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 /** Set by the CLI itself; an extra header may not replace them. */
-const RESERVED = new Set(['authorization', 'x-brain-client', 'content-type', 'content-length', 'host', 'accept']);
+const RESERVED = new Set(['authorization', 'x-brain-client', 'x-brain-render', 'content-type', 'content-length', 'host', 'accept']);
 
 /** Checks a header name; `source` is `BRAIN_HEADERS` or `--header`. */
 export function checkHeaderName(name: string, source: string): void {

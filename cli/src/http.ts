@@ -67,38 +67,63 @@ export function classify(status: number, text: string): OpAnswer | CliError {
   return new CliError(EXIT.opError, `${error.code}: ${error.message}`);
 }
 
+export interface CallOptions {
+  timeoutMs?: number;
+  /** Ask for the MCP text (`X-Brain-Render: text`): a success envelope then carries `content` instead of `result`. */
+  render?: boolean;
+}
+
 /** Calls one operation. Redirects are never followed; errors carry fixed texts only. */
-export async function callOp(target: Target, op: string, input: unknown, opts: { timeoutMs?: number } = {}): Promise<OpAnswer> {
-  const url = new URL(`/api/v1/ops/${encodeURIComponent(op)}`, target.origin);
+export async function callOp(target: Target, op: string, input: unknown, opts: CallOptions = {}): Promise<OpAnswer> {
+  const res = await send(target, 'POST', `/api/v1/ops/${encodeURIComponent(op)}`, JSON.stringify(input), opts.render ? { 'x-brain-render': 'text' } : {}, opts.timeoutMs);
+  const answer = classify(res.status, res.text);
+  if (answer instanceof CliError) throw answer;
+  return answer;
+}
+
+/** GET /api/v1/openapi.json: the caller's operations. Same rules as callOp. */
+export async function getOpenApi(target: Target): Promise<Record<string, unknown>> {
+  const res = await send(target, 'GET', '/api/v1/openapi.json', undefined, {});
+  if (res.status === 200) {
+    let doc: unknown;
+    try {
+      doc = JSON.parse(res.text);
+    } catch {
+      doc = null;
+    }
+    const d = doc as { openapi?: unknown; paths?: unknown } | null;
+    if (d && typeof d === 'object' && typeof d.openapi === 'string' && d.paths && typeof d.paths === 'object') return d as Record<string, unknown>;
+  }
+  const answer = res.status === 200 ? null : classify(res.status, res.text);
+  throw answer instanceof CliError ? answer : new CliError(EXIT.unavailable, `The answer (HTTP ${res.status}) is not from Brain: check the URL and any proxy in front of it.`);
+}
+
+/** One request to the profile's origin. */
+async function send(target: Target, method: 'GET' | 'POST', path: string, body: string | undefined, extra: Record<string, string>, timeoutMs = TIMEOUT_MS): Promise<{ status: number; text: string }> {
+  const url = new URL(path, target.origin);
   if (url.origin !== target.origin) throw new CliError(EXIT.usage, 'Internal error: the request URL left the profile origin.');
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(target.headers)) headers[k] = v;
-  headers['content-type'] = 'application/json';
+  Object.assign(headers, extra);
+  if (body !== undefined) headers['content-type'] = 'application/json';
   headers.accept = 'application/json';
   headers['x-brain-client'] = CLIENT_HEADER;
   headers.authorization = `Bearer ${target.token}`;
-  const timeoutMs = opts.timeoutMs ?? TIMEOUT_MS;
-  let status: number;
-  let text: string;
   try {
     const res = await fetch(url, {
-      method: 'POST',
+      method,
       headers,
-      body: JSON.stringify(input),
+      ...(body !== undefined ? { body } : {}),
       // Never follow: fetch would forward the extra headers (CF-Access-Client-Secret) to another origin.
       redirect: 'manual',
       signal: AbortSignal.timeout(timeoutMs),
     });
     // Spec fetch hides a manual redirect as an `opaqueredirect` with status 0; Node returns the 3xx itself.
-    status = res.type === 'opaqueredirect' ? 302 : res.status;
-    text = await res.text();
+    return { status: res.type === 'opaqueredirect' ? 302 : res.status, text: await res.text() };
   } catch (err) {
     if (err instanceof Error && err.name === 'TimeoutError') {
       throw new CliError(EXIT.unavailable, `No answer from ${target.origin} within ${Math.round(timeoutMs / 1000)} s; try again later.`);
     }
     throw new CliError(EXIT.unavailable, `Cannot reach ${target.origin}; check the URL and the network.`);
   }
-  const answer = classify(status, text);
-  if (answer instanceof CliError) throw answer;
-  return answer;
 }
