@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { renderDocument, renderMarkdown, setTask } from '../src/lib/markdown';
+import { fileUrl } from '../src/api/client';
+import { MAX_EMBEDS, renderDocument, renderMarkdown, sanitize, setTask } from '../src/lib/markdown';
 
 const env = { space: 'proj-alpha', docPath: 'notes/plan.md' };
 
@@ -36,12 +37,13 @@ describe('renderMarkdown (html:false + DOMPurify)', () => {
   });
 
   it('does not load external images: they become a labelled link', () => {
-    const el = dom(renderMarkdown('![diagram](https://tracker.example/p.png) ![local](img/a.png)', env));
+    // (Before media embeds the second image was a space file, `img/a.png`; those are embedded now, see below.)
+    const el = dom(renderMarkdown('![diagram](https://tracker.example/p.png) ![cdn](//cdn.example/a.png)', env));
     expect(el.querySelector('img')).toBeNull();
     const a = el.querySelector('a.md-image-link');
     expect(a?.getAttribute('href')).toBe('https://tracker.example/p.png');
     expect(a?.getAttribute('rel')).toContain('noreferrer');
-    expect(el.textContent).toContain('[image: local]');
+    expect(el.textContent).toContain('[image: cdn]');
   });
 
   it('keeps inline data: images (allowed by CSP)', () => {
@@ -148,5 +150,92 @@ describe('task lists (GFM)', () => {
       [false, true, '1'],
     ]);
     expect(el.textContent).toContain('<input type="checkbox"');
+  });
+});
+
+describe('media embeds (files of the same space)', () => {
+  const srcs = (el: HTMLElement) => [...el.querySelectorAll('img, video')].map((m) => [m.tagName.toLowerCase(), m.getAttribute('src')]);
+
+  it('relative and /-absolute paths load through /api/v1/files of the document space, normalised and encoded', () => {
+    const el = dom(renderMarkdown('![chart](img/chart.png) ![up](../top.gif) ![root](/media/a%20b.webp) ![dot](./x/./y.png?v=2#f) ![clip](clips/demo.MP4) ![w](w.webm)', env));
+    expect(srcs(el)).toEqual([
+      ['img', '/api/v1/files/proj-alpha/notes/img/chart.png'],
+      ['img', '/api/v1/files/proj-alpha/top.gif'],
+      ['img', '/api/v1/files/proj-alpha/media/a%20b.webp'],
+      ['img', '/api/v1/files/proj-alpha/notes/x/y.png'],
+      ['video', '/api/v1/files/proj-alpha/notes/clips/demo.MP4'],
+      ['video', '/api/v1/files/proj-alpha/notes/w.webm'],
+    ]);
+    const img = el.querySelector('img')!;
+    expect(img.getAttribute('loading')).toBe('lazy');
+    expect(img.getAttribute('alt')).toBe('chart');
+    const video = el.querySelector('video')!;
+    expect([...video.attributes].map((a) => a.name).sort()).toEqual(['controls', 'preload', 'src']);
+    expect(video.getAttribute('preload')).toBe('none');
+    expect(video.textContent).toBe('clip');
+  });
+
+  it('a path that climbs out of the space root (also percent-encoded) is not loaded', () => {
+    const el = dom(renderMarkdown('![a](../../other-space/x.png) ![b](/../other-space/x.png) ![c](%2E%2E/%2E%2E/other-space/x.png) ![d](..%2F..%2Fother-space%2Fx.png)', env));
+    expect(el.querySelector('img, video')).toBeNull();
+    expect(el.textContent).toContain('[image: a]');
+    expect(el.textContent).toContain('[image: d]');
+  });
+
+  it('encoded names stay inside one segment of the file URL: no route, query or fragment can be smuggled in', () => {
+    const el = dom(renderMarkdown('![q](a%3Fx%3D1.png) ![h](a%23b.png) ![bs](..%5C..%5Cops.png) ![amp](%26%22%3C.png)', env));
+    expect(srcs(el)).toEqual([
+      ['img', '/api/v1/files/proj-alpha/notes/a%3Fx%3D1.png'],
+      ['img', '/api/v1/files/proj-alpha/notes/a%23b.png'],
+      ['img', '/api/v1/files/proj-alpha/notes/..%5C..%5Cops.png'],
+      ['img', '/api/v1/files/proj-alpha/notes/%26%22%3C.png'],
+    ]);
+  });
+
+  it('javascript:, other schemes and external addresses are never embedded', () => {
+    const el = dom(renderMarkdown('![j](javascript:alert(1)) ![v](vbscript:x) ![f](file:///etc/passwd) ![h](https://evil.example/x.mp4) ![p](//evil.example/x.png) ![t](data:text/html;base64,PHNjcmlwdD4=)', env));
+    expect(el.querySelector('img, video')).toBeNull();
+    for (const a of el.querySelectorAll('a')) expect(a.getAttribute('href') ?? '').toMatch(/^https:\/\/evil\.example\//);
+  });
+
+  it(`at most ${MAX_EMBEDS} file embeds per document load; the rest are links to the files' pages`, () => {
+    const src = Array.from({ length: MAX_EMBEDS + 3 }, (_, i) => `![f${i}](img/${i}.${i % 2 ? 'png' : 'mp4'})`).join('\n\n');
+    for (const render of [(s: string) => renderDocument(s, env).html, (s: string) => renderMarkdown(s, env)]) {
+      const el = dom(render(src));
+      expect(el.querySelectorAll('img, video')).toHaveLength(MAX_EMBEDS);
+      const rest = [...el.querySelectorAll('a.md-image-link')];
+      expect(rest.map((a) => a.getAttribute('href'))).toEqual([20, 21, 22].map((i) => `/s/proj-alpha/d/notes/img/${i}.${i % 2 ? 'png' : 'mp4'}`));
+      expect(rest[0]!.getAttribute('data-internal')).toBe('1');
+    }
+    // data: images are not file embeds and not counted.
+    expect(dom(renderMarkdown(`${src}\n\n![dot](data:image/png;base64,iVBORw0KGgo=)`, env)).querySelectorAll('img[src^="data:"]')).toHaveLength(1);
+  });
+
+  it('the sanitiser keeps media only from /api/v1/files/ (or a data: image) and a video only with src, controls, preload', () => {
+    const el = dom(
+      sanitize(
+        '<img src="/api/v1/files/s/a.png" alt="ok">' +
+          '<img src="//evil.example/a.png"><img src="/api/v1/ops/whoami"><img src="/api/v1/files//evil"><img src="https://evil.example/a.png">' +
+          '<video src="/api/v1/files/s/v.mp4" controls preload="none" autoplay muted loop poster="/api/v1/files/s/p.png" onplay="x()"></video>' +
+          '<video src="/api/v1/docs/x/raw?inline=1"></video><video src="data:image/png;base64,AA=="></video><audio src="/api/v1/files/s/a.mp3"></audio>',
+      ),
+    );
+    expect(srcs(el)).toEqual([
+      ['img', '/api/v1/files/s/a.png'],
+      ['video', '/api/v1/files/s/v.mp4'],
+    ]);
+    expect([...el.querySelector('video')!.attributes].map((a) => a.name).sort()).toEqual(['controls', 'preload', 'src']);
+    expect(el.querySelector('audio')).toBeNull();
+  });
+});
+
+describe('fileUrl', () => {
+  it('normalises the path, encodes each segment and refuses to leave the space root', () => {
+    expect(fileUrl('proj-alpha', 'a/./b//c d.png')).toBe('/api/v1/files/proj-alpha/a/b/c%20d.png');
+    expect(fileUrl('proj-alpha', 'a/../b.png')).toBe('/api/v1/files/proj-alpha/b.png');
+    expect(fileUrl('proj-alpha', '../b.png')).toBeNull();
+    expect(fileUrl('proj-alpha', 'a/../../b.png')).toBeNull();
+    expect(fileUrl('proj-alpha', '')).toBeNull();
+    expect(fileUrl('a/b', 'x?.png')).toBe('/api/v1/files/a%2Fb/x%3F.png');
   });
 });

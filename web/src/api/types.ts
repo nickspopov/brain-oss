@@ -76,6 +76,23 @@ export interface WhoamiOut {
   principal: { id: string; name: string; kind: Author['kind']; trust: Trust };
   capabilities?: string[];
   spaces: { slug: string; name: string; role: Role }[];
+  limits?: { max_doc_bytes: number; max_file_bytes: number };
+}
+
+/** How a revision's bytes may be shown (`GET /api/v1/docs/:id/media`, contract 1.26), classified from those bytes. */
+export type MediaClass = 'image' | 'svg' | 'video' | 'html' | 'html_active' | 'pdf' | 'none';
+
+export interface MediaInfo {
+  doc_id: string;
+  rev: number;
+  hash: string;
+  size: number;
+  class: MediaClass;
+  mime: string;
+  width?: number;
+  height?: number;
+  /** The server serves this revision inline (`raw?inline=1`); otherwise only as an attachment. */
+  inline: boolean;
 }
 
 /** Output of `write`, `revert`, file upload: a commit or a proposal. */

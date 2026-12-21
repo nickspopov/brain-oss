@@ -70,3 +70,8 @@
   .lib-main .sh .note{display:none}
   .tree .tr{height:var(--tap)}
 }
+.drop-zone{position:relative}
+.drop-zone.over{outline:1px dashed var(--accent);outline-offset:calc(-1 * var(--s2));border-radius:var(--r-lg)}
+.drop-hint{position:sticky;top:var(--s2);z-index:2;margin-bottom:var(--s4);padding:var(--s3) var(--s4);border-radius:var(--r-md);background:var(--fill-accent);color:var(--text);font:var(--t-ui)}
+.drop-row{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2) var(--s4);padding:var(--s2) var(--s4);font:var(--t-ui)}
+.drop-row .mono{flex:1 1 var(--flex-min);min-width:0;overflow-wrap:anywhere}

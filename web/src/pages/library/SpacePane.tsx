@@ -20,6 +20,7 @@ import { Segmented } from '../../ui/Segmented';
 import { Skeleton } from '../../ui/Skeleton';
 import { Stats } from '../../ui/Stat';
 import { TreeRow } from '../../ui/TreeRow';
+import { DropUpload } from './DropUpload';
 import { SpaceHead } from './SpaceHead';
 import { isoTitle, shortWhen, whenWithClock } from './time';
 
@@ -60,8 +61,10 @@ export function SpacePane({
     return out;
   }, [activity.data, now]);
 
+  // Dropped files go to the top of the space (the folder this pane shows), for callers who write directly.
+  const droppable = (info.role === 'write' || info.role === 'admin') && !info.archived;
   return (
-    <div className="lib-main">
+    <DropUpload className="lib-main" enabled={droppable} space={space} folder="" where={tx.media.spaceRoot(name)}>
       <Notice />
       <SpaceHead info={info} home={home} isAdmin={isAdmin} pinsAvailable={pinsAvailable} onUpload={() => setUpload(true)} />
       <SpaceStats info={info} home={home} changed={changed} activityError={activity.isError} unsorted={unsorted} />
@@ -92,7 +95,7 @@ export function SpacePane({
         )
       )}
       <Everything space={space} name={name} />
-    </div>
+    </DropUpload>
   );
 }
 

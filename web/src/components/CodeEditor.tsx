@@ -14,6 +14,11 @@ export interface CodeEditorProps {
   label: string;
   /** Ctrl/Cmd+S. */
   onSave?: () => void;
+  /**
+   * Files dropped on or pasted into the editor: the text it resolves to (links to the uploaded files) is inserted at
+   * the cursor once it is ready; the drop point becomes the cursor first.
+   */
+  onFiles?: (files: File[]) => Promise<string | null>;
 }
 
 /** The editor on the design tokens (spec §3): code face, raised surface, the accent for the cursor and selection. */
@@ -30,12 +35,25 @@ const theme = EditorView.theme({
   '.cm-panels': { backgroundColor: 'var(--bg-overlay)', color: 'var(--text)' },
 });
 
-export default function CodeEditor({ value, onChange, label, onSave }: CodeEditorProps) {
+export default function CodeEditor({ value, onChange, label, onSave, onFiles }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   // Latest callbacks without recreating the editor.
-  const cb = useRef({ onChange, onSave });
-  cb.current = { onChange, onSave };
+  const cb = useRef({ onChange, onSave, onFiles });
+  cb.current = { onChange, onSave, onFiles };
+
+  /** Hands files to `onFiles` (true: the event is handled) and inserts its text at the cursor when it arrives. */
+  const takeFiles = (v: EditorView, list: FileList | undefined | null): boolean => {
+    const files = Array.from(list ?? []);
+    const handler = cb.current.onFiles;
+    if (files.length === 0 || !handler) return false;
+    void handler(files).then((text) => {
+      if (!text || view.current !== v) return;
+      const at = v.state.selection.main.head;
+      v.dispatch({ changes: { from: at, insert: text }, selection: { anchor: at + text.length } });
+    });
+    return true;
+  };
 
   useEffect(() => {
     if (!host.current) return;
@@ -50,6 +68,18 @@ export default function CodeEditor({ value, onChange, label, onSave }: CodeEdito
           theme,
           EditorView.contentAttributes.of({ 'aria-label': label, 'aria-multiline': 'true' }),
           EditorView.domEventHandlers({
+            drop: (e, v) => {
+              if (!e.dataTransfer?.files.length || !cb.current.onFiles) return false;
+              e.preventDefault();
+              const pos = v.posAtCoords({ x: e.clientX, y: e.clientY });
+              if (pos !== null) v.dispatch({ selection: { anchor: pos } });
+              return takeFiles(v, e.dataTransfer.files);
+            },
+            paste: (e, v) => {
+              if (!e.clipboardData?.files.length || !cb.current.onFiles) return false;
+              e.preventDefault();
+              return takeFiles(v, e.clipboardData.files);
+            },
             keydown: (e) => {
               if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && cb.current.onSave) {
                 e.preventDefault();

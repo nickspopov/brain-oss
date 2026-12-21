@@ -13,7 +13,7 @@ import { tx } from '../i18n';
 /** CodeMirror as a separate chunk: viewing and search don't load it. */
 const LazyCodeEditor = lazy(() => import('./CodeEditor'));
 
-export function Editor(props: { value: string; onChange: (v: string) => void; label: string; onSave?: () => void }) {
+export function Editor(props: { value: string; onChange: (v: string) => void; label: string; onSave?: () => void; onFiles?: (files: File[]) => Promise<string | null> }) {
   return (
     <Suspense fallback={<div className="cm-loading">{tx.editor.loading}</div>}>
       <LazyCodeEditor {...props} />

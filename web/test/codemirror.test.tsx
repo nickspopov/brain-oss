@@ -35,6 +35,28 @@ describe('CodeEditor (CodeMirror 6)', () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
+  it('pasted files go to onFiles, the paste itself inserts nothing, and the resolved text lands at the cursor', async () => {
+    const onChange = vi.fn();
+    let resolve: (t: string) => void = () => {};
+    const onFiles = vi.fn(() => new Promise<string | null>((r) => (resolve = r)));
+    const { container } = render(<CodeEditor value={'ab'} onChange={onChange} label="t" onFiles={onFiles} />);
+    const view = viewOf(container);
+    // jsdom's Range has no layout; CodeMirror measures the cursor with it (and only logs when it cannot).
+    Range.prototype.getClientRects ??= () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect ??= () => new DOMRect();
+    view.dispatch({ selection: { anchor: 1 } });
+    const file = new File(['x'], 'shot.png', { type: 'image/png' });
+    const paste = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, 'clipboardData', { value: { files: [file], getData: () => '', types: ['Files'] } });
+    container.querySelector('.cm-content')!.dispatchEvent(paste);
+    expect(paste.defaultPrevented).toBe(true);
+    expect(onFiles).toHaveBeenCalledWith([file]);
+    expect(view.state.doc.toString()).toBe('ab');
+    resolve('![shot.png](shot.png)');
+    await vi.waitFor(() => expect(view.state.doc.toString()).toBe('a![shot.png](shot.png)b'));
+    expect(onChange).toHaveBeenLastCalledWith('a![shot.png](shot.png)b');
+  });
+
   it('markup in the text stays text: nothing is rendered as HTML inside the editor', () => {
     const { container } = render(<CodeEditor value={'<img src=x onerror="window.__pwned=1"><script>window.__pwned=1</script>'} onChange={() => {}} label="t" />);
     expect(container.querySelector('.cm-content img')).toBeNull();
