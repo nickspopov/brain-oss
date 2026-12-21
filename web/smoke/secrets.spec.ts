@@ -2,7 +2,7 @@
 // an agent (token) opens a channel via REST with a WebCrypto X25519 key; a person signs in from the page, sees the
 // receiver and names, fills dummy values and sends; the agent opens the ciphertext with @hpke/core → exactly the values.
 // The page's own CSP: no violations, Trusted Types enforced. A changed request is refused before sealing; Decline closes
-// it; the Today card lists the request for its sender only. The value canary and the ciphertext end up in no server log
+// it; the Today card lists the request for its sender only. Expiry on the page and leaving it drop the values. The value canary and the ciphertext end up in no server log
 // line and not in the DB (the smoke server's /api/smoke-scan).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -193,4 +193,53 @@ test('Today lists the request for its sender only; Send opens the page; Decline 
   await page.goto('/');
   await relisted;
   await expect(page.locator(`a[href="/secrets/${id}"]`)).toHaveCount(0);
+});
+
+test('the request expiring while the page is open empties and disables the fields', async ({ page, request }) => {
+  const { id } = await openChannel(request);
+  await login(page, 'alice', ALICE_PASSWORD);
+  await page.clock.install();
+  await page.goto(`/secrets/${id}`);
+  const fields = [page.getByLabel('DUMMY_KEY'), page.getByLabel('DUMMY_TOKEN')];
+  await fields[0]!.fill('dummy-value-0001');
+  await fields[1]!.fill('dummy-value-0002');
+  // The channel's TTL is 600 s: past it on the page's clock, while the server still holds it open.
+  await page.clock.fastForward('10:30');
+  await expect(page.getByRole('alert')).toHaveText('This request has expired.');
+  for (const f of fields) {
+    await expect(f).toHaveValue('');
+    await expect(f).toBeDisabled();
+  }
+  await expect(page.getByRole('button', { name: /^Send 2 secrets/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Decline' })).toBeDisabled();
+  await agent(request, 'secret_cancel', { channel_id: id });
+});
+
+test('leaving the page and coming back shows empty fields', async ({ page, request }) => {
+  const { id } = await openChannel(request);
+  await login(page, 'alice', ALICE_PASSWORD);
+  await page.goto(`/secrets/${id}`);
+  const fields = [page.getByLabel('DUMMY_KEY'), page.getByLabel('DUMMY_TOKEN')];
+  await fields[0]!.fill('dummy-value-0001');
+  await fields[1]!.fill('dummy-value-0002');
+  await page.goto('/api/smoke-ready');
+  await page.goBack();
+  await expect(page.getByRole('region', { name: 'To' })).toContainText('alice-assistant');
+  for (const f of fields) await expect(f).toHaveValue('');
+  // Chromium keeps this page out of the back/forward cache (its answer is no-store), so this is a fresh load; the
+  // pageshow-persisted path is covered by the unit test.
+  await agent(request, 'secret_cancel', { channel_id: id });
+});
+
+test('a used or expired link and an unknown id show the same "ask for a new one" page', async ({ page, request }) => {
+  const { id } = await openChannel(request);
+  await agent(request, 'secret_cancel', { channel_id: id });
+  await login(page, 'alice', ALICE_PASSWORD);
+  const GONE = 'This request has expired or was already used. Ask the receiver for a new one.';
+  await page.goto(`/secrets/${id}`);
+  await expect(page.locator('body')).toContainText(GONE);
+  const used = await page.locator('body').innerHTML();
+  await page.goto(`/secrets/${'A'.repeat(22)}`);
+  await expect(page.locator('body')).toContainText(GONE);
+  expect(await page.locator('body').innerHTML()).toBe(used);
 });

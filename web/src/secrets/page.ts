@@ -1,6 +1,7 @@
 // The sender page `/secrets/:id` (design §6): who receives first, then the names, time left and state; one masked
 // field per name; a pasted `.env` fills the fields; the button restates the destination; Send re-fetches the channel,
-// refuses if it changed, seals in this browser and clears every field. Plain DOM: every server string goes in through
+// refuses if it changed, seals in this browser and clears every field. Every end of the flow (expiry, a terminal error)
+// and pagehide clear the fields the same way; where the page stays, they are turned off. Plain DOM: every server string goes in through
 // text nodes, never HTML (the page's CSP enforces Trusted Types with no policy).
 import type { ApiResult, Call } from './api';
 import { looksLikeEnv, parseEnv, valueProblem } from './env';
@@ -47,8 +48,10 @@ export const text = {
   sentTo: (n: number, r: Party) => `Sent ${destination(n, r)}.`,
   decline: 'Decline',
   sent: 'Sent.',
+  notInstalled: "The receiver installs it and confirms on its side; this page can't see that.",
   declined: 'Declined.',
-  notAvailable: 'This request is not available.',
+  // The one answer for every not_found (expired, used, never existed, not yours): it reveals nothing to outsiders.
+  notAvailable: 'This request has expired or was already used. Ask the receiver for a new one.',
   expired: 'This request has expired.',
   signIn: 'Sign in to answer this request.',
   signInLink: 'Sign in',
@@ -112,6 +115,15 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
   const now = deps.now ?? Date.now;
   const seal = deps.seal ?? sealValues;
   let timer: ReturnType<typeof setInterval> | undefined;
+  /** One field per requested name, once the page shows them. */
+  const inputs = new Map<string, HTMLInputElement>();
+  /** Drops every value the page holds in its fields; `off` also turns the fields off (the flow is over). */
+  const clear = (off = false) => {
+    for (const input of inputs.values()) {
+      input.value = '';
+      if (off) input.disabled = true;
+    }
+  };
 
   const show = (...children: Child[]) => {
     if (timer !== undefined) clearInterval(timer);
@@ -123,9 +135,11 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
     show(el('p', { class: 'sp-notice' }, text.signIn), el('a', { class: 'sp-btn sp-primary', href: `/login?next=${encodeURIComponent(`/secrets/${id}`)}` }, text.signInLink));
   /** Errors that end the page: no session, or a channel the caller may not (or no longer) answer. */
   const fatal = (r: Extract<ApiResult<unknown>, { ok: false }>, id: string): boolean => {
-    if (r.code === 'unauthenticated' || r.status === 401) signIn(id);
-    else if (r.code === 'not_found') notice(text.notAvailable);
-    else return false;
+    const auth = r.code === 'unauthenticated' || r.status === 401;
+    if (!auth && r.code !== 'not_found') return false;
+    clear(true);
+    if (auth) signIn(id);
+    else notice(text.notAvailable);
     return true;
   };
 
@@ -142,10 +156,15 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
   const r = ch.receiver;
 
   const time = el('span', { class: 'sp-time' });
-  const tick = () => {
-    const left = expiresAt - now();
-    if (left <= 0) return notice(text.expired);
-    time.textContent = text.timeLeft(leftLabel(left));
+  /** Shows the time left every second; at expires_at, `expire` ends the page. */
+  const countdown = (expire: () => void) => {
+    const tick = () => {
+      const left = expiresAt - now();
+      if (left <= 0) return expire();
+      time.textContent = text.timeLeft(leftLabel(left));
+    };
+    tick();
+    timer = setInterval(tick, 1000);
   };
 
   const head = el(
@@ -160,14 +179,12 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
 
   if (ch.state !== 'open') {
     show(el('h1', {}, text.title), head, names, status);
-    tick();
-    timer = setInterval(tick, 1000);
+    countdown(() => notice(text.expired));
     return;
   }
 
   const error = el('p', { class: 'sp-error', role: 'alert' });
   const info = el('p', { class: 'sp-meta', role: 'status' });
-  const inputs = new Map<string, HTMLInputElement>();
   const fields = el('div', { class: 'sp-fields' });
   for (const [i, n] of ch.names.entries()) {
     const input = el('input', {
@@ -190,11 +207,10 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
   const sendBtn = el('button', { type: 'button', class: 'sp-btn sp-primary' }, buttonLabel(ch.names.length, r));
   const declineBtn = el('button', { type: 'button', class: 'sp-btn' }, text.decline);
 
-  /** Set once the request is known to have changed: Send stays off until a reload. */
+  /** Set once the request is known to have changed or this browser can't seal: Send stays off until a reload. */
   let locked = false;
-  const clear = () => {
-    for (const input of inputs.values()) input.value = '';
-  };
+  /** Set once the request can't be answered any more (expired, already answered): Decline is off too. */
+  let over = false;
   const busy = (on: boolean) => {
     sendBtn.disabled = on;
     declineBtn.disabled = on;
@@ -203,6 +219,26 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
     info.textContent = '';
     error.textContent = msg;
   };
+  /** Ends the flow while the page stays: every value dropped, the fields and Send off; `final` turns Decline off too. */
+  const stop = (msg: string, final: boolean) => {
+    clear(true);
+    locked = true;
+    over ||= final;
+    sendBtn.disabled = true;
+    declineBtn.disabled = over;
+    fail(msg);
+  };
+  const expire = () => {
+    if (timer !== undefined) clearInterval(timer);
+    timer = undefined;
+    time.textContent = '';
+    stop(text.expired, true);
+  };
+  // Leaving the page drops the values, so a page restored from the back/forward cache never shows them.
+  window.addEventListener('pagehide', () => clear());
+  window.addEventListener('pageshow', (ev) => {
+    if (ev.persisted) clear();
+  });
 
   function onPaste(ev: ClipboardEvent): void {
     const pasted = ev.clipboardData?.getData('text/plain') ?? '';
@@ -248,38 +284,34 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
         if (!fatal(fresh, ch.channel_id)) fail(text.failed);
         return;
       }
-      if (changed(ch, fresh.result)) {
-        clear();
-        locked = true;
-        return fail(text.changed);
-      }
+      if (over) return;
+      if (changed(ch, fresh.result)) return stop(text.changed, false);
       let box: { enc: string; ct: string };
       try {
         box = await seal({ channelId: ch.channel_id, receiver: r.name, names: ch.names, pubkey: ch.pubkey, values });
       } catch {
-        return fail(text.cannotSeal);
+        return stop(text.cannotSeal, false);
       }
+      // The request expired while sealing: send nothing.
+      if (over) return;
       const res = await deps.call<{ state: 'accepted' }>('secret_send', { channel_id: ch.channel_id, receiver: r.name, names: ch.names, enc: box.enc, ct: box.ct });
       if (res.ok) {
-        clear();
-        show(el('h1', {}, text.sent), el('p', { class: 'sp-meta' }, text.sentTo(ch.names.length, r)));
+        clear(true);
+        // Accepted by Brain is not installed: only the receiver knows whether it installed the values.
+        show(el('h1', {}, text.sent), el('p', { class: 'sp-meta' }, text.sentTo(ch.names.length, r)), el('p', { class: 'sp-meta' }, text.notInstalled));
         return;
       }
       if (fatal(res, ch.channel_id)) return;
       if (res.code === 'conflict') {
-        clear();
+        clear(true);
         notice(text.alreadyAnswered);
         return;
       }
-      if (res.code === 'invalid_input') {
-        clear();
-        locked = true;
-        return fail(text.changed);
-      }
+      if (res.code === 'invalid_input') return stop(text.changed, false);
       fail(text.failed);
     } finally {
       values.clear();
-      declineBtn.disabled = false;
+      declineBtn.disabled = over;
       sendBtn.disabled = locked;
     }
   }
@@ -289,12 +321,15 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
     busy(true);
     const res = await deps.call<{ state: 'closed' }>('secret_cancel', { channel_id: ch.channel_id });
     if (res.ok) {
-      clear();
+      clear(true);
       show(el('h1', {}, text.declined));
       return;
     }
+    if (fatal(res, ch.channel_id)) return;
+    if (res.code === 'conflict') return stop(text.alreadyAnswered, true);
     busy(false);
-    if (!fatal(res, ch.channel_id)) fail(res.code === 'conflict' ? text.alreadyAnswered : text.declineFailed);
+    sendBtn.disabled = locked;
+    fail(text.declineFailed);
   }
 
   show(
@@ -311,6 +346,5 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
     info,
     el('div', { class: 'sp-actions' }, sendBtn, declineBtn),
   );
-  tick();
-  timer = setInterval(tick, 1000);
+  countdown(expire);
 }
