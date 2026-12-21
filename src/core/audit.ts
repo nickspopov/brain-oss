@@ -184,7 +184,12 @@ const FAMILY_OPS: Readonly<Record<Exclude<OpFamily, 'admin' | 'other'>, readonly
   ],
   write: ['write', 'edit', 'move', 'delete', 'restore', 'revert', 'file_upload', 'import'],
   review: ['propose', 'proposal_list', 'proposal_get', 'proposal_decide', 'proposal_withdraw', 'curation_unsorted_list'],
-  mail: ['handoff_send', 'handoff_inbox', 'handoff_recipients', 'handoff_ack', 'handoff_wait', 'inbox_poll'],
+  mail: [
+    'handoff_send', 'handoff_inbox', 'handoff_recipients', 'handoff_ack', 'handoff_wait', 'inbox_poll',
+    // Secret channels (1.25) run between mail-reachable principals; secret_close is the core's own row for a close by
+    // expiry or revoked reachability.
+    'secret_open', 'secret_get', 'secret_list', 'secret_send', 'secret_wait', 'secret_ack', 'secret_cancel', 'secret_close',
+  ],
   profile: ['profile_get', 'profile_update', 'space_pin'],
   orientation: ['start_here', 'whoami'],
   sign_in: ['auth_login', 'auth_fail', 'account_password_change', 'mcp_request'],

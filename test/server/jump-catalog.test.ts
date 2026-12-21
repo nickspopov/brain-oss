@@ -18,6 +18,7 @@ import { makeClient, type Client } from '../helpers/clients/index.js';
 import { buildWorld, seedBeta, type World } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
 import { cloneHarness, envelopeOf } from '../helpers/twin.js';
+import { SECRET_REST_OPS, SECRET_WRITE_OPS } from '../helpers/secret-ops.js';
 
 interface JumpOut {
   docs: { id: string; space: string; path: string; title: string; updated_at: string; snippet?: string }[];
@@ -121,7 +122,8 @@ describe('people-only UI ops: no agent gains a tool', () => {
   it('a plain agent keeps its 19 REST tools (18 on MCP); jump and catalog are unknown to every agent', async () => {
     const core = [...CORE_TOOLS].sort();
     expect(core.length).toBe(19);
-    expect(await openapiOps(w.tokens.alphabot)).toEqual(core);
+    // 1.25: plus the secret channel ops on REST (every principal).
+    expect(await openapiOps(w.tokens.alphabot)).toEqual([...core, ...SECRET_REST_OPS].sort());
     expect(await mcpTools(w.tokens.alphabot)).toEqual(core.filter((n) => n !== 'handoff_recipients'));
     for (const token of [w.tokens.alphabot, w.tokens['alice-assistant'], tokens['ops-admin']!]) {
       const listed = [...(await openapiOps(token)), ...(await mcpTools(token))];
@@ -174,8 +176,9 @@ describe('catalog', () => {
       else expect(cat).not.toHaveProperty('outcomes');
     }
     const rita = await client('rita').call<CatalogOut>('catalog', {});
-    // A read-only person's only writes are on its own record: its profile and (W2, §9.3.2) its own space pins.
-    expect(rita.ops.filter((o) => o.effect === 'write').map((o) => o.name).sort()).toEqual(['profile_update', 'space_pin']);
+    // A read-only person's only writes are on its own record: its profile and (W2, §9.3.2) its own space pins; and, since
+    // 1.25, the secret channel writes every principal has.
+    expect(rita.ops.filter((o) => o.effect === 'write').map((o) => o.name).sort()).toEqual(['profile_update', 'space_pin', ...SECRET_WRITE_OPS].sort());
     expect(rita.ops.some((o) => o.name.startsWith('handoff_'))).toBe(false);
     const cora = await client('cora').call<CatalogOut>('catalog', {});
     expect(cora.ops.map((o) => o.name)).toContain('curation_unsorted_list');

@@ -29,6 +29,7 @@ interface State {
   msg: string;
   proposal: string;
   proposal2: string;
+  chan: string;
 }
 
 /** Each write operation once, in an order where every step succeeds; `who` makes the call. */
@@ -69,7 +70,35 @@ const STEPS: { op: string; who: PrincipalName; run: (c: Client, s: State) => Pro
   { op: 'profile_update', who: 'alphabot', run: (c) => c.call('profile_update', { what_i_do: 'Writes the alpha notes.', contact: 'handoff' }) },
   // UI v2 (contract 1.21): a person's own pin, an own-record write.
   { op: 'space_pin', who: 'alice', run: (c) => c.call('space_pin', { space: 'shared', pinned: true }) },
+  // Secret channels (1.25): ephemeral, so the core writes the row of each transition itself.
+  {
+    op: 'secret_open',
+    who: 'alphabot',
+    run: async (c, s) => {
+      s.chan = (await c.call<{ channel_id: string }>('secret_open', { pubkey: DUMMY_KEY, names: ['A_KEY'], sender: 'betabot' })).channel_id;
+    },
+  },
+  { op: 'secret_send', who: 'betabot', run: (c, s) => c.call('secret_send', { channel_id: s.chan, receiver: 'alphabot', names: ['A_KEY'], enc: DUMMY_KEY, ct: 'AAAA' }) },
+  {
+    op: 'secret_ack',
+    who: 'alphabot',
+    run: async (c, s) => {
+      await c.call('secret_wait', { channel_id: s.chan, wait_seconds: 0 });
+      return c.call('secret_ack', { channel_id: s.chan, outcome: 'installed', sink: 'env' });
+    },
+  },
+  {
+    op: 'secret_cancel',
+    who: 'alphabot',
+    run: async (c) => {
+      const id = (await c.call<{ channel_id: string }>('secret_open', { pubkey: DUMMY_KEY, names: ['A_KEY'], sender: 'betabot' })).channel_id;
+      return c.call('secret_cancel', { channel_id: id });
+    },
+  },
 ];
+
+/** A 32-byte dummy key, base64url (the server checks only its shape). */
+const DUMMY_KEY = 'A'.repeat(43);
 
 describe('audit of write operations', () => {
   it('the table covers every write operation in the registry', () => {
