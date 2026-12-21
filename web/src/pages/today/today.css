@@ -14,6 +14,10 @@
 .today-rows .r .ic{margin-top:0}
 .today-rows .r .me{display:block}
 .today-rows .r .me b{color:var(--text-2);font-weight:500}
+.today-secret{display:flex;gap:var(--s3)}
+.today-secret .b{flex:1 1 auto;min-width:0}
+.today-secret .ti,.today-secret .me{overflow-wrap:anywhere}
+.today-secret-acts{display:flex;flex-wrap:wrap;gap:var(--s2);flex:none}
 .today-first{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s4);padding:var(--s4) var(--s5);margin-top:var(--s6)}
 .today-first p{flex:1 1 var(--flex-min);min-width:0;font:var(--t-body);color:var(--text-2)}
 @media (max-width:45em){

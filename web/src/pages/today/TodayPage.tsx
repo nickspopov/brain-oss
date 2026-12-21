@@ -32,6 +32,7 @@ import { useTopBar } from '../../ui/TopBar';
 import { useTodayList } from '../../ui/useWaiting';
 import { FirstRun, ContinueReading, Handled, OpenBetween } from './Quiet';
 import { AgentActivity, ChangedDocuments } from './Rail';
+import { SecretRequests } from './SecretRequests';
 import { notableOf, SinceDays } from './Since';
 import { WaitingList } from './WaitingList';
 import { changedBy, dayPart, eyebrowDate, firstName, lede, quietLede, sincePhrase, visitLabel } from './words';
@@ -157,6 +158,7 @@ export function TodayPage({ principal }: { principal: SessionPrincipal }) {
         <div className="today-main">
           <PageHead eyebrow={eyebrowDate(now)} title={title} lede={ledeNode} />
           {(level.isPending || list.isPending) && !list.isError && <Skeleton rows={1} label={tx.common.loading} />}
+          {!only && <SecretRequests />}
           {firstRun ? (
             <div className="today-block">
               <FirstRun admin={principal.admin} />

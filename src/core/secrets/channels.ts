@@ -69,6 +69,8 @@ export interface SecretActor {
 export interface PartyView {
   name: string;
   display_name: string;
+  /** Shown on the sender page's button ("agent, internal"); co-members see it in profile_get too. */
+  kind: 'human' | 'agent';
   external: boolean;
   manager: string | null;
   owner_label: string | null;
@@ -223,13 +225,15 @@ function requireOpeningToken(ch: Channel, actor: SecretActor): void {
   if (actor.tokenId === undefined || actor.tokenId !== ch.tokenId) throw notFound();
 }
 
-function party(p: SendableRecipient): PartyView {
-  return { name: p.name, display_name: p.display_name, external: p.external, manager: p.manager, owner_label: p.owner_label };
+const kindOf = (row: PrincipalRow): 'human' | 'agent' => (row.kind === 'human' ? 'human' : 'agent');
+
+function party(p: SendableRecipient, row: PrincipalRow): PartyView {
+  return { name: p.name, display_name: p.display_name, kind: kindOf(row), external: p.external, manager: p.manager, owner_label: p.owner_label };
 }
 
 function selfView(core: Core, row: PrincipalRow): PartyView {
   const manager = row.owner_id ? (getPrincipalById(core.db, row.owner_id)?.name ?? null) : null;
-  return { name: row.name, display_name: row.display_name, external: row.external === 1, manager, owner_label: row.owner_label };
+  return { name: row.name, display_name: row.display_name, kind: kindOf(row), external: row.external === 1, manager, owner_label: row.owner_label };
 }
 
 function view(core: Core, ch: Channel, pair: Pair, role: 'receiver' | 'sender'): ChannelView {
@@ -237,8 +241,8 @@ function view(core: Core, ch: Channel, pair: Pair, role: 'receiver' | 'sender'):
     channel_id: ch.id,
     state: ch.state,
     role,
-    receiver: role === 'sender' ? party(pair.receiverAsSeenBySender) : selfView(core, pair.receiver),
-    sender: role === 'receiver' ? party(pair.senderAsSeenByReceiver) : selfView(core, pair.sender),
+    receiver: role === 'sender' ? party(pair.receiverAsSeenBySender, pair.receiver) : selfView(core, pair.receiver),
+    sender: role === 'receiver' ? party(pair.senderAsSeenByReceiver, pair.sender) : selfView(core, pair.sender),
     names: [...ch.names],
     pubkey: ch.pubkey,
     expires_at: ch.expiresAt,

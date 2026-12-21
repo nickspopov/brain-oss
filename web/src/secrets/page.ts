@@ -1,0 +1,306 @@
+// The sender page `/secrets/:id` (design §6): who receives first, then the names, time left and state; one masked
+// field per name; a pasted `.env` fills the fields; the button restates the destination; Send re-fetches the channel,
+// refuses if it changed, seals in this browser and clears every field. Plain DOM: every server string goes in through
+// text nodes, never HTML (the page's CSP enforces Trusted Types with no policy).
+import type { ApiResult, Call } from './api';
+import { looksLikeEnv, parseEnv, valueProblem } from './env';
+import { seal as sealValues, type SealInput } from './seal';
+
+export interface Party {
+  name: string;
+  display_name: string;
+  kind: 'human' | 'agent';
+  external: boolean;
+  manager: string | null;
+  owner_label: string | null;
+}
+
+export interface ChannelView {
+  channel_id: string;
+  state: 'open' | 'accepted' | 'delivered';
+  role: 'receiver' | 'sender';
+  receiver: Party;
+  sender: Party;
+  names: string[];
+  pubkey: string;
+  expires_at: string;
+}
+
+const KIND: Record<Party['kind'], string> = { agent: 'agent', human: 'person' };
+const destination = (n: number, r: Party): string => `${n} ${n === 1 ? 'secret' : 'secrets'} to ${r.name} (${KIND[r.kind]}, ${r.external ? 'external' : 'internal'})`;
+
+export const text = {
+  title: 'Send secrets',
+  to: 'To',
+  names: 'Names',
+  external: 'External',
+  managedBy: (m: string) => `Managed by ${m}`,
+  kind: KIND,
+  state: { open: 'Waiting for you', accepted: 'Sent, not collected yet', delivered: 'Collected by the receiver' } as Record<ChannelView['state'], string>,
+  timeLeft: (t: string) => `${t} left`,
+  encrypted: (r: string) => `Encrypted in this browser for ${r}. Brain stores only the names and who sent them.`,
+  clipboard: 'Clipboard history and browser extensions can keep what you paste.',
+  pasteHint: "You can paste NAME='value' lines into any field.",
+  send: (n: number, r: Party) => `Send ${destination(n, r)}`,
+  sentTo: (n: number, r: Party) => `Sent ${destination(n, r)}.`,
+  decline: 'Decline',
+  sent: 'Sent.',
+  declined: 'Declined.',
+  notAvailable: 'This request is not available.',
+  expired: 'This request has expired.',
+  signIn: 'Sign in to answer this request.',
+  signInLink: 'Sign in',
+  changed: 'This request changed since the page loaded. Nothing was sent. Reload the page to see it.',
+  alreadyAnswered: 'This request was already answered. Nothing more was sent.',
+  failed: 'Could not send. Try again.',
+  declineFailed: 'Could not decline. Try again.',
+  cannotSeal: 'This browser could not encrypt the values. Use the brain CLI instead.',
+  valueProblem: (name: string, p: string) => `${name} ${p}.`,
+  envProblem: (line: number | null, reason: string) => `${line === null ? 'The pasted text' : `Line ${line}`} ${reason}; nothing was filled.`,
+  envUnrequested: (line: number) => `Line ${line} names a secret this request did not ask for; nothing was filled.`,
+  filled: (n: number) => `Filled ${n} ${n === 1 ? 'field' : 'fields'} from the pasted lines.`,
+};
+
+export const buttonLabel = (n: number, r: Party): string => text.send(n, r);
+
+const ID_RE = /^\/secrets\/([A-Za-z0-9_-]{22})$/;
+export const channelIdFrom = (pathname: string): string | null => ID_RE.exec(pathname)?.[1] ?? null;
+
+function sameParty(a: Party, b: Party): boolean {
+  return a.name === b.name && a.display_name === b.display_name && a.kind === b.kind && a.external === b.external && a.manager === b.manager && a.owner_label === b.owner_label;
+}
+
+/** Whether the channel the sender is about to answer differs from the one shown: receiver, names, state or key. */
+export function changed(shown: ChannelView, fresh: ChannelView): boolean {
+  return (
+    fresh.channel_id !== shown.channel_id ||
+    fresh.role !== 'sender' ||
+    fresh.state !== shown.state ||
+    fresh.pubkey !== shown.pubkey ||
+    !sameParty(shown.receiver, fresh.receiver) ||
+    fresh.names.length !== shown.names.length ||
+    fresh.names.some((n, i) => n !== shown.names[i])
+  );
+}
+
+export function leftLabel(ms: number): string {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  const m = Math.floor(s / 60);
+  return m > 0 ? `${m} min ${s % 60} s` : `${s} s`;
+}
+
+type Child = Node | string | null | false;
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Record<string, string> = {}, ...children: Child[]): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) e.setAttribute(k, v);
+  for (const c of children) if (c !== null && c !== false) e.append(typeof c === 'string' ? document.createTextNode(c) : c);
+  return e;
+}
+
+export interface Deps {
+  call: Call;
+  channelId: string | null;
+  now?: () => number;
+  seal?: (input: SealInput) => Promise<{ enc: string; ct: string }>;
+}
+
+/** Renders the page into `root`; resolves once the first answer is shown. */
+export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
+  const now = deps.now ?? Date.now;
+  const seal = deps.seal ?? sealValues;
+  let timer: ReturnType<typeof setInterval> | undefined;
+
+  const show = (...children: Child[]) => {
+    if (timer !== undefined) clearInterval(timer);
+    timer = undefined;
+    root.replaceChildren(el('main', { class: 'sp' }, ...children));
+  };
+  const notice = (msg: string) => show(el('p', { class: 'sp-notice', role: 'status' }, msg));
+  const signIn = (id: string) =>
+    show(el('p', { class: 'sp-notice' }, text.signIn), el('a', { class: 'sp-btn sp-primary', href: `/login?next=${encodeURIComponent(`/secrets/${id}`)}` }, text.signInLink));
+  /** Errors that end the page: no session, or a channel the caller may not (or no longer) answer. */
+  const fatal = (r: Extract<ApiResult<unknown>, { ok: false }>, id: string): boolean => {
+    if (r.code === 'unauthenticated' || r.status === 401) signIn(id);
+    else if (r.code === 'not_found') notice(text.notAvailable);
+    else return false;
+    return true;
+  };
+
+  const id = deps.channelId;
+  if (id === null) return notice(text.notAvailable);
+  const first = await deps.call<ChannelView>('secret_get', { channel_id: id });
+  if (!first.ok) {
+    if (!fatal(first, id)) notice(text.notAvailable);
+    return;
+  }
+  const ch = first.result;
+  if (ch.role !== 'sender') return notice(text.notAvailable);
+  const expiresAt = Date.parse(ch.expires_at);
+  const r = ch.receiver;
+
+  const time = el('span', { class: 'sp-time' });
+  const tick = () => {
+    const left = expiresAt - now();
+    if (left <= 0) return notice(text.expired);
+    time.textContent = text.timeLeft(leftLabel(left));
+  };
+
+  const head = el(
+    'section',
+    { class: 'sp-to', 'aria-label': text.to },
+    el('p', { class: 'sp-eyebrow' }, text.to),
+    el('p', { class: 'sp-who' }, el('strong', { class: 'sp-name' }, r.name), ' ', r.external && el('span', { class: 'sp-badge' }, r.owner_label ? `${text.external} · ${r.owner_label}` : text.external)),
+    el('p', { class: 'sp-meta' }, [r.display_name, text.kind[r.kind], r.manager ? text.managedBy(r.manager) : ''].filter((x) => x !== '').join(' · ')),
+  );
+  const names = el('section', { class: 'sp-req', 'aria-label': text.names }, el('p', { class: 'sp-eyebrow' }, text.names), el('ul', { class: 'sp-names' }, ...ch.names.map((n) => el('li', {}, el('code', {}, n)))));
+  const status = el('p', { class: 'sp-meta' }, time, ' · ', text.state[ch.state]);
+
+  if (ch.state !== 'open') {
+    show(el('h1', {}, text.title), head, names, status);
+    tick();
+    timer = setInterval(tick, 1000);
+    return;
+  }
+
+  const error = el('p', { class: 'sp-error', role: 'alert' });
+  const info = el('p', { class: 'sp-meta', role: 'status' });
+  const inputs = new Map<string, HTMLInputElement>();
+  const fields = el('div', { class: 'sp-fields' });
+  for (const [i, n] of ch.names.entries()) {
+    const input = el('input', {
+      id: `sp-v${i}`,
+      class: 'sp-input',
+      type: 'password',
+      autocomplete: 'off',
+      autocapitalize: 'off',
+      autocorrect: 'off',
+      spellcheck: 'false',
+      'data-1p-ignore': '',
+      'data-lpignore': 'true',
+      'data-bwignore': '',
+      'data-form-type': 'other',
+    });
+    input.addEventListener('paste', (ev) => onPaste(ev));
+    inputs.set(n, input);
+    fields.append(el('div', { class: 'sp-field' }, el('label', { for: input.id }, el('code', {}, n)), input));
+  }
+  const sendBtn = el('button', { type: 'button', class: 'sp-btn sp-primary' }, buttonLabel(ch.names.length, r));
+  const declineBtn = el('button', { type: 'button', class: 'sp-btn' }, text.decline);
+
+  /** Set once the request is known to have changed: Send stays off until a reload. */
+  let locked = false;
+  const clear = () => {
+    for (const input of inputs.values()) input.value = '';
+  };
+  const busy = (on: boolean) => {
+    sendBtn.disabled = on;
+    declineBtn.disabled = on;
+  };
+  const fail = (msg: string) => {
+    info.textContent = '';
+    error.textContent = msg;
+  };
+
+  function onPaste(ev: ClipboardEvent): void {
+    const pasted = ev.clipboardData?.getData('text/plain') ?? '';
+    if (!looksLikeEnv(pasted)) return;
+    ev.preventDefault();
+    const parsed = parseEnv(pasted);
+    if (!parsed.ok) return fail(text.envProblem(parsed.line, parsed.reason));
+    const keys = [...parsed.values.keys()];
+    const stray = keys.findIndex((k) => !inputs.has(k));
+    if (stray !== -1) {
+      parsed.values.clear();
+      return fail(text.envUnrequested(stray + 1));
+    }
+    for (const [k, v] of parsed.values) inputs.get(k)!.value = v;
+    parsed.values.clear();
+    error.textContent = '';
+    info.textContent = text.filled(keys.length);
+  }
+
+  sendBtn.addEventListener('click', () => void onSend());
+  declineBtn.addEventListener('click', () => void onDecline());
+
+  async function onSend(): Promise<void> {
+    error.textContent = '';
+    const values = new Map<string, string>();
+    for (const [n, input] of inputs) {
+      const p = valueProblem(input.value);
+      if (p) return fail(text.valueProblem(n, p));
+      values.set(n, input.value);
+    }
+    busy(true);
+    try {
+      // The request alone never authorizes a release: compare with fresh metadata before sealing anything.
+      const fresh = await deps.call<ChannelView>('secret_get', { channel_id: ch.channel_id });
+      if (!fresh.ok) {
+        if (!fatal(fresh, ch.channel_id)) fail(text.failed);
+        return;
+      }
+      if (changed(ch, fresh.result)) {
+        clear();
+        locked = true;
+        return fail(text.changed);
+      }
+      let box: { enc: string; ct: string };
+      try {
+        box = await seal({ channelId: ch.channel_id, receiver: r.name, names: ch.names, pubkey: ch.pubkey, values });
+      } catch {
+        return fail(text.cannotSeal);
+      }
+      const res = await deps.call<{ state: 'accepted' }>('secret_send', { channel_id: ch.channel_id, receiver: r.name, names: ch.names, enc: box.enc, ct: box.ct });
+      if (res.ok) {
+        clear();
+        show(el('h1', {}, text.sent), el('p', { class: 'sp-meta' }, text.sentTo(ch.names.length, r)));
+        return;
+      }
+      if (fatal(res, ch.channel_id)) return;
+      if (res.code === 'conflict') {
+        clear();
+        notice(text.alreadyAnswered);
+        return;
+      }
+      if (res.code === 'invalid_input') {
+        clear();
+        locked = true;
+        return fail(text.changed);
+      }
+      fail(text.failed);
+    } finally {
+      values.clear();
+      declineBtn.disabled = false;
+      sendBtn.disabled = locked;
+    }
+  }
+
+  async function onDecline(): Promise<void> {
+    error.textContent = '';
+    busy(true);
+    const res = await deps.call<{ state: 'closed' }>('secret_cancel', { channel_id: ch.channel_id });
+    if (res.ok) {
+      clear();
+      show(el('h1', {}, text.declined));
+      return;
+    }
+    busy(false);
+    if (!fatal(res, ch.channel_id)) fail(res.code === 'conflict' ? text.alreadyAnswered : text.declineFailed);
+  }
+
+  show(
+    el('h1', {}, text.title),
+    head,
+    names,
+    status,
+    el('p', { class: 'sp-note' }, text.encrypted(r.name)),
+    el('p', { class: 'sp-note' }, text.clipboard),
+    fields,
+    el('p', { class: 'sp-meta' }, text.pasteHint),
+    error,
+    info,
+    el('div', { class: 'sp-actions' }, sendBtn, declineBtn),
+  );
+  tick();
+  timer = setInterval(tick, 1000);
+}

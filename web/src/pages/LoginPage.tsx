@@ -27,7 +27,10 @@ export function LoginPage() {
       const r = await api.login(name.trim(), password);
       qc.clear();
       qc.setQueryData(SESSION_KEY, r.principal);
-      navigate(safeNext(params.get('next')), { replace: true });
+      const next = safeNext(params.get('next'));
+      // The secret sender page is a separate bundle served by the server, not a route of this app.
+      if (next.startsWith('/secrets/')) window.location.assign(next);
+      else navigate(next, { replace: true });
     } catch (err) {
       setPassword('');
       if (err instanceof ApiError && err.code === 'rate_limited') setError(tx.login.rateLimited);

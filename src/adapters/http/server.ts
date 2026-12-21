@@ -101,6 +101,6 @@ export function buildServer(deps: HttpDeps): FastifyInstance {
   registerRest(app, { ...auth, executor: deps.executor });
   registerMcp(app, { ...auth, executor: deps.executor, limitRequest: deps.limitMcpRequest, owner: deps.owner });
   registerFiles(app, { ...auth, executor: deps.executor, maxFileBytes: deps.maxFileBytes, maxImportBytes: deps.maxImportBytes });
-  registerUi(app, deps.webDir ?? null);
+  registerUi(app, deps.webDir ?? null, deps.origin);
   return app;
 }

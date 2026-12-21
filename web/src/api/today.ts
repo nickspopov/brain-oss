@@ -143,6 +143,28 @@ export function isUnknownOp(err: unknown): boolean {
 
 // ---------------------------------------------------------------- the new ops
 
+/** A secret channel as `secret_list` shows it (contract 1.25); values never pass through the app. */
+export interface SecretParty {
+  name: string;
+  display_name: string;
+  kind: 'human' | 'agent';
+  external: boolean;
+  manager: string | null;
+  owner_label: string | null;
+}
+export interface SecretChannel {
+  channel_id: string;
+  state: 'open' | 'accepted' | 'delivered';
+  role: 'receiver' | 'sender';
+  receiver: SecretParty;
+  sender: SecretParty;
+  names: string[];
+  expires_at: string;
+}
+export const secretList = () => call<{ channels: SecretChannel[] }>('secret_list');
+/** Decline as the named sender. */
+export const secretDecline = (channel_id: string) => call<{ state: 'closed' }>('secret_cancel', { channel_id });
+
 export const today = (input: { mark_visit?: boolean; tz?: string; limit?: number; cursor?: string }) => call<TodayOut>('today', input);
 export const digest = (input: { since?: number; until?: number; author?: string; space?: string; kinds?: ('docs' | 'proposals' | 'mail' | 'notes')[]; per_actor?: 1; notable_only?: boolean; tz: string; cursor?: string; limit?: number }) =>
   call<DigestOut>('digest', input);

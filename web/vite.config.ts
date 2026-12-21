@@ -27,8 +27,35 @@ function styleModAdoptedSheets(): Plugin {
   };
 }
 
+/**
+ * The sender page (`secrets.html`) is one self-contained script under a CSP that allows exactly that file (with SRI).
+ * @hpke/common falls back to `import("crypto")` for Node ≤ 18, which would split a second chunk (and a preload helper)
+ * off the bundle: in the browser that branch is dead (globalThis.crypto exists), so it becomes a rejected promise, which
+ * the library's own catch turns into its "not supported" error. The build then fails if the page's entry chunk imports
+ * anything at all.
+ */
+function secretsSelfContained(): Plugin {
+  return {
+    name: 'brain-secrets-self-contained',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/[\\/]@hpke[\\/]common[\\/]/.test(id) || !code.includes('import("crypto")')) return null;
+      return { code: code.replaceAll('import("crypto")', 'Promise.reject(new Error("no node:crypto in the browser"))'), map: null };
+    },
+    generateBundle(_options, bundle) {
+      const entries = Object.values(bundle).filter((c) => c.type === 'chunk' && c.isEntry && c.name === 'secrets');
+      if (entries.length !== 1) this.error('secrets.html: expected exactly one entry chunk');
+      for (const c of entries) {
+        if (c.type === 'chunk' && (c.imports.length > 0 || c.dynamicImports.length > 0)) {
+          this.error(`secrets.html must be one self-contained script, but it imports ${[...c.imports, ...c.dynamicImports].join(', ')}`);
+        }
+      }
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss(), styleModAdoptedSheets()],
+  plugins: [react(), tailwindcss(), styleModAdoptedSheets(), secretsSelfContained()],
   build: {
     outDir: 'dist',
     emptyOutDir: true,
@@ -38,6 +65,9 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     // CodeMirror (~210 KB gzip) is a separate lazy editor chunk; reading doesn't load it.
     chunkSizeWarningLimit: 700,
+    // Two pages: the app and the sender page `/secrets/:id` (src/secrets), a separate minimal bundle that the server
+    // serves with its own strict CSP (adapters/http/ui.ts). They share no chunk.
+    rollupOptions: { input: { main: 'index.html', secrets: 'secrets.html' } },
   },
   server: {
     proxy: {
