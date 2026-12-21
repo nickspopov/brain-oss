@@ -245,3 +245,190 @@ describe('brain client CLI', () => {
     expectNoSecrets([login, me, out], [token, GW_SECRET]);
   });
 });
+
+// The keystore item of a profile is keyed by config root, origin and profile, and its payload names its origin and
+// profile: a login to another origin, an interrupted one or another config root never sends one origin's credentials
+// to another. A fake secret-tool keeps one item per attribute set, as libsecret does.
+describe('brain client CLI: OS keystore binding', () => {
+  const KEYSTORE_REFUSAL =
+    'brain: The OS keystore has no valid entry for profile default and its server (missing, from an older brain, or saved for another server); run brain login again.\n';
+  const TA = 'brn_dummy_token_a_5d1f';
+  const TB = 'brn_dummy_token_b_8e2c';
+  const TC = 'brn_dummy_token_c_1a7b';
+  const GA = 'gateway-dummy-a-41f0';
+  const GB = 'gateway-dummy-b-77c3';
+
+  interface Origin {
+    url: string;
+    /** `<bearer token> <X-Gw>` of every request since the last reset. */
+    seen: string[];
+    close(): Promise<void>;
+  }
+  const origins: Origin[] = [];
+  afterEach(async () => {
+    for (const o of origins.splice(0)) await o.close();
+  });
+
+  async function origin(): Promise<Origin> {
+    const seen: string[] = [];
+    const s = await listen((req, res) => {
+      seen.push(`${String(req.headers.authorization ?? '').replace(/^Bearer /, '')} ${String(req.headers['x-gw'] ?? '')}`);
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ ok: true, result: { principal: { name: 'dummy-agent', kind: 'agent', trust: 'trusted' } } }));
+    });
+    const o = { ...s, seen };
+    origins.push(o);
+    return o;
+  }
+
+  function keyring() {
+    const bin = path.join(home, 'kbin');
+    const ring = path.join(home, 'kring');
+    fs.mkdirSync(bin);
+    fs.mkdirSync(ring);
+    fs.writeFileSync(
+      path.join(bin, 'secret-tool'),
+      [
+        '#!/bin/sh',
+        'cmd="$1"; shift',
+        '[ "$cmd" = store ] && shift',
+        `key=$(printf '%s' "$*" | tr -c 'A-Za-z0-9' '_')`,
+        'case "$cmd" in',
+        `  store) [ -e '${ring}/fail-store' ] && exit 1; cat > "${ring}/item.$key" ;;`,
+        `  lookup) cat "${ring}/item.$key" 2>/dev/null || exit 1 ;;`,
+        `  clear) [ -e '${ring}/fail-clear' ] && exit 1; rm -f "${ring}/item.$key" ;;`,
+        'esac',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    );
+    return {
+      ring,
+      env: { PATH: `${bin}:${env.PATH}`, DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent/bus' },
+      items: () => fs.readdirSync(ring).filter((f) => f.startsWith('item.')).sort(),
+      /** The item a v0.6.0 brain wrote: keyed by the profile alone, no origin in the payload. */
+      legacyItem: path.join(ring, `item.${'service brain-cli profile default'.replace(/[^A-Za-z0-9]/g, '_')}`),
+    };
+  }
+
+  const login = (o: Origin, t: string, g: string, extra: Record<string, string>) => brain(['login', '--url', o.url, '--header', 'X-Gw'], `${t}\n${g}\n`, extra);
+  const reset = (...os: Origin[]) => os.forEach((o) => o.seen.splice(0));
+
+  it('an interrupted replacement of a profile by another origin never sends one origin the other one\'s credentials', async () => {
+    const a = await origin();
+    const b = await origin();
+    const k = keyring();
+    expect((await login(a, TA, GA, k.env)).code).toBe(0);
+    const runs: CliRun[] = [];
+
+    // The credentials file cannot be written after the new item was stored: the old profile stays whole.
+    fs.chmodSync(path.dirname(credFile()), 0o500);
+    const failed = await login(b, TB, GB, k.env);
+    fs.chmodSync(path.dirname(credFile()), 0o700);
+    expect(failed.code).toBe(2);
+    reset(a, b);
+    const old = await brain(['whoami'], undefined, k.env);
+    expect(old.code, old.stderr).toBe(0);
+    expect(a.seen).toEqual([`${TA} ${GA}`]);
+    expect(b.seen).toEqual([]);
+    runs.push(failed, old);
+
+    // Removing the old item fails after the file was committed: the new profile is whole, the old item is never read.
+    fs.writeFileSync(path.join(k.ring, 'fail-clear'), '');
+    expect((await login(b, TB, GB, k.env)).code).toBe(0);
+    fs.rmSync(path.join(k.ring, 'fail-clear'));
+    reset(a, b);
+    const now = await brain(['whoami'], undefined, k.env);
+    expect(now.code, now.stderr).toBe(0);
+    expect(now.stdout).toContain(`server: ${b.url}`);
+    expect(a.seen).toEqual([]);
+    expect(b.seen).toEqual([`${TB} ${GB}`]);
+    runs.push(now);
+
+    // What an interrupted v0.6.0 replacement left behind (the file still names A, the profile-only item holds B's
+    // token): refused before any request to either origin.
+    fs.writeFileSync(credFile(), JSON.stringify({ version: 1, profiles: { default: { origin: a.url, header_names: ['X-Gw'], store: 'secret-tool' } } }), { mode: 0o600 });
+    for (const f of k.items()) fs.rmSync(path.join(k.ring, f));
+    fs.writeFileSync(k.legacyItem, JSON.stringify({ token: TB, headers: { 'X-Gw': GB } }));
+    reset(a, b);
+    const half = await brain(['whoami'], undefined, k.env);
+    expect(half.code).toBe(3);
+    expect(half.stderr).toBe(KEYSTORE_REFUSAL);
+    expect(a.seen).toEqual([]);
+    expect(b.seen).toEqual([]);
+    runs.push(half);
+
+    // Without a keystore, token and origin are one atomically written file: a failed write keeps the old pair.
+    fs.rmSync(path.join(home, 'xdg'), { recursive: true });
+    expect((await login(a, TA, GA, {})).code).toBe(0);
+    fs.chmodSync(path.dirname(credFile()), 0o500);
+    const fileFailed = await login(b, TB, GB, {});
+    fs.chmodSync(path.dirname(credFile()), 0o700);
+    expect(fileFailed.code).toBe(2);
+    expect(JSON.parse(fs.readFileSync(credFile(), 'utf8'))).toMatchObject({ profiles: { default: { origin: a.url, store: 'file', token: TA, headers: { 'X-Gw': GA } } } });
+    reset(a, b);
+    const fileOld = await brain(['whoami']);
+    expect(fileOld.code, fileOld.stderr).toBe(0);
+    expect(a.seen).toEqual([`${TA} ${GA}`]);
+    expect(b.seen).toEqual([]);
+    runs.push(fileFailed, fileOld);
+    expectNoSecrets(runs, [TA, TB, GA, GB]);
+  });
+
+  it('a keystore entry for another origin or profile, without an origin, or unreadable: exit 3 before any request', async () => {
+    const a = await origin();
+    const b = await origin();
+    const k = keyring();
+    expect((await login(a, TA, GA, k.env)).code).toBe(0);
+    const [item] = k.items();
+    expect(k.items()).toHaveLength(1);
+    const runs: CliRun[] = [];
+    for (const payload of [
+      JSON.stringify({ origin: b.url, profile: 'default', token: TB, headers: { 'X-Gw': GB } }),
+      JSON.stringify({ origin: a.url, profile: 'work', token: TB, headers: { 'X-Gw': GB } }),
+      JSON.stringify({ token: TB, headers: { 'X-Gw': GB } }),
+      `{"origin": "${a.url}", "token": ${TB}`,
+    ]) {
+      fs.writeFileSync(path.join(k.ring, item!), payload);
+      reset(a, b);
+      const r = await brain(['whoami'], undefined, k.env);
+      expect(r.code, payload).toBe(3);
+      expect(r.stderr).toBe(KEYSTORE_REFUSAL);
+      expect(a.seen).toEqual([]);
+      expect(b.seen).toEqual([]);
+      runs.push(r);
+    }
+    expectNoSecrets(runs, [TA, TB, GA, GB]);
+  });
+
+  it('two config roots with the same profile name sharing one keystore never read each other\'s item', async () => {
+    const a = await origin();
+    const b = await origin();
+    const k = keyring();
+    const root1 = { ...k.env, XDG_CONFIG_HOME: path.join(home, 'root1') };
+    const root2 = { ...k.env, XDG_CONFIG_HOME: path.join(home, 'root2') };
+    expect((await login(a, TA, GA, root1)).code).toBe(0);
+    expect((await login(b, TB, GB, root2)).code).toBe(0);
+    reset(a, b);
+    expect((await brain(['whoami'], undefined, root1)).code).toBe(0);
+    expect(a.seen).toEqual([`${TA} ${GA}`]);
+    expect(b.seen).toEqual([]);
+    reset(a, b);
+    expect((await brain(['whoami'], undefined, root2)).code).toBe(0);
+    expect(a.seen).toEqual([]);
+    expect(b.seen).toEqual([`${TB} ${GB}`]);
+
+    // The same origin under the other root (another principal's token): still separate items, and a logout there
+    // leaves this root's item alone.
+    expect((await login(a, TC, GB, root2)).code).toBe(0);
+    reset(a, b);
+    expect((await brain(['whoami'], undefined, root1)).code).toBe(0);
+    expect(a.seen).toEqual([`${TA} ${GA}`]);
+    expect((await brain(['logout'], undefined, root2)).code).toBe(0);
+    reset(a, b);
+    expect((await brain(['whoami'], undefined, root1)).code).toBe(0);
+    expect(a.seen).toEqual([`${TA} ${GA}`]);
+    expect(b.seen).toEqual([]);
+  });
+});
+

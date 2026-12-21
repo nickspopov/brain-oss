@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CliError } from '../src/exit.js';
-import { parseOpArgs } from '../src/generic/args.js';
-import { opsOf, projection, refusal, refusalByName, SECRET_REFUSAL, sensitiveKey, sensitiveNames } from '../src/generic/discovery.js';
+import { fieldsOf, parseOpArgs } from '../src/generic/args.js';
+import { opsOf, projection, refusal, refusalByName, refusedNames, SECRET_REFUSAL, sensitiveKey, sensitiveNames } from '../src/generic/discovery.js';
 
 const post = (name: string, extra: Record<string, unknown> = {}, schema: Record<string, unknown> = { type: 'object' }) => ({
   post: { operationId: name, summary: `${name} summary`, 'x-brain-adapters': ['mcp', 'mcpl', 'rest'], requestBody: { content: { 'application/json': { schema } } }, ...extra },
@@ -116,3 +116,43 @@ describe('flags from the input schema', () => {
     }
   });
 });
+
+describe('sensitive fields have no flags (marked, or by the fallback names for older servers)', () => {
+  const DUMMY = 'dummy-value-0001';
+  const marked = { type: 'object', properties: { name: { type: 'string' }, password: { type: 'string', 'x-brain-sensitive': true } } };
+  const unmarked = {
+    type: 'object',
+    properties: { name: { type: 'string' }, password: { type: 'string' }, new_password: { type: 'string' }, current_password: { type: 'string' }, secret: { type: 'string' }, token: { type: 'boolean' } },
+  };
+
+  it('are not flag fields', () => {
+    expect(fieldsOf(marked).map((f) => f.name)).toEqual(['name']);
+    expect(fieldsOf(unmarked).map((f) => f.name)).toEqual(['name']);
+  });
+
+  it('naming one is exit 2 with the fixed refusal, never the value', () => {
+    const cases: [Record<string, unknown>, string[]][] = [
+      [marked, ['--password', DUMMY]],
+      [marked, [`--password=${DUMMY}`]],
+      [marked, ['--password-json', JSON.stringify(DUMMY)]],
+      [marked, ['--name', 'x', '--PassWord', DUMMY]],
+      [unmarked, ['--new_password', DUMMY]],
+      [unmarked, ['--current_password-json', JSON.stringify(DUMMY)]],
+      [unmarked, ['--secret', DUMMY]],
+      [unmarked, ['--no-token']],
+    ];
+    for (const [schema, args] of cases) {
+      const e = usage(() => parseOpArgs(args, schema, 'brain op …'));
+      expect(e.message, args.join(' ')).toMatch(/^the input sets [a-z_]+, a sensitive field/);
+      expect(e.message).not.toContain(DUMMY);
+    }
+    expect(parseOpArgs(['--name', 'x'], unmarked, 'brain op …').input).toEqual({ name: 'x' });
+  });
+
+  it('a fallback name is refused as an input key at any depth even when nothing is marked', () => {
+    expect(sensitiveNames(unmarked).size).toBe(0);
+    expect(sensitiveKey({ name: 'x', list: [{ Current_Password: DUMMY }] }, refusedNames(unmarked))).toBe('current_password');
+    expect(sensitiveKey({ name: 'x' }, refusedNames(unmarked))).toBeNull();
+  });
+});
+
