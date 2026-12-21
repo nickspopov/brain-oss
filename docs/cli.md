@@ -1,11 +1,12 @@
 # The `brain` client CLI
 
 `brain` is a small command-line client for a Brain server: one JavaScript file, `brain.mjs`, that runs on Node.js 22
-(≥ 22.22) with no dependencies to install. It talks to the server's REST API (`POST /api/v1/ops/{name}`) with a token, like
+(≥ 22.22) with nothing else to install (its one library, `@hpke/core`, is bundled). It talks to the server's REST API (`POST /api/v1/ops/{name}`) with a token, like
 any other client; the server decides what the token may do.
 
-It has `login`, `logout`, `whoami`, `help`, `--version`, and generic commands for the operations of your token: the
-same set an MCP client sees (`brain ops`), called by name (`brain <op>`, `brain call`).
+It has `login`, `logout`, `whoami`, `help`, `--version`, generic commands for the operations of your token (the
+same set an MCP client sees: `brain ops`, called by name with `brain <op>` or `brain call`) and
+[secret channels](#secret-channels-brain-secret) (`brain secret …`).
 
 The admin CLI that runs on the server host (create the superadmin, issue tokens, backups) is a different program:
 `brain-admin` (`node dist/src/cli.js` in the container).
@@ -140,6 +141,120 @@ are shown once per token, as over MCP; render calls and MCP calls with the same 
 | 2 | usage: wrong arguments, a refused URL, bad input on stdin, an unsafe credentials file, an operation or input refused above |
 | 3 | not authenticated (wrong, revoked or expired token; no profile), or the server answered with a redirect |
 | 4 | unreachable, timed out (30 s; 70 s for operation calls, as `handoff_wait` parks up to 50 s), HTTP 5xx or 429, or an answer that is not from Brain: try again later |
+
+## Secret channels: `brain secret`
+
+A one-shot way to hand over secrets (API keys, tokens) between two principals that can mail each other, without the
+values ever passing through Brain in readable form, a chat, a document or a command line.
+
+1. The **receiver** asks one sender for named secrets and says where they go:
+
+   ```sh
+   install -d -m 700 ~/.local/share/brain/secrets
+   brain secret request --from alice --name STRIPE_KEY --name STRIPE_WEBHOOK_SECRET \
+     --into env:~/.local/share/brain/secrets/stripe.env
+   ```
+
+   It checks the destination first, makes a one-time key pair in memory (the private key can't be exported) and opens
+   the request. On **stderr** it prints the request id, the expiry and the page URL for the sender; then it waits.
+2. The **sender** opens the page (`/secrets/<id>`), or answers from the CLI. It states the receiver and the names on its
+   own; the CLI compares them with the request **before reading any value**:
+
+   ```sh
+   brain secret send <id> --to my-agent --name STRIPE_KEY --name STRIPE_WEBHOOK_SECRET < stripe.env
+   ```
+
+   Values come from stdin (a file of `NAME='value'` lines) or, on a terminal, from one hidden prompt per name; never from
+   the command line or environment variables.
+   Single-line values only in v1; multi-line (PEM, JSON keys) planned for v2 via --value-file and a textarea, files: sink only. They are sealed on the sender's machine (HPKE, RFC 9180: X25519,
+   HKDF-SHA256, AES-256-GCM) for the receiver's one-time key; Brain holds only the ciphertext, in memory, until the
+   receiver confirms or the request expires.
+3. The receiver decrypts, checks that exactly the requested names arrived, installs them and confirms. On **stdout** it
+   prints one line and exits 0:
+
+   ```
+   STRIPE_KEY, STRIPE_WEBHOOK_SECRET → /home/me/.local/share/brain/secrets/stripe.env (new, 0600) from alice
+   ```
+
+### Commands
+
+| Command | What |
+| --- | --- |
+| `brain secret request --from <principal> --name <NAME> … --into env:<file>\|files:<dir> [--ttl 10m]` | ask for secrets and wait until they are installed; `--ttl` 1m–1h (`90s`, `10m`, `1h`), default 10m |
+| `brain secret send <id> --to <receiver> --name <NAME> … [< file.env]` | answer a request you were asked for |
+| `brain secret pending` | your open requests, as receiver or sender |
+| `brain secret status <id>` | one request: receiver, sender, names, state, expiry |
+| `brain secret cancel <id>` | receiver: close your request (only the token that opened it can) |
+| `brain secret decline <id>` | sender: refuse a request before sending |
+
+All take `--profile <name>` and the `BRAIN_*` variables like the other commands; `brain secret help` and
+`brain secret <command> --help` print the usage. Names: `^[A-Z_][A-Z0-9_]{0,63}$`, at
+most 32, no reserved environment names (`PATH`, `LD_*`, `NODE_OPTIONS`, …) and nothing that looks like a key; they are
+checked before anything is sent. Names are metadata: both sides and the audit see them. Values: 1 byte to 16 KiB each,
+64 KiB sealed together.
+
+**The env file format** (the input of `send` and the `env:` sink): one `NAME='value'` per line, LF line ends, nothing
+else: no blank lines, comments, `export`, spaces around `=` or double quotes. A value can't contain `'`, a line break,
+NUL or any other control character, and must be valid UTF-8. Duplicate names, names that were not requested and
+missing names are refused. Errors cite line numbers only, never a value. Such a file is not meant to be `source`d.
+
+### Sinks
+
+The receiver's `--into` is required; a suggested place is `~/.local/share/brain/secrets/` (create it `0700`).
+
+- `env:<file>`: one file, created `0600` next to its destination, written, fsynced and published with `link(2)`, which
+  never replaces an existing file. The written file must read back exactly through the strict parser. Values that the
+  format can't hold are refused (ask for them with `files:` instead).
+- `files:<dir>`: one directory, staged as a hidden sibling (`0700`, a `0600` file per name), published with one
+  `rename(2)`. It accepts any value it receives, but senders can't produce a line break yet: Single-line values only in v1; multi-line (PEM, JSON keys) planned for v2 via --value-file and a textarea, files: sink only.
+
+For both, before the request is opened and again at publish: every path component is checked with `lstat` and no
+symlinks are allowed; each ancestor must belong to root or you and not be writable by group or others (so `/tmp` is
+refused); the parent must be yours and must exist; the destination must not be inside a git work tree (a `.git` in any
+parent) or under a synced folder (Dropbox, OneDrive, Google Drive, iCloud Drive, `~/Library/CloudStorage`); and it must
+not exist (create-only: there is no merge and no overwrite). A lock file (`.<name>.brain-lock`, `0600`) in the parent
+keeps two installs apart. If anything fails before the publish, nothing is visible and the receiver tells the server
+`sink_failed`.
+
+### Timing and retries
+
+The receiver waits in 50-second calls. Its deadline is its own clock: the start of the request plus `--ttl`. After it, it
+decrypts nothing (it tells the server `expired_locally`) and exits 9. Network failures and busy answers are retried until
+the deadline (`send`, `pending`, `status`, `cancel`, `decline`: for 30–60 seconds), then the command exits 8. A `send`
+retry repeats the very same sealed payload, which the server accepts again. The confirmation after an install is retried
+until the deadline (at least 15 seconds); if it never gets through, the files stay and the exit code is 7.
+
+### Exit codes
+
+`brain secret` has its own exit codes; `4` does **not** mean "unreachable" here.
+
+| Code | `request` | `send` | `pending`, `status`, `cancel`, `decline` |
+| --- | --- | --- | --- |
+| 0 | installed and confirmed | sent | done |
+| 1 | the server refused (too many open requests, …) | already answered; a different payload was already sent; other refusals | the server refused; `decline` after sending |
+| 2 | usage: arguments, names, `--ttl`, `--into` syntax, unknown sender, refused flags | usage; a stdin that is not the strict format; a value the format refuses | usage; `cancel` as the sender or `decline` as the receiver |
+| 3 | not authenticated, or a redirect | same | same |
+| 4 | the receiver cancelled or the sender declined | — | — |
+| 5 | the destination failed its checks (before the request, or at publish), or could not be written | — | — |
+| 6 | decryption failed, or not exactly the requested names arrived | not the sender; receiver ≠ `--to`; names ≠ `--name`; names in stdin ≠ `--name` | — |
+| 7 | installed, but the server never confirmed | — | — |
+| 8 | channel lost (gone, superseded by another wait, Brain restarted) or the server stayed unreachable | no such request for you, or unreachable | same |
+| 9 | the local deadline passed; nothing was decrypted | — | — |
+
+### What is protected, and what is not
+
+- **Protected:** values never pass through Brain, a proxy or Cloudflare readable: only the ciphertext, held in memory
+  and dropped at confirmation or expiry (not in the database, logs or backups). The sender's CLI reads no value before
+  receiver and names match. Values are never printed, put on a command line or taken from environment variables; errors
+  are fixed texts without values or names. `brain secret` turns off Node's diagnostic reports and refuses to run with
+  the inspector or heap, CPU or report flags (in its arguments or `NODE_OPTIONS`).
+- **Not protected:** names, sizes, timing and who exchanged with whom (the audit has them). Anyone running as the
+  receiving user can read the received file: move the values into your own store and delete the file. Core dumps are
+  the operator's job (`ulimit -c 0`); JavaScript strings can't be wiped from memory. A sender who types the wrong
+  receiver or names that match the request still sends. Clipboard history and terminal scrollback are outside `brain`.
+- **Rules for agents** (also in [connect/handoff-AGENTS.md](connect/handoff-AGENTS.md)): never print, `cat`, `grep` or
+  echo a received file, a value or a sent file; move values into your store with tools that don't print them, then
+  delete the file; never put a value on a command line, in a Brain document or in a message.
 
 ## Security notes
 

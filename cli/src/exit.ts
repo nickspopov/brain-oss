@@ -21,6 +21,8 @@ export class CliError extends Error {
   constructor(
     readonly exitCode: ExitCode,
     message: string,
+    /** The operation's error code, for an answer of the operation (exit 1, or 4 when retryable). */
+    readonly code?: string,
   ) {
     super(message);
   }
