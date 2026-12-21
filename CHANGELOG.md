@@ -6,6 +6,45 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-21
+
+Fixes from the security review of 0.6.0's secret channels and client CLI. Contract 1.25 and the database are unchanged;
+no migration.
+
+### Security
+
+- **Client CLI: keystore credentials are bound to their server.** A keyring item is keyed by the credentials file, the
+  server's origin and the profile name, and stores that origin and name next to the token; an item for another server
+  or profile, an unreadable one or one saved by 0.6.0 is refused (exit 3) before any request. Replacing a profile with a
+  login to another server writes the new item, then the credentials file, then removes the old item, so an interrupted
+  replacement never sends one server's token to the other.
+- **Client CLI: sensitive fields never come from flags.** Fields marked `x-brain-sensitive`, and `password`,
+  `new_password`, `current_password`, `secret` and `token` for servers without the mark, are no longer shown in op help
+  or accepted as flags in any form (exit 2, the value is never printed); `brain call --input` still refuses them.
+- **Secret operations: validation errors name no caller-supplied keys.** An unknown property of a `secret_*` request is
+  reported (and audited) as one fixed `input: unknown field`, never by its name, so a secret pasted as a property name
+  can't reach the response, the database or a backup.
+- **Secret sinks: the destination is checked again before anything is staged.** At install every path rule runs again
+  before the lock or the stage is created, the parent is held open and re-verified around every create, and the last
+  check stays right before the publish: a parent that became a symlink, a git work tree or group-writable while
+  waiting receives no write at all (exit 5).
+
+### Fixed
+
+- `brain secret request`: a failure to clean up after the secrets were installed is reported as installed (exit 0, or 7
+  without the server's confirmation) with a warning naming what was left, never as "nothing was written". No message
+  suggests retrying: a new request is needed if anything is missing.
+- Sender page `/secrets/:id`: the fields and every copy of the values are cleared when the page is left, when the
+  request expires while the page is open (a Send in flight then sends nothing) and on every final error; after a send
+  the page says the receiver installs and confirms on its side.
+- Sender page: an expired, used or unknown link shows "This request has expired or was already used. Ask the receiver
+  for a new one." (the same page for every such link).
+
+### Upgrading
+
+- Client CLI with the Linux keyring: run `brain login` once again (items saved by 0.6.0 are not used any more; remove
+  them with `secret-tool clear service brain-cli profile <name>`). Profiles in the credentials file are unchanged.
+
 ## [0.6.0] - 2026-12-21
 
 Contract 1.24 → 1.25 (additive: the `secret_*` operations, `kind` on their parties, OpenAPI `x-brain-*` fields and the
@@ -328,7 +367,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/nickspopov/brain-oss/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/nickspopov/brain-oss/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/nickspopov/brain-oss/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/nickspopov/brain-oss/compare/v0.5.1...v0.5.2
