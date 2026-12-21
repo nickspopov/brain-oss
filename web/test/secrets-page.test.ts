@@ -118,6 +118,7 @@ describe('sender page', () => {
     expect(text).toMatch(/\d+ min \d+ s left · Waiting for you/);
     expect(text).toContain('Encrypted in this browser for test-agent. Brain stores only the names and who sent them.');
     expect(text).toContain('Clipboard history and browser extensions can keep what you paste.');
+    expect(text).toContain('Single-line values only in v1; multi-line (PEM, JSON keys) planned for v2 via --value-file and a textarea, files: sink only.');
     expect(root.querySelector('form')).toBeNull();
     const fs = fields(root);
     expect(fs).toHaveLength(2);
@@ -187,12 +188,16 @@ describe('sender page', () => {
     expect(changed(view(), view({ role: 'receiver' }))).toBe(true);
   });
 
-  it('an empty field is refused before anything is fetched or sealed', async () => {
+  it('an empty field or a value with a line break is refused before anything is fetched or sealed', async () => {
     const { root, calls } = await page([view()]);
     fill(root, 'dummy-value-0001', '');
     button(root, /^Send/).click();
     await flush();
     expect(root.querySelector('[role=alert]')?.textContent).toBe('DUMMY_TOKEN is empty.');
+    fields(root)[1]!.value = 'dummy\u0000value';
+    button(root, /^Send/).click();
+    await flush();
+    expect(root.querySelector('[role=alert]')?.textContent).toBe('DUMMY_TOKEN has a line break or another control character.');
     expect(calls.map((c) => c.op)).toEqual(['secret_get']);
   });
 
@@ -208,8 +213,11 @@ describe('sender page', () => {
     paste(a, "DUMMY_KEY='dummy-value-0001'\nDUMMY_TOKEN=\"dummy-value-0002\"\n");
     expect([a.value, b.value]).toEqual(['', '']);
     expect(root.querySelector('[role=alert]')?.textContent).toBe("Line 2 is not NAME='value'; nothing was filled.");
-    // A plain value is pasted as is (the browser's default).
+    // A plain value is pasted as is (the browser's default); one with a line break is refused, not flattened.
     expect(paste(a, 'dummy-value-0001')).toBe(true);
+    expect(paste(a, '-----dummy-----\nnot a key\n')).toBe(false);
+    expect(a.value).toBe('');
+    expect(root.querySelector('[role=alert]')?.textContent).toBe('The pasted value has a line break and was not filled: single-line values only (see the note above).');
   });
 
   it('not the sender, gone, or a bad id: one neutral answer; no session: a sign-in link back here', async () => {

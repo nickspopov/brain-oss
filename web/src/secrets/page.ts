@@ -41,6 +41,8 @@ export const text = {
   encrypted: (r: string) => `Encrypted in this browser for ${r}. Brain stores only the names and who sent them.`,
   clipboard: 'Clipboard history and browser extensions can keep what you paste.',
   pasteHint: "You can paste NAME='value' lines into any field.",
+  singleLine: 'Single-line values only in v1; multi-line (PEM, JSON keys) planned for v2 via --value-file and a textarea, files: sink only.',
+  multiLine: 'The pasted value has a line break and was not filled: single-line values only (see the note above).',
   send: (n: number, r: Party) => `Send ${destination(n, r)}`,
   sentTo: (n: number, r: Party) => `Sent ${destination(n, r)}.`,
   decline: 'Decline',
@@ -204,7 +206,14 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
 
   function onPaste(ev: ClipboardEvent): void {
     const pasted = ev.clipboardData?.getData('text/plain') ?? '';
-    if (!looksLikeEnv(pasted)) return;
+    if (!looksLikeEnv(pasted)) {
+      // An input drops line breaks silently: refuse instead of sending a different value.
+      if (/[\r\n]/.test(pasted)) {
+        ev.preventDefault();
+        fail(text.multiLine);
+      }
+      return;
+    }
     ev.preventDefault();
     const parsed = parseEnv(pasted);
     if (!parsed.ok) return fail(text.envProblem(parsed.line, parsed.reason));
@@ -296,6 +305,7 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
     el('p', { class: 'sp-note' }, text.encrypted(r.name)),
     el('p', { class: 'sp-note' }, text.clipboard),
     fields,
+    el('p', { class: 'sp-meta' }, text.singleLine),
     el('p', { class: 'sp-meta' }, text.pasteHint),
     error,
     info,

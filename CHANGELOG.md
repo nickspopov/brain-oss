@@ -46,7 +46,8 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
   policy, no framing, `no-store`. It shows who receives (name, display name, internal or external with the owner label,
   manager) before the names, takes one masked field per name (a pasted `NAME='value'` `.env` fills them; any name not
   requested is refused), re-reads the request and refuses if the receiver, the names or the state changed, then seals
-  in the browser (HPKE, `@hpke/core` 1.10.1) and clears the fields. Decline closes the request. The Today card lists
+  in the browser (HPKE, `@hpke/core` 1.10.1) and clears the fields. Values are single-line only (a pasted value with
+  a line break is refused); multi-line values are planned for v2. Decline closes the request. The Today card lists
   open requests where you are the sender, with Send and Decline; Guest-only people use the link the receiver's CLI
   prints. `secret_get`/`secret_list` parties now include `kind` (`human` or `agent`).
 

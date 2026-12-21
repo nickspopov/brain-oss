@@ -17,6 +17,7 @@ export type EnvResult = { ok: true; values: Map<string, string> } | { ok: false;
 /** Why a value can't be sent, or `null` (also used for values typed into the fields). */
 export function valueProblem(value: string): string | null {
   if (value.length === 0) return 'is empty';
+  if (CONTROL_RE.test(value)) return 'has a line break or another control character';
   if (LONE_SURROGATE_RE.test(value)) return 'is not valid text';
   if (new TextEncoder().encode(value).length > VALUE_MAX_BYTES) return 'is longer than 16 KiB';
   return null;
@@ -40,7 +41,6 @@ export function parseEnv(text: string): EnvResult {
     const m = LINE_RE.exec(line);
     if (!m) return { ok: false, line: n, reason: "is not NAME='value'" };
     const [, name, value] = m as unknown as [string, string, string];
-    if (CONTROL_RE.test(value)) return { ok: false, line: n, reason: 'has a control character in the value' };
     const p = valueProblem(value);
     if (p) return { ok: false, line: n, reason: `value ${p}` };
     if (values.has(name)) return { ok: false, line: n, reason: 'repeats a name' };
