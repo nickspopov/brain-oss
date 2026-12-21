@@ -62,6 +62,10 @@ Where the token is kept:
 - **Linux with `secret-tool`** (libsecret) and a session bus: in the OS keystore. The token goes to `secret-tool` on
   stdin, never on its command line. The credentials file then holds only the origin and the header names. When the
   keystore refuses (no keyring daemon, as on many headless machines), `login` saves to the file and says so.
+  The keystore item is keyed by the credentials file, the server's origin and the profile name, and it stores that
+  origin and name next to the token: an item saved for another server or profile is never used (exit 3, "run brain
+  login again"), and nothing is sent. Items saved by brain 0.6.0 lack the origin, so keyring users log in once again
+  after upgrading; the old item stays in the keyring until removed (`secret-tool clear service brain-cli profile <name>`).
 - **Otherwise** (including macOS for now): `$XDG_CONFIG_HOME/brain/credentials`, by default
   `~/.config/brain/credentials`. The directory is created `0700` and the file `0600` from the start, and the file is
   replaced atomically. `brain` refuses to use the file or the directory when it is a symlink, belongs to another user
