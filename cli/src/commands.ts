@@ -9,6 +9,7 @@ import { parseOrigin } from './origin.js';
 import { print, registerSecret } from './output.js';
 import { checkProfileName, checkToken, DEFAULT_PROFILE, removeProfile, resolveSession, saveProfile } from './profile.js';
 import { readSecrets } from './prompt.js';
+import { runSecret } from './secret/commands.js';
 import { VERSION } from './version.js';
 
 type Env = Record<string, string | undefined>;
@@ -115,6 +116,11 @@ export const COMMANDS: Record<string, Command> = {
   },
   logout: { usage: 'brain logout [--profile <name>]', summary: 'remove a saved profile from this machine', run: logout },
   whoami: { usage: 'brain whoami [--profile <name>] [--json]', summary: 'who the token belongs to', run: whoami },
+  secret: {
+    usage: 'brain secret request|send|pending|status|cancel|decline ...',
+    summary: 'one-shot secret channels; own exit codes, see docs/cli.md (brain secret alone lists the subcommands)',
+    run: runSecret,
+  },
   help: { usage: 'brain help', summary: 'this text', run: help },
   ops: { usage: OPS_USAGE, summary: 'the operations of this token, as MCP lists them; --all adds REST-only ones ([rest])', run: opsCommand },
   call: { usage: CALL_USAGE, summary: 'call an operation with a JSON input from a file or stdin (-)', run: callCommand },

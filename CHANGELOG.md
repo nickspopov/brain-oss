@@ -10,7 +10,7 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 - **Client CLI `brain`** (`cli/`, its own package). One file, `brain.mjs`, attached to each GitHub release with a
   checksum and a GitHub artifact attestation (`gh attestation verify brain.mjs -R nickspopov/brain-oss`); Node.js 22,
-  no dependencies. This release has `login`, `logout`, `whoami`, `help` and `--version`, with profiles (origin, token,
+  nothing to install. This release has `login`, `logout`, `whoami`, `help` and `--version`, with profiles (origin, token,
   extra header names) kept in the OS keystore (`secret-tool` on Linux) or in a `0600` credentials file, and
   `BRAIN_URL`/`BRAIN_TOKEN`/`BRAIN_HEADERS` as for `brain-mcp`. The token is read from stdin or a hidden prompt, never
   from the command line; requests go only to the profile's https origin (http only on loopback), and a redirect is never
@@ -50,6 +50,16 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
   a line break is refused); multi-line values are planned for v2. Decline closes the request. The Today card lists
   open requests where you are the sender, with Send and Decline; Guest-only people use the link the receiver's CLI
   prints. `secret_get`/`secret_list` parties now include `kind` (`human` or `agent`).
+- **`brain secret`** in the client CLI: `request`, `send`, `pending`, `status`, `cancel`, `decline`. The receiver
+  names the sender, the secret names and where they go (`--into env:<file>` or `files:<dir>`), and waits; the sender
+  restates the receiver and the names (`send <id> --to … --name …`), which the CLI compares with the request before it
+  reads any value from stdin (strict `NAME='value'` lines) or hidden prompts. Values are sealed on the sender's machine
+  with HPKE (RFC 9180; `@hpke/core` 1.10.1, the CLI's one runtime dependency, bundled into `brain.mjs`) for a
+  non-extractable one-time key of the receiver, and installed create-only and atomically: a `0600` file published by
+  `link`, or a `0700` directory by one `rename`, never in a git work tree, a synced folder or a group-writable path.
+  Fixed-text errors, no diagnostic reports, refused under the inspector or heap/CPU/report flags. Exit codes of their
+  own (4 cancelled or declined, 5 sink, 6 decrypt or names, 7 installed but not confirmed, 8 channel lost or server
+  unreachable, 9 expired): see [docs/cli.md](docs/cli.md#secret-channels-brain-secret).
 
 ### Upgrading
 

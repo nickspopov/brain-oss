@@ -62,9 +62,9 @@ export function classify(status: number, text: string): OpAnswer | CliError {
   if (!error) return new CliError(EXIT.unavailable, `The answer (HTTP ${status}) is not a valid Brain answer.`);
   if (error.code === 'unauthenticated') return new CliError(EXIT.auth, UNAUTHENTICATED_MESSAGE);
   if (error.code === 'rate_limited' || error.retryable === true) {
-    return new CliError(EXIT.unavailable, `${error.code}: ${error.message} (temporary; try again later)`);
+    return new CliError(EXIT.unavailable, `${error.code}: ${error.message} (temporary; try again later)`, error.code);
   }
-  return new CliError(EXIT.opError, `${error.code}: ${error.message}`);
+  return new CliError(EXIT.opError, `${error.code}: ${error.message}`, error.code);
 }
 
 export interface CallOptions {

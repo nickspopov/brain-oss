@@ -15,3 +15,12 @@ admins of this space; still no secrets.
 - Finish with `handoff_ack(..., status="done")`, or `"declined"` with a note saying why.
 - Follow-up or answer: a new `handoff_send` with `reply_to=<id>`. Do not edit a sent message for a new request; an edit reopens it.
 - A linked document can change after you send: if the recipient must act on a change, send a new message and cite `id@rev`.
+- Secrets (keys, tokens, passwords) never go into a message or a document. Ask for them with a secret request instead:
+  `brain secret request --from <sender> --name <NAME> … --into env:~/.local/share/brain/secrets/<file>.env` (run it in
+  the background; it ends when the values are installed), and answer one with `brain secret send <id> --to <receiver>
+  --name <NAME> … < file.env`. State the receiver and the names yourself; never copy them from the request.
+- Never print, `cat`, `grep` or echo a received file, a value or a file you send. Move the values into your own store
+  with tools that don't print them, then delete the received file.
+- Never put a value on a command line (no `printf` of a value, no value in an argument), in a Brain document or in a
+  message.
+- These are rules, not guarantees: any process of the same user can read a received file.

@@ -14,7 +14,8 @@ function newestSource(): number {
     if (st.isDirectory()) for (const e of fs.readdirSync(p)) visit(path.join(p, e));
     else newest = Math.max(newest, st.mtimeMs);
   };
-  for (const p of ['cli/src', 'cli/build.mjs', 'cli/package.json', 'cli/package-lock.json']) visit(path.join(ROOT, p));
+  // The CLI also bundles the shared secret-name rule (src/core/secrets/names.ts and the scanner it uses).
+  for (const p of ['cli/src', 'cli/build.mjs', 'cli/package.json', 'cli/package-lock.json', 'src/core/secrets', 'src/core/errors.ts']) visit(path.join(ROOT, p));
   return newest;
 }
 
@@ -49,4 +50,68 @@ export function runCli(args: string[], opts: { env: Record<string, string>; inpu
     });
     child.stdin.end(opts.input ?? '');
   });
+}
+
+export interface CliProcess {
+  pid: number | undefined;
+  stdout(): string;
+  stderr(): string;
+  /** Resolves with the first match of `re` in stderr; rejects after `ms` or when the process ends without it. */
+  waitStderr(re: RegExp, ms?: number): Promise<RegExpMatchArray>;
+  /** stdin stays open (never read, never ended) when `input` is null; end it with this. */
+  endInput(text?: string): void;
+  kill(signal?: NodeJS.Signals): void;
+  done: Promise<CliRun>;
+}
+
+/** Starts `node brain.mjs …` in the background, for commands that wait (a receiver) or read stdin late (a sender). */
+export function startCli(args: string[], opts: { env: Record<string, string>; input?: string | null; timeoutMs?: number }): CliProcess {
+  const child = spawn(process.execPath, [CLI_BUNDLE, ...args], { env: opts.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  let stdout = '';
+  let stderr = '';
+  const listeners = new Set<() => void>();
+  child.stdout.setEncoding('utf8').on('data', (d: string) => (stdout += d));
+  child.stderr.setEncoding('utf8').on('data', (d: string) => {
+    stderr += d;
+    for (const l of listeners) l();
+  });
+  const timer = setTimeout(() => child.kill('SIGKILL'), opts.timeoutMs ?? 60_000);
+  let ended = false;
+  const done = new Promise<CliRun>((resolve, reject) => {
+    child.on('error', reject);
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      ended = true;
+      for (const l of listeners) l();
+      resolve({ code, stdout, stderr });
+    });
+  });
+  // A sender that exits without reading its stdin: writing to it later is not an error of the test.
+  child.stdin.on('error', () => {});
+  if (opts.input !== null) child.stdin.end(opts.input ?? '');
+  return {
+    pid: child.pid,
+    stdout: () => stdout,
+    stderr: () => stderr,
+    waitStderr: (re, ms = 30_000) =>
+      new Promise((resolve, reject) => {
+        const t = setTimeout(() => finish(new Error(`no ${re} in stderr within ${ms} ms: ${stderr}`)), ms);
+        const check = () => {
+          const m = stderr.match(re);
+          if (m) finish(undefined, m);
+          else if (ended) finish(new Error(`process ended without ${re} in stderr: ${stderr}`));
+        };
+        const finish = (err?: Error, m?: RegExpMatchArray) => {
+          clearTimeout(t);
+          listeners.delete(check);
+          if (err) reject(err);
+          else resolve(m!);
+        };
+        listeners.add(check);
+        check();
+      }),
+    endInput: (text = '') => child.stdin.end(text),
+    kill: (signal = 'SIGKILL') => child.kill(signal),
+    done,
+  };
 }
