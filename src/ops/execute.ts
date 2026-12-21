@@ -16,7 +16,7 @@ import { handoffNotes, handoffSummary, inboxNotes, type HandoffSummary } from '.
 import { callerOps, connectInstructions, orientAttachments, orientNotes, type Attachments } from './orient.js';
 import { getOp, isVisibleTo } from './registry.js';
 import { getRouteOp } from './routes.js';
-import { validationIssues } from './validation.js';
+import { schemaOwnedIssues, validationIssues } from './validation.js';
 
 export type { AnyOp, Caller } from './define.js';
 export { EVENTS_FILTERS, type EventsFilter } from '../core/mailevents.js';
@@ -109,7 +109,10 @@ export function createExecutor(core: Core): Executor {
     // 3. Input validation.
     const parsed = op.input.safeParse(rawInput ?? {});
     if (!parsed.success) {
-      const err = new OpError('invalid_input', { issues: validationIssues(op.input, parsed.error, rawInput ?? {}) });
+      const raw = validationIssues(op.input, parsed.error, rawInput ?? {});
+      // Ephemeral (secret channel) ops never echo or audit caller-supplied key names: only schema-owned fields.
+      const issues = op.ephemeral ? schemaOwnedIssues(op.input, raw) : raw;
+      const err = new OpError('invalid_input', { issues });
       audit(caller, op.name, 'invalid_input', { fields: invalidFields(err.details) });
       return fail(op.name, err);
     }
