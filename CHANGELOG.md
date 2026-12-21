@@ -6,7 +6,14 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-21
+
 Media (contract 1.26, REST only; no migration: classification is lazy, from the bytes).
+
+### Upgrading
+
+- Nothing to migrate. New optional settings: `BRAIN_UPLOAD_INFLIGHT_MB` (default 64) and `BRAIN_PDF_INLINE` (default 0;
+  keep it off until the browsers' PDF viewers are checked). File uploads now need a `Content-Length` header.
 
 ### Added
 
@@ -412,7 +419,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/nickspopov/brain-oss/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/nickspopov/brain-oss/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/nickspopov/brain-oss/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/nickspopov/brain-oss/compare/v0.5.2...v0.5.3
