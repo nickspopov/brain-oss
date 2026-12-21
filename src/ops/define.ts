@@ -25,6 +25,23 @@ export interface Caller {
   requestId?: string | undefined;
   /** Aborts when the client goes away (a parked wait for mail is released at once). */
   signal?: AbortSignal | undefined;
+  /**
+   * REST with `X-Brain-Render: text` (contract 1.25): the answer is the text MCP `tools/call` returns, so everything that
+   * depends on the adapter's presentation (notes, attachments, hints) follows MCP; visibility stays the REST one.
+   */
+  render?: 'text' | undefined;
+}
+
+/** JSON Schema keyword of an input field that carries a password or another secret (contract 1.25). */
+export const SENSITIVE_KEYWORD = 'x-brain-sensitive';
+
+/**
+ * Marks an input field as sensitive: OpenAPI and MCP schemas carry `x-brain-sensitive: true`, and the client CLI refuses
+ * to send it from flags or files (it would sit on argv or in shell history). The registry test requires the mark on every
+ * input field named like a password, secret or token.
+ */
+export function sensitive<T extends z.ZodType>(schema: T): T {
+  return schema.meta({ [SENSITIVE_KEYWORD]: true }) as T;
 }
 
 /** Handler context: the guard access context plus the caller. */

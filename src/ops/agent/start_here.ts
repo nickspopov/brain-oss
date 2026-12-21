@@ -201,7 +201,8 @@ export const startHereOp = defineOp({
     const changed = last !== null ? changedSince(ctx, last) : undefined;
     if (input.cursor === undefined) setLastStartHere(ctx.core.db, p.id, ctx.core.now());
     const home = homeSpaceOf(ctx);
-    const rest = ctx.caller.via === 'rest';
+    // REST answers carry each AGENTS.md inline; the MCP text (also REST with X-Brain-Render: text) does not.
+    const rest = ctx.caller.via === 'rest' && ctx.caller.render !== 'text';
     const spaces = page.map(({ space, role }) => {
       const inbox = isInboxSpace(space) ? inboxFor(ctx, space) : undefined;
       return {

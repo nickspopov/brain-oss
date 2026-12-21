@@ -196,10 +196,26 @@ const ErrorSchema = {
   required: ['ok', 'error'],
 } as const;
 
+/** Success answer with X-Brain-Render: text (1.25): MCP `tools/call` content blocks, in order. */
+const RenderedSchema = {
+  type: 'object',
+  properties: {
+    ok: { const: true },
+    content: {
+      type: 'array',
+      items: { type: 'object', properties: { type: { const: 'text' }, text: { type: 'string' } }, required: ['type', 'text'] },
+    },
+  },
+  required: ['ok', 'content'],
+} as const;
+
 /** OpenAPI 3.1: the caller's tool set over REST (ops/orient callerOps), plus the byte routes. */
 export function buildOpenApi(origin: string, ops: ReturnType<Executor['advertisedOps']>, owner: string | null): Record<string, unknown> {
   const paths: Record<string, unknown> = {};
   for (const op of ops) {
+    const envelope = { type: 'object', properties: { ok: { const: true }, result: outputJsonSchema(op) }, required: ['ok', 'result'] };
+    // Secret channel ops (ephemeral) are never rendered: X-Brain-Render is ignored for them.
+    const renders = op.ephemeral !== true;
     paths[`/api/v1/ops/${op.name}`] = {
       post: {
         operationId: op.name,
@@ -208,15 +224,16 @@ export function buildOpenApi(origin: string, ops: ReturnType<Executor['advertise
         tags: [op.featureSet],
         'x-brain-effect': op.effect,
         'x-brain-idempotent': op.idempotent,
+        // 1.25: the adapters that list the op (MCP tools/list shows those with `mcp`), and whether its answer is a credential.
+        'x-brain-adapters': [...op.expose],
+        ...(op.withholdReplay !== undefined ? { 'x-brain-credential': true } : {}),
+        ...(renders ? { parameters: [{ $ref: '#/components/parameters/Render' }] } : {}),
         requestBody: { required: true, content: { 'application/json': { schema: inputJsonSchema(op) } } },
         responses: {
           '200': {
-            description: 'Success envelope.',
-            content: {
-              'application/json': {
-                schema: { type: 'object', properties: { ok: { const: true }, result: outputJsonSchema(op) }, required: ['ok', 'result'] },
-              },
-            },
+            description: renders ? 'Success envelope; with X-Brain-Render: text, the Rendered answer (MCP tools/call content) instead.' : 'Success envelope.',
+            content: { 'application/json': { schema: envelope } },
+            ...(renders ? { 'x-brain-rendered': { $ref: '#/components/schemas/Rendered' } } : {}),
           },
           default: { $ref: '#/components/responses/Error' },
         },
@@ -341,7 +358,18 @@ export function buildOpenApi(origin: string, ops: ReturnType<Executor['advertise
     paths,
     components: {
       securitySchemes: { bearer: { type: 'http', scheme: 'bearer', description: 'Token brn_…, only in the Authorization header.' } },
-      schemas: { Error: ErrorSchema },
+      schemas: { Error: ErrorSchema, Rendered: RenderedSchema },
+      parameters: {
+        Render: {
+          name: 'X-Brain-Render',
+          in: 'header',
+          required: false,
+          schema: { type: 'string', enum: ['text'] },
+          description:
+            'text: answer {ok: true, content} with the text blocks MCP tools/call returns for this call (rendered result, notes, ' +
+            'attachments). Errors keep the error envelope. Any other value is invalid_input.',
+        },
+      },
       responses: {
         Error: { description: 'Error envelope.', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } },
       },

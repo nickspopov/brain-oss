@@ -4,7 +4,7 @@ import { hasAdminCapability, hasGuestGrant, highestRole, rank, readableAgentsMd,
 import { guestSpacesOf, inboxSpacesOf } from '../core/inbox.js';
 import type { AnyOp, Caller, OpContext } from './define.js';
 import { orientKey } from './agent/start_here.js';
-import { adapterOf, visibleOps } from './registry.js';
+import { presentationOf, visibleOps } from './registry.js';
 import { isCuratorMember } from '../core/access/snapshot.js';
 import { ATTACH_MAX, orientationText, rulesBlock } from './orientation.js';
 
@@ -42,7 +42,7 @@ function slugsTouched(op: AnyOp, input: unknown, result: unknown): { touched: st
 
 /** Notes to append to an MCP tool result; updates the session state. */
 export function orientNotes(ctx: OpContext, op: AnyOp, input: unknown, result: unknown): string[] {
-  const a = adapterOf(ctx.caller.via);
+  const a = presentationOf(ctx.caller);
   if (a !== 'mcp' && a !== 'mcpl') return [];
   if (op.name === 'start_here') return [];
   const key = orientKey(ctx);
@@ -119,7 +119,7 @@ const NONE: Attachments = { blocks: [], rules: [] };
  * (`Not oriented yet`, `Note: read <slug>/AGENTS.md`) are frozen and stay as they were.
  */
 export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, result: unknown): Attachments {
-  const a = adapterOf(ctx.caller.via);
+  const a = presentationOf(ctx.caller);
   if (a !== 'mcp' && a !== 'mcpl') return NONE;
   if (op.name === 'start_here' || ctx.principal.external === true) return NONE;
   const key = orientKey(ctx);

@@ -5,7 +5,7 @@
 //   have not seen), every other result carries one line (MCP) or a `handoff` field (REST).
 import { answeredFor, getMessage, hintTitle, inboxHintLine, outboxHintLine, recipientCheck, visibleMessage, waitingFor } from '../core/inbox.js';
 import type { AnyOp, OpContext } from './define.js';
-import { adapterOf } from './registry.js';
+import { presentationOf } from './registry.js';
 
 interface Committed {
   status?: unknown;
@@ -54,7 +54,7 @@ function quiet(op: AnyOp): boolean {
 
 /** Hint lines for an MCP result. */
 export function inboxNotes(ctx: OpContext, op: AnyOp): string[] {
-  const a = adapterOf(ctx.caller.via);
+  const a = presentationOf(ctx.caller);
   if ((a !== 'mcp' && a !== 'mcpl') || quiet(op)) return [];
   return [inboxHintLine(waitingFor(ctx)), outboxHintLine(answeredFor(ctx))].filter((l): l is string => l !== undefined);
 }
@@ -70,7 +70,7 @@ export interface HandoffSummary {
 
 /** The same state as a field of REST responses; undefined when there is nothing. */
 export function handoffSummary(ctx: OpContext, op: AnyOp): HandoffSummary | undefined {
-  const a = adapterOf(ctx.caller.via);
+  const a = presentationOf(ctx.caller);
   if (a !== 'rest' || quiet(op)) return undefined;
   const waiting = waitingFor(ctx);
   const answered = answeredFor(ctx).length;

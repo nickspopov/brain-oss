@@ -2,7 +2,7 @@
 // `not_applicable` with a reason; admin_* require the admin capability in every adapter.
 import { describe, expect, it } from 'vitest';
 import type { ZodType } from 'zod';
-import { listOps } from '../../src/ops/registry.js';
+import { inputJsonSchema, listOps } from '../../src/ops/registry.js';
 import { ERROR_CODES, ERROR_HTTP } from '../../src/ops/errors.js';
 import { SECRET_REST_OPS } from '../helpers/secret-ops.js';
 
@@ -168,5 +168,36 @@ describe('operation registry', () => {
     expect(ERROR_HTTP.edit_failed).toBe(422);
     expect(ERROR_HTTP.purged).toBe(410);
     expect(ERROR_HTTP.gone).toBe(410);
+  });
+});
+
+/** Input fields named like a credential value (booleans such as allow_secret or rotate_secret are switches, not values). */
+const SENSITIVE_NAME = /pass(word|phrase)|secret|(^|_)token$|api_?key|private_?key|credential/i;
+type Schema = Record<string, unknown>;
+
+/** `op.path` of every input property, with its schema (nullable and union variants included). */
+function inputFields(schema: Schema, at: string, out: [string, Schema][] = []): [string, Schema][] {
+  for (const [k, v] of Object.entries((schema.properties ?? {}) as Record<string, Schema>)) {
+    out.push([`${at}.${k}`, v]);
+    inputFields(v, `${at}.${k}`, out);
+  }
+  for (const key of ['items', 'additionalProperties']) if (schema[key] && typeof schema[key] === 'object') inputFields(schema[key] as Schema, `${at}[]`, out);
+  for (const key of ['anyOf', 'oneOf', 'allOf']) for (const v of (schema[key] ?? []) as Schema[]) inputFields(v, at, out);
+  return out;
+}
+const variants = (s: Schema): Schema[] => [s, ...((s.anyOf ?? s.oneOf ?? []) as Schema[])];
+const isMarked = (s: Schema) => variants(s).some((v) => v['x-brain-sensitive'] === true);
+const isSwitch = (s: Schema) => variants(s).every((v) => v.type === 'boolean' || v.type === 'null');
+
+describe('sensitive input fields (contract 1.25, x-brain-sensitive)', () => {
+  const fields = listOps().flatMap((op) => inputFields(inputJsonSchema(op), op.name));
+
+  it('every input field named like a password, secret or token is marked x-brain-sensitive', () => {
+    const unmarked = fields.filter(([path, s]) => SENSITIVE_NAME.test(path.split('.').pop()!) && !isSwitch(s) && !isMarked(s)).map(([p]) => p);
+    expect(unmarked).toEqual([]);
+  });
+
+  it('the marked fields are exactly the passwords of admin_principal_create and admin_principal_update', () => {
+    expect(fields.filter(([, s]) => isMarked(s)).map(([p]) => p).sort()).toEqual(['admin_principal_create.password', 'admin_principal_update.password']);
   });
 });
