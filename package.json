@@ -37,7 +37,7 @@
     "ci:cli": "npm run cli:install && npm --prefix cli run ci",
     "screenshots": "npm run web:install && { [ -f web/dist/index.html ] && [ -z \"$(find web/src web/index.html web/package-lock.json -newer web/dist/index.html -print -quit)\" ] || npm --prefix web run build; } && npm --prefix web run screenshots",
     "screenshots:fleet": "npm run web:install && { [ -f web/dist/index.html ] && [ -z \"$(find web/src web/index.html web/package-lock.json -newer web/dist/index.html -print -quit)\" ] || npm --prefix web run build; } && npm --prefix web run screenshots:fleet",
-    "ci": "npm run typecheck && npm run lint && npm run ci:cli && npm run test && npm run contract-check && npm run ci:web"
+    "ci": "npm run cli:install && npm run typecheck && npm run lint && npm run ci:cli && npm run test && npm run contract-check && npm run ci:web"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
