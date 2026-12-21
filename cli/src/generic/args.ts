@@ -2,7 +2,7 @@
 // (`--no-<field>` for false); every field also takes `--<field>-json <JSON>` (objects, arrays, null, unions).
 import { parseArgs } from 'node:util';
 import { usageError } from '../exit.js';
-import type { JsonSchema } from './discovery.js';
+import { refusedNames, sensitiveRefusal, type JsonSchema } from './discovery.js';
 
 type Kind = 'string' | 'number' | 'integer' | 'boolean' | 'json';
 
@@ -26,9 +26,11 @@ export interface Field {
   description: string;
 }
 
+/** The flag fields; sensitive ones (marked or on the fallback list) are neither listed nor parsed. */
 export function fieldsOf(schema: JsonSchema): Field[] {
   const required = new Set(Array.isArray(schema.required) ? schema.required : []);
-  return Object.entries(obj(schema.properties) ?? {}).map(([name, v]) => {
+  const hidden = refusedNames(schema);
+  return Object.entries(obj(schema.properties) ?? {}).filter(([name]) => !hidden.has(name.toLowerCase())).map(([name, v]) => {
     const s = obj(v) ?? {};
     return { name, kind: OWN_FLAGS.has(name) ? 'json' : kindOf(s), required: required.has(name), description: typeof s.description === 'string' ? s.description : '' };
   });
@@ -36,6 +38,13 @@ export function fieldsOf(schema: JsonSchema): Field[] {
 
 /** Parses the flags into the op input plus the generic options. Error texts never quote an argument. */
 export function parseOpArgs(args: string[], schema: JsonSchema, usage: string): { input: Record<string, unknown>; json: boolean; profile?: string; help: boolean } {
+  // A sensitive field has no flag; naming one gets the fixed refusal (never the value), not a generic usage error.
+  const hidden = refusedNames(schema);
+  for (const a of args) {
+    if (a === '--') break;
+    const m = /^--(?:no-)?([^=]+?)(?:-json)?(?:=|$)/.exec(a);
+    if (m && hidden.has(m[1]!.toLowerCase())) throw usageError(sensitiveRefusal(m[1]!.toLowerCase()));
+  }
   const fields = fieldsOf(schema);
   const options: Record<string, { type: 'string' | 'boolean' }> = { json: { type: 'boolean' }, profile: { type: 'string' }, help: { type: 'boolean' } };
   for (const f of fields) {

@@ -94,6 +94,14 @@ export function sensitiveNames(schema: JsonSchema): Set<string> {
   return out;
 }
 
+/** Refused even when the schema has no `x-brain-sensitive` mark (servers before contract 1.25). */
+export const SENSITIVE_FALLBACK: ReadonlySet<string> = new Set(['password', 'new_password', 'current_password', 'secret', 'token']);
+
+/** What the generic commands never send, list or parse: the marked names plus the fallback names. */
+export function refusedNames(schema: JsonSchema): Set<string> {
+  return new Set([...SENSITIVE_FALLBACK, ...sensitiveNames(schema)]);
+}
+
 /**
  * The first key of the input, at any depth, that matches a sensitive field name (case-insensitively); null if none.
  * Path-agnostic on purpose: a misplaced or differently cased key is refused too, not sent for the server to reject.
