@@ -8,7 +8,7 @@
 import { z } from 'zod';
 import { agentConnect, connectionFacts, type ConnectionFacts, type HiddenSpace } from '../../core/connect.js';
 import { OpError } from '../../core/errors.js';
-import { contextForRow } from '../../core/guard.js';
+import { contextForRow, visibleSpaces } from '../../core/guard.js';
 import { toAuthenticated } from '../../core/tokens.js';
 import type { Core } from '../../core/context.js';
 import { defineOp, type OpContext } from '../define.js';
@@ -113,6 +113,10 @@ export const adminAgentConnectOp = defineOp({
 
 const ProbeCode = z.string();
 
+/** The words of a text (slugs and names stay whole), spaced so that a phrase can be searched in it. */
+const words = (text: string, except: ReadonlySet<string> = new Set()): string =>
+  ` ${text.toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((x) => x !== '' && !except.has(x)).join(' ')} `;
+
 /** Runs one agent operation as `row`, as a request would, and returns its error code (`ok` if it succeeded). */
 async function asAgent(core: Core, row: PrincipalRow, run: (ctx: OpContext) => unknown, secrets: readonly string[]): Promise<{ code: string; leak: boolean }> {
   const ctx: OpContext = { ...contextForRow(core, row), caller: { principal: toAuthenticated(row), via: 'system', ip: null } };
@@ -121,9 +125,11 @@ async function asAgent(core: Core, row: PrincipalRow, run: (ctx: OpContext) => u
     return { code: 'ok', leak: true };
   } catch (err) {
     if (!(err instanceof OpError)) throw err;
-    // What the agent would get back must not name the hidden space or its documents.
-    const said = `${err.message} ${JSON.stringify(err.details ?? null)}`.toLowerCase();
-    return { code: err.code, leak: secrets.some((s) => s.length > 0 && said.includes(s.toLowerCase())) };
+    // What the agent would get back must not name the hidden space or its documents. The refusal lists the agent's own
+    // spaces: their slugs are not a leak, also when one contains the hidden name (`proj-hive`, `proj-hive-docs`).
+    const own = new Set(visibleSpaces(ctx).map((v) => v.space.slug));
+    const said = words(`${err.message} ${JSON.stringify(err.details ?? null)}`, own);
+    return { code: err.code, leak: secrets.some((s) => words(s).trim() !== '' && said.includes(words(s))) };
   }
 }
 

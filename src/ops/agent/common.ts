@@ -1,5 +1,6 @@
 // Shared schemas and helpers for document operations.
 import { z } from 'zod';
+import { withAddressHelp } from '../../core/addresshelp.js';
 import type { WriteContext } from '../../core/documents.js';
 import { requireDoc } from '../../core/guard.js';
 import { recheckProposal } from '../../core/proposals.js';
@@ -68,7 +69,7 @@ export const allowSecretField = {
 export function recheckDocReplay(ctx: OpContext, output: unknown): void {
   const out = output as { doc?: { id?: unknown }; proposal?: { id?: unknown } } | null;
   const id = out?.doc?.id;
-  if (typeof id === 'string') requireDoc(ctx, { id }, 'read', { includeDeleted: true });
+  if (typeof id === 'string') withAddressHelp(ctx, { ref: { id } }, () => requireDoc(ctx, { id }, 'read', { includeDeleted: true }));
   const pid = out?.proposal?.id;
   if (typeof pid === 'string') recheckProposal(ctx, pid);
 }

@@ -275,7 +275,7 @@ export function checkDocRef(ref: DocRefInput): void {
   const byId = ref.id !== undefined;
   const byPath = ref.space !== undefined || ref.path !== undefined;
   if (byId === byPath || (byPath && (ref.space === undefined || ref.path === undefined))) {
-    throw invalidInput('id', 'Pass either id, or space and path.');
+    throw invalidInput('id', byId && byPath ? 'Pass either id, or space and path, not both.' : 'Pass either id, or space and path.');
   }
 }
 
@@ -318,19 +318,21 @@ export interface WriteTarget {
 
 /**
  * Write target by (`space`, `path`): role on the path (and on the document, if there is one). Role
- * below `read` → `not_found`; below `min` → `forbidden`.
+ * below `read` → `not_found`; below `min` → `forbidden`. With `hiddenAsMissing` (the write names a revision, so it
+ * creates nothing) a document the caller cannot read is treated like no document.
  */
-export function requireWriteTarget(ctx: AccessContext, slug: string, rawPath: string, min: Role, field = 'path'): WriteTarget {
+export function requireWriteTarget(ctx: AccessContext, slug: string, rawPath: string, min: Role, hiddenAsMissing = false): WriteTarget {
   const space = ctx.snapshot.spaceBySlug.get(slug);
   if (!space || !visibility(ctx, space)) throw notFound();
-  return requirePathIn(ctx, space, rawPath, min, field);
+  return requirePathIn(ctx, space, rawPath, min, 'path', hiddenAsMissing);
 }
 
 /** The same for a space already found through guard. */
-export function requirePathIn(ctx: AccessContext, space: SpaceRow, rawPath: string, min: Role, field = 'path'): WriteTarget {
+export function requirePathIn(ctx: AccessContext, space: SpaceRow, rawPath: string, min: Role, field = 'path', hiddenAsMissing = false): WriteTarget {
   const path = normalizePath(rawPath, field);
   const key = pathKey(path);
-  const existing = getLiveDocViewByPathKey(ctx.core.db, space.id, key);
+  let existing = getLiveDocViewByPathKey(ctx.core.db, space.id, key);
+  if (hiddenAsMissing && existing && !atLeast(roleAt(ctx, space, key, existing.id), 'read')) existing = undefined;
   const role = roleAt(ctx, space, key, existing?.id);
   if (!atLeast(role, 'read')) throw notFound();
   if (!atLeast(role, min)) throw forbiddenAt(ctx, space, role, min, path);
@@ -354,7 +356,7 @@ export function visibleDocsIn(ctx: AccessContext, space: SpaceRow, prefixKey: st
 /** A revision of a document the caller already has access to. */
 export function revisionOf(ctx: AccessContext, access: DocAccess, rev: number): RevisionView {
   const r = getRevisionView(ctx.core.db, access.doc.id, rev);
-  if (!r) throw notFound();
+  if (!r) throw new OpError('not_found', undefined, `This document has ${access.doc.head_rev === 1 ? 'only revision 1' : `revisions 1-${access.doc.head_rev}`}; there is no revision ${rev}.`);
   return filterRevisions(ctx, [r])[0]!;
 }
 

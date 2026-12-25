@@ -93,12 +93,15 @@ describe('list without space', () => {
     expect(((await c.callTool({ name: 'whoami', arguments: {} })) as CallToolResult).isError).toBeFalsy();
   });
 
-  it('schema: space is optional; path or cursor without space is invalid_input naming space', async () => {
+  it('schema: space is optional; path without space starts with the space, cursor without space is invalid_input naming space', async () => {
     const tool = getOp('list')!;
     expect(tool.description).toMatch(/^Without space: lists the spaces you can see/);
     const e = await failure(w.client('alphabot').call('list', { path: 'notes' }));
-    expect(e.code).toBe('invalid_input');
-    expect(e.message).toContain('space: required when path is given');
+    expect(e.code).toBe('not_found');
+    expect(e.raw.text).toBe((await w.client('alphabot').raw('list', { space: 'notes' })).text);
+    const c = await failure(w.client('alphabot').call('list', { cursor: 'abc' }));
+    expect(c.code).toBe('invalid_input');
+    expect(c.message).toContain('space: required when cursor is given');
   });
 });
 

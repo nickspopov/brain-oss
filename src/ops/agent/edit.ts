@@ -1,6 +1,8 @@
 // edit: exact replacement of text fragments, exactly one match each.
 import { z } from 'zod';
+import { withAddressHelp } from '../../core/addresshelp.js';
 import { editDocument } from '../../core/documents.js';
+import { documentAddress, singleEdit } from '../aliases.js';
 import { defineOp } from '../define.js';
 import {
   addressedDocRefs,
@@ -31,7 +33,8 @@ export const editOp = defineOp({
   name: 'edit',
   summary: 'Replace exact fragments of a text document (each old_text must occur exactly once).',
   description:
-    'Edits a text document by id or space+path without resending the whole content. Each edit replaces old_text ' +
+    'Edits a text document by id or space+path (or path="space/file.md" alone) without resending the whole content. One edit may be ' +
+    'given flat, as old_text and new_text without edits. Each edit replaces old_text ' +
     'with new_text; old_text must occur exactly once in the text (after the previous edits of the same call). ' +
     'Edits apply in order and atomically: if any fails, nothing is written and you get edit_failed with ' +
     'edit_index and reason ("not_found", or "ambiguous" with the line numbers of the matches) — add more ' +
@@ -49,6 +52,7 @@ export const editOp = defineOp({
       ...writeMeta,
     })
     .strict(),
+  aliases: [documentAddress, singleEdit],
   output: WriteResultSchema,
   effect: 'write',
   requires: 'any',
@@ -56,12 +60,14 @@ export const editOp = defineOp({
   featureSet: 'brain.write',
   idempotent: true,
   handler: (ctx, input) =>
-    editDocument(writeCtx(ctx, 'edit', input.request_id, input.allow_secret), {
-      ref: refOf(input),
-      edits: input.edits.map((e) => ({ oldText: e.old_text, newText: e.new_text })),
-      expectedRev: input.expected_rev,
-      message: input.message,
-    }),
+    withAddressHelp(ctx, { ref: refOf(input) }, () =>
+      editDocument(writeCtx(ctx, 'edit', input.request_id, input.allow_secret), {
+        ref: refOf(input),
+        edits: input.edits.map((e) => ({ oldText: e.old_text, newText: e.new_text })),
+        expectedRev: input.expected_rev,
+        message: input.message,
+      }),
+    ),
   replayCheck: recheckDocReplay,
   render: (o) => renderWrite('Committed', o),
   isolation: {
