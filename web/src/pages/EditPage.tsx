@@ -181,6 +181,8 @@ function EditorScreen({
     latest.current.mounted = true;
     return () => void (latest.current.mounted = false);
   }, []);
+  // The note above the text says what saving this file does.
+  const rules = /^agents\.md$/i.test(path);
   const stay = () => latest.current.blocker.reset?.();
 
   const save = useMutation({
@@ -191,6 +193,7 @@ function EditorScreen({
         content: text,
         expected_rev: draft.baseRev,
         message: message.trim() || (creating ? tx.editPage.createMessage(path) : tx.editPage.editMessage(path)),
+        ...(rules ? { rules_reviewed: true as const } : {}),
         ...(allowSecret ? { allow_secret: true } : {}),
       };
       return idFor.run(input, (request_id) => api.write({ ...input, request_id }));
@@ -314,7 +317,7 @@ function EditorScreen({
           />
         </label>
       )}
-      {/^agents\.md$/i.test(path) && (
+      {rules && (
         <p role="note" className="note-acc">
           {tx.editPage.rulesNote}
         </p>

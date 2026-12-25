@@ -160,7 +160,7 @@ export const HISTORY_CAP = 800;
  * Every revision (up to HISTORY_CAP, newest first) and the summary: the server's when it has `history.summary`,
  * else folded here over the loaded revisions.
  */
-export async function historyAll(ref: { space: string; path: string }): Promise<{ revisions: RevInfo[]; summary: HistorySummary; more: boolean }> {
+export async function historyAll(ref: { id: string }): Promise<{ revisions: RevInfo[]; summary: HistorySummary; more: boolean }> {
   let first: HistoryOut & { summary?: HistorySummary };
   if (summaryKnown !== false) {
     try {

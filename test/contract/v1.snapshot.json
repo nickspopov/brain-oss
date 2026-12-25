@@ -16759,6 +16759,10 @@
             "minLength": 1,
             "maxLength": 500
           },
+          "rules_reviewed": {
+            "type": "boolean",
+            "const": true
+          },
           "allow_secret": {
             "type": "boolean"
           },

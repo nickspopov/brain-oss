@@ -285,7 +285,7 @@ describe('history', () => {
     expect(s.of('diff')[0]).toMatchObject({ from: 4, to: 6 });
     expect(screen.getByRole('link', { name: 'Show current text' }).getAttribute('href')).toBe('/s/hive/d/notes/backlog.md');
     // history asked once with summary (1.22); this fake server ignores it, the summary is folded here.
-    expect(s.of('history')[0]).toMatchObject({ space: 'hive', path: 'notes/backlog.md', summary: true });
+    expect(s.of('history')[0]).toMatchObject({ id: '01DOC', summary: true });
   });
 
   it('without history.summary (contract < 1.22) the summary is folded from the revisions; a single revision says so', async () => {

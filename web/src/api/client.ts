@@ -152,7 +152,7 @@ export const api = {
   search: (input: { query: string; spaces?: string[]; cursor?: string; limit?: number }) => call<SearchOut>('search', input),
 
   // Editing and history. `request_id` makes a retry after a network failure safe.
-  write: (input: { space: string; path: string; content: string; expected_rev: number; message: string; request_id?: string; allow_secret?: boolean }) =>
+  write: (input: { space: string; path: string; content: string; expected_rev: number; message: string; rules_reviewed?: true; request_id?: string; allow_secret?: boolean }) =>
     call<WriteOut>('write', input),
   move: (input: DocRef & { to_path: string; expected_rev?: number; message?: string; request_id?: string }) => call<{ doc: DocInfo }>('move', input),
   delete: (input: DocRef & { expected_rev?: number; message?: string; request_id?: string }) => call<{ doc: DocInfo }>('delete', input),

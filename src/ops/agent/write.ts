@@ -48,6 +48,8 @@ export const writeOp = defineOp({
       expected_rev: ExpectedRev.optional(),
       ttl_days: z.number().int().min(1).max(3650).optional(),
       message: requiredMessage,
+      /** 1.28, web UI only: the editor showed the whole text of the space's rules (AGENTS.md); writing them there needs it. */
+      rules_reviewed: z.literal(true).optional(),
       ...allowSecretField,
       ...writeMeta,
     })
@@ -83,6 +85,7 @@ export const writeOp = defineOp({
         expectedRev: input.expected_rev,
         ttlDays: input.ttl_days,
         message: input.message,
+        rulesReviewed: input.rules_reviewed,
       }),
     );
     if (before && out.status === 'committed' && !out.unchanged && out.doc.size * 2 < before.size) {

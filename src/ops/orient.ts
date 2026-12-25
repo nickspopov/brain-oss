@@ -203,6 +203,7 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
       st.rulesPartial.delete(s.id);
       st.rulesPendingShown.delete(s.id);
     }
+    if (!inForce) st.rulesOwed.delete(s.id);
     if (!rules) continue;
     // A missing approval is told once per state, with the rules or on its own.
     const waits = rules.pending ? `${rules.doc.id} ${rules.pending.rev} ${inForce?.rev ?? 0} ${inForce?.unapproved ?? false}` : '';
@@ -222,6 +223,7 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
     if (got?.id === inForce.id && isInForce(rules, got.rev)) {
       st.rulesDelivered.set(s.id, { id: inForce.id, rev: inForce.rev });
       st.rulesPartial.delete(s.id);
+      st.rulesOwed.delete(s.id);
       alone();
       continue;
     }
@@ -235,12 +237,17 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
       alone();
       continue;
     }
-    const block = rulesBlock(ctx, s, known, seen ?? had, line);
+    const old = seen ?? had ?? st.rulesOwed.get(s.id);
+    const block = rulesBlock(ctx, s, known, old, line);
     if (!block) continue;
-    // No room for it now. What this session follows meanwhile is out of date, and that cannot wait.
-    const old = seen ?? had;
+    // No room for it now. What this session follows meanwhile is out of date, and that is said until the new text is here.
     const later = () => {
-      if (old) lines.push(`${s.slug}/AGENTS.md changed: rev ${old.rev}, which you got earlier, no longer applies. Before you act in ${s.slug}, read it: ${readWhole(s.slug, known)}.${line ? ` ${line}` : ''}`);
+      if (!old) return;
+      // Should the old one come back into force, it has to be given again.
+      st.rulesOwed.set(s.id, old);
+      st.rulesDelivered.delete(s.id);
+      st.rulesPartial.delete(s.id);
+      lines.push(`${s.slug}/AGENTS.md changed: rev ${old.rev}, which you got earlier, no longer applies. Before you act in ${s.slug}, read it: ${readWhole(s.slug, known)}.${line ? ` ${line}` : ''}`);
     };
     if (block.partial) {
       if (cut) later();
@@ -253,6 +260,7 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
     }
     st.rulesDelivered.set(s.id, block.doc);
     st.rulesPartial.delete(s.id);
+    st.rulesOwed.delete(s.id);
     noted();
     attach(block);
     out.rules.push({ space: s.slug, rev: block.doc.rev });
@@ -261,6 +269,7 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
   if (cut && out.rules.length === 0) {
     // It replaces what this session had before.
     st.rulesDelivered.delete(cut.space.id);
+    st.rulesOwed.delete(cut.space.id);
     st.rulesPartial.set(cut.space.id, cut.block.doc);
     cut.noted();
     attach(cut.block);

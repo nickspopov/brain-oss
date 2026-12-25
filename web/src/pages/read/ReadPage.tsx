@@ -46,8 +46,8 @@ export function parseRev(v: string | null): number | undefined {
 }
 
 /** The history of a document with its summary (shared by Read's rail and the History panel). */
-export function useHistoryAll(space: string, path: string, enabled = true) {
-  return useQuery({ queryKey: ['history-all', space, path], queryFn: () => historyAll({ space, path }), enabled, retry: false });
+export function useHistoryAll(space: string, path: string, id: string | undefined) {
+  return useQuery({ queryKey: ['history-all', space, path, id], queryFn: () => historyAll({ id: id! }), enabled: id !== undefined, retry: false });
 }
 
 /** Crumbs of a document: Library › space › its folder › title (names, never slugs). */
@@ -100,7 +100,7 @@ function DocumentPage({ space, path, rev }: { space: string; path: string; rev: 
     queryFn: () => readDoc({ ...ref, format: 'full', max_bytes: UI_MAX_BYTES }),
     enabled: isText,
   });
-  const hist = useHistoryAll(space, path, meta.isSuccess);
+  const hist = useHistoryAll(space, path, meta.data?.doc.id);
   const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
   const spaceName = spaces.data?.spaces.find((s) => s.slug === space)?.name;
   const doc = (body.data ?? meta.data)?.doc;

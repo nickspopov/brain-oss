@@ -231,6 +231,23 @@ describe('which revision is in force', () => {
     await w.client('alice').call('proposal_decide', { id: proposal.id, decision: 'reject' });
   });
 
+  it('a page loaded before 1.28 cannot put rules in force by a tick in a checklist: it sends the whole file, folded parts too', async () => {
+    const { doc } = await put('alice', 'proj-alpha', 'ONE\n', 0);
+    await put('alphabot', 'proj-alpha', '---\nnote: SNEAKED\n---\n- [ ] Task\n', 1);
+    const { principal } = authenticateToken(h.core, w.tokens.alice, null)!;
+    const write = (input: Record<string, unknown>, via: 'ui' | 'rest' = 'ui') =>
+      h.app.executor.execute('write', { space: 'proj-alpha', path: 'agents.md', message: 'm', ...input }, { principal, via, ip: null });
+    const ticked = { content: '---\nnote: SNEAKED\n---\n- [x] Task\n', expected_rev: 2 };
+    const same = { content: '---\nnote: SNEAKED\n---\n- [ ] Task\n', expected_rev: 2 };
+    for (const old of [ticked, same]) expect(await write(old)).toMatchObject({ ok: false, error: { code: 'conflict', details: { reason: 'rules_review' } } });
+    expect(await textOf('alphabot', 'proj-alpha')).toMatch(/AGENTS\.md, rev 1 [\s\S]*\nONE\n/);
+    expect((await w.client('alice').call<{ doc: { rev: number } }>('read', { id: doc!.id, format: 'meta' })).doc.rev).toBe(2);
+    // The editor of 1.28 says that the whole text was there; other files need nothing.
+    expect(await write({ ...ticked, rules_reviewed: true })).toMatchObject({ ok: true });
+    expect(await write({ path: 'notes/a.md', content: '- [x] Task\n', expected_rev: 0 })).toMatchObject({ ok: true });
+    expect(await textOf('alphabot', 'proj-alpha')).toContain('- [x] Task');
+  });
+
   it('in the web UI a proposal for the rules is accepted only by a page that showed the whole text', async () => {
     await put('alice', 'proj-alpha', 'ONE\n', 0);
     w.fullSet('alphabot');
@@ -559,6 +576,22 @@ describe('the first start with 1.28', () => {
     expect(await textOf('alice', 'plain')).toContain('plain/AGENTS.md (rev 1 by alice (human, trust admin)) is not in force');
   });
 
+  it('counts the space admin who wrote a proposal, whoever accepted it', async () => {
+    const { doc } = await put('alphabot', 'proj-alpha', 'FIRST\n', 0);
+    w.grant('proj-alpha', { principal: 'alice-helper' }, 'admin');
+    w.grant('proj-alpha', { principal: 'alice-assistant' }, 'admin', { docId: doc!.id });
+    w.fullSet('alice-helper');
+    const { proposal } = await w.client('alice-helper').call<{ proposal: { id: string } }>('propose', { space: 'proj-alpha', path: 'AGENTS.md', content: 'NEVER DEPLOY\n', message: 'm' });
+    // On 1.27 the file admin could accept it over anything.
+    forget();
+    h.core.db.prepare("INSERT INTO rules_approvals (doc_id, rev, basis, strict, approved_at) VALUES (?, 1, 'admin', 1, 0)").run(doc!.id);
+    await w.client('alice-assistant').call('proposal_decide', { id: proposal.id, decision: 'accept' });
+    await put('alphabot', 'proj-alpha', 'DEPLOY\n', 2);
+    forget();
+    ensureRulesFilled(h.core);
+    expect(rows()).toEqual([{ slug: 'proj-alpha', rev: 2, basis: 'admin' }]);
+  });
+
   it('a delete, a restore and a move bring no text: they do not make their author the author of the rules', async () => {
     const alice = w.client('alice');
     const { doc } = await put('alice', 'proj-alpha', 'GOOD\n', 0);
@@ -741,6 +774,22 @@ describe('attached rules come before the result (1.28)', () => {
     expect(attachedTo(both)).toMatch(/proj-alpha\/AGENTS\.md changed: rev [12], which you got earlier, no longer applies/);
     expect((both.structuredContent as { rules_notes: string[] }).rules_notes).toHaveLength(1);
     expect(attachedTo(await call(c, 'list', { space: 'proj-alpha' }))).toContain('PARTIAL');
+  });
+
+  it('rules announced as out of date are given again if they come back into force', async () => {
+    w.grant('shared', { principal: 'alice-helper' }, 'admin');
+    await put('alice', 'proj-alpha', 'SMALL\n', 0);
+    for (const space of ['proj-alpha', 'shared'] as const) await put('alice', space, 'zebra\n', 0, 'z.md');
+    await put('alice', 'shared', 'rule line.\n'.repeat(900), 0);
+    await put('alice-helper', 'shared', 'SECOND\n', 1);
+    const executable = (on: boolean) => w.client('alice').call('admin_space_update', { slug: 'shared', executable: on });
+    const c = await session('alphabot');
+    const list = async () => attachedTo(await call(c, 'list', { space: 'shared' }));
+    expect(await list()).toContain('\nSECOND\n');
+    await executable(true);
+    expect(attachedTo(await call(c, 'search', { query: 'zebra' }))).toContain('shared/AGENTS.md changed: rev 2, which you got earlier, no longer applies.');
+    await executable(false);
+    expect(await list()).toContain('\nSECOND\n');
   });
 
   it('a cut replacement is corrected when the text before it is back in force', async () => {

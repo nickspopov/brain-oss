@@ -165,6 +165,23 @@ describe('editor', () => {
     expect(await screen.findByText('new line')).toBeTruthy();
   });
 
+  it('the rules of a space: the editor says what saving does, and only that write carries the mark', async () => {
+    const s = fakeServer({
+      read: (i) => ({ doc: doc({ path: i.path }), revision: rev(2), content: '# Plan\n', encoding: 'utf8', truncated: false }),
+      write: () => ({ status: 'committed', doc: doc({ rev: 3 }) }),
+    });
+    for (const [path, mark] of [['AGENTS.md', true], ['notes/plan.md', undefined]] as const) {
+      renderAt(`/s/handoff/edit/${path}`);
+      const ta = await editorText();
+      expect(screen.queryByText(/^Agents follow this file\./) !== null).toBe(mark === true);
+      fireEvent.change(ta, { target: { value: `# ${path}\n` } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(s.of('write').at(-1)?.input.path).toBe(path));
+      expect(s.of('write').at(-1)!.input.rules_reviewed).toBe(mark);
+      cleanup();
+    }
+  });
+
   it('conflict: shows my version, the current one and the diff; nothing auto-merges; «keep mine» saves over the current rev', async () => {
     const current = { rev: 3, content_hash: 'h3', author: AGENT, updated_at: '2026-11-14T01:00:00.000Z', content: '# Plan\n\nline\ntheirs\n' };
     let attempt = 0;
@@ -645,7 +662,7 @@ describe('document actions', () => {
     fireEvent.change(form.getByLabelText('New path'), { target: { value: 'archive/plan.md' } });
     fireEvent.click(form.getByRole('button', { name: 'Move' }));
     expect(await screen.findByText('Moved: notes/plan.md → archive/plan.md.')).toBeTruthy();
-    expect(s.of('move')[0]!.input).toMatchObject({ space: 'handoff', path: 'notes/plan.md', to_path: 'archive/plan.md', expected_rev: 2 });
+    expect(s.of('move')[0]!.input).toMatchObject({ id: '01DOC', to_path: 'archive/plan.md', expected_rev: 2 });
   });
 
   it('delete asks first, sends expected_rev and returns to the space with a pointer to the trash', async () => {
@@ -656,7 +673,7 @@ describe('document actions', () => {
     expect(s.of('delete')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }));
     expect(await screen.findByText('“Plan” is in the trash. You can restore it from the trash.')).toBeTruthy();
-    expect(s.of('delete')[0]!.input).toMatchObject({ space: 'handoff', path: 'notes/plan.md', expected_rev: 2 });
+    expect(s.of('delete')[0]!.input).toMatchObject({ id: '01DOC', expected_rev: 2 });
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     expect(screen.getByRole('menuitem', { name: 'Trash' }).getAttribute('href')).toBe('/s/handoff/trash');
   });

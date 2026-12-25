@@ -160,7 +160,7 @@ function MovePanel({ space, doc, onClose }: { space: string; doc: DocInfo; onClo
   const idFor = useMemo(() => requestIdFor(), []);
   const move = useMutation({
     mutationFn: (toPath: string) => {
-      const input = { space, path: doc.path, to_path: toPath, expected_rev: doc.rev, message: tx.docActions.moveMessage(toPath) };
+      const input = { id: doc.id, to_path: toPath, expected_rev: doc.rev, message: tx.docActions.moveMessage(toPath) };
       return idFor.run(input, (request_id) => api.move({ ...input, request_id }));
     },
     onSuccess: async (res) => {
@@ -203,7 +203,7 @@ function DeletePanel({ space, doc, onClose }: { space: string; doc: DocInfo; onC
   const idFor = useMemo(() => requestIdFor(), []);
   const del = useMutation({
     mutationFn: () => {
-      const input = { space, path: doc.path, expected_rev: doc.rev, message: tx.docActions.deleteMessage(doc.path) };
+      const input = { id: doc.id, expected_rev: doc.rev, message: tx.docActions.deleteMessage(doc.path) };
       return idFor.run(input, (request_id) => api.delete({ ...input, request_id }));
     },
     onSuccess: async () => {

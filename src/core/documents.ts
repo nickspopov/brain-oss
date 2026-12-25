@@ -37,7 +37,7 @@ import { newId } from './ids.js';
 import { normalizePath, pathKey, shownPath } from './paths.js';
 import { proposalOut, type ProposalOut } from './proposalview.js';
 import { checkQuota } from './quota.js';
-import { approveUnchanged, isRulesPath, requireRulesRemovable, requireRulesSettled, rulesWarnings, trackRules } from './rules.js';
+import { approveUnchanged, isRulesPath, requireRulesPage, requireRulesRemovable, requireRulesSettled, rulesWarnings, trackRules } from './rules.js';
 import { needsAttention, requireDirectWrite, reviewRequired, routeWrite } from './review.js';
 import { indexDocument } from './search/index.js';
 import { fileAsText, scanWrite, secretDetected, type ScanInput } from './secrets/scan.js';
@@ -490,6 +490,8 @@ export interface WriteInput {
   message: string;
   /** Files taken from a disk: the caller has not written, or necessarily read, their text. */
   imported?: boolean;
+  /** Web UI: the page says that this file is the rules agents follow and shows its whole source. */
+  rulesReviewed?: boolean | undefined;
 }
 
 /** Lifetime: `ttl_days` of a write is at most the space's value. */
@@ -539,6 +541,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
     // A proposal is the full text; files are never turned into proposals.
     if (route === 'propose' && body.kind !== 'text') throw reviewRequired(target.space, target.role);
     const existing = target.existing;
+    if (body.kind === 'text') requireRulesPage(ctx, target.path, input.rulesReviewed);
     // 3. Secret scanner: path, message, lines added relative to the head.
     const content = scannable(body);
     const override = scanSecrets(ctx, {

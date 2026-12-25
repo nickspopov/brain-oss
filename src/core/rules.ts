@@ -7,6 +7,7 @@ import { getRevisionView, listRevisionViews, type RevisionKind, type RevisionRow
 import { clearRulesApprovals, putRulesApproval, rulesApprovals, rulesFilledAt, setRulesFilledAt, type RulesApprovalRow } from '../store/rules.js';
 import type { Kind, SpaceRow, Trust } from '../store/types.js';
 import type { Core } from './context.js';
+import type { WriteContext } from './documents.js';
 import { OpError } from './errors.js';
 import { atLeast, contextForRow, envelopeOf, forbiddenAt, isSpaceAdmin, readableAgentsMd, roleAt, type AccessContext } from './guard.js';
 import { getMessage } from './inbox.js';
@@ -196,6 +197,15 @@ export function requireRulesSettled(ctx: AccessContext, space: SpaceRow, doc: Do
   }
 }
 
+/**
+ * From the web UI a text comes into force only through a page that showed all of it and says so. A page loaded before 1.28
+ * does not: it accepts a proposal from a few lines, and a tick in a checklist sends the whole file, folded parts included.
+ */
+export function requireRulesPage(ctx: WriteContext, path: string, reviewed: boolean | undefined): void {
+  if (ctx.via !== 'ui' || !isRulesPath(path) || reviewed) return;
+  throw new OpError('conflict', { reason: 'rules_review' }, 'This changes the rules agents follow. Reload the page, then do it where the whole text is shown.');
+}
+
 /** What the author of a new revision of AGENTS.md has to know. */
 export function rulesWarnings(ctx: AccessContext, space: SpaceRow, doc: DocumentView): string[] {
   if (!isRulesDoc(ctx, doc)) return [];
@@ -263,7 +273,7 @@ export function planRulesFill(core: Core, space: SpaceRow): RulesFill | undefine
     // What was written in another place or space says nothing about these rules.
     if (!isRulesPath(r.path) || r.space_id !== space.id) approvals = [];
     else if (TEXT_KINDS.has(r.kind) && !isImport(r)) {
-      const byAdmin = r.author_kind === 'system' ? r.kind === 'create' : isAdmin(r.approved_by ?? r.author_id);
+      const byAdmin = r.author_kind === 'system' ? r.kind === 'create' : isAdmin(r.author_id) || isAdmin(r.approved_by);
       if (byAdmin && (r.kind !== 'revert' || approvals.some((a) => a.hash === r.content_hash))) {
         approvals.push({ rev: r.rev, basis: 'admin', author: r.author_name, hash: r.content_hash });
       }

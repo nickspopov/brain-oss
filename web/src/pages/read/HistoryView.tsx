@@ -72,7 +72,7 @@ function History({ space, doc, youRead }: { space: string; doc: DocInfo; youRead
   const path = doc.path;
   const [search] = useSearchParams();
   const since = parseRev(search.get('since'));
-  const hist = useHistoryAll(space, path);
+  const hist = useHistoryAll(space, path, doc.id);
   const revs = hist.data?.revisions ?? [];
   const isText = doc.kind === 'text';
   const [selected, setSelected] = useState<number>(doc.rev);
