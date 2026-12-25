@@ -161,8 +161,11 @@ export const handoffWaitOp = defineOp({
       // Both texts name the unseen answers, a page of events only its own. A wait for the inbox alone leaves them to the
       // wait that asks for them.
       if ((status === 'mail' || status === 'answered') && filter !== 'inbox') {
-        const onPage = sn.page && new Set(sn.page.events.filter((e) => e.kind === 'answered').map((e) => e.id));
-        rememberReported(core, readerKey(ctx.caller), sn.st.answered, (r) => !onPage || onPage.has(r.doc_id));
+        // A message can be answered again after a change: an event is the answer to its revision. A resync page is the
+        // state now and gives the head revision instead.
+        const { page } = sn;
+        const onPage = page?.events.filter((e) => e.kind === 'answered');
+        rememberReported(core, readerKey(ctx.caller), sn.st.answered, (r) => !onPage || onPage.some((e) => e.id === r.doc_id && (page?.resync === true || e.rev === r.resolved_rev)));
       }
       const mail = status === 'answered' || filter === 'answers' ? null : newestMail(sn.st);
       const newest = mail ?? (status === 'mail' || filter === 'inbox' ? null : newestAnswer(sn.st));

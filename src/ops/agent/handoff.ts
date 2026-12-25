@@ -233,7 +233,7 @@ const InboxOutput = z.object({
   principal: z.string(),
   counts: CountsSchema,
   messages: z.array(InboxMessageSchema),
-  /** More messages than returned (the newest INBOX_PAGE are shown). */
+  /** More messages than returned (INBOX_PAGE are shown: the newest; in the outbox unseen answers first). */
   more: z.boolean(),
   /** Inbox without `space`: your sent messages answered since your last look at the outbox; absent when none. */
   outbox_answered: z.number().int().optional(),
@@ -277,12 +277,13 @@ export const handoffInboxOp = defineOp({
     const named = input.space !== undefined ? ctx.snapshot.spaceBySlug.get(input.space) : undefined;
     const only = input.space !== undefined ? (named?.id ?? '') : undefined;
     const found = boxMessages(ctx, box, input.include_done ?? false, seen, only);
-    // Unseen answers come first, and a look marks as seen only those it shows. With more than a page of them the oldest
-    // go first and the seen time stops at the last one shown (the page takes in all answers of that same moment).
+    // Unseen answers come first, and a look marks as seen only those it shows. With more than a page of them a look at
+    // the whole outbox starts with the oldest, and the seen time stops at the last one shown (the page takes in all
+    // answers of that same moment). A look at one space marks nothing, so it keeps the newest first.
     const unseen = seen === undefined ? [] : answeredFor(ctx, only);
     let page = INBOX_PAGE;
     let seenTo = ctx.core.now();
-    if (unseen.length > INBOX_PAGE) {
+    if (only === undefined && unseen.length > INBOX_PAGE) {
       unseen.reverse();
       seenTo = unseen[page - 1]!.resolved_at!;
       while (unseen[page]?.resolved_at === seenTo) page++;
@@ -356,7 +357,9 @@ export function extrasLines(m: { from: string; from_external: boolean; options?:
 export function renderInbox(o: InboxOut): string {
   const head = o.box === 'in' ? `Inbox for ${o.principal}` : o.box === 'out' ? `Outbox of ${o.principal}` : 'All messages';
   const lines = [`${head}: ${countsText(o.counts)}.`, ...o.messages.flatMap((m) => [messageLine(m, o.box), ...extrasLines(m)])];
-  if (o.more) lines.push(`Showing the newest ${o.messages.length}.`);
+  if (o.more && o.box !== 'out') lines.push(`Showing the newest ${o.messages.length}.`);
+  else if (o.more && o.canonical_space !== undefined) lines.push(`Showing ${o.messages.length}, the newest answers first.`);
+  else if (o.more) lines.push(`Showing ${o.messages.length}, answers you had not seen first; any left come with the next handoff_inbox(box="out").`);
   if (o.box === 'in' && o.messages.some((m) => m.status !== 'done' && m.status !== 'declined')) {
     lines.push('Read: read(id). Then handoff_ack(id, expected_rev=<rev>, status="received"|"done"|"declined", note).');
   }

@@ -138,6 +138,11 @@ describe('handoff_wait: answers', () => {
     // The first one is asked again: open, although it has been resolved once.
     await me.call('edit', { id: asked[0]!.id, edits: [{ old_text: 'Body.', new_text: 'Body, once more.' }], message: 'again' });
     const look = async () => (await me.call<{ messages: Msg[] }>('handoff_inbox', { box: 'out' })).messages;
+    // One space: the newest answers first, however often it is asked, and nothing is marked seen.
+    for (let i = 0; i < 2; i++) {
+      const scoped = (await me.call<{ messages: Msg[] }>('handoff_inbox', { box: 'out', space: 'handoff' })).messages;
+      expect(scoped.map((m) => m.id)).toEqual(asked.slice(2).reverse().map((m) => m.id));
+    }
     const first = await look();
     expect(first.map((m) => m.id)).toEqual(asked.slice(1, 51).map((m) => m.id));
     expect((await look()).map((m) => [m.id, m.status])).toEqual([[asked[51]!.id, 'done'], [asked[0]!.id, 'updated']]);
@@ -154,6 +159,18 @@ describe('handoff_wait: answers', () => {
     expect(page.events.some((e) => e.kind === 'answered')).toBe(false);
     expect((await wait({ minutes: 5, events: 'answers' })).status).toBe('answered');
     expect((await wait({ minutes: 5, events: 'answers' })).status).toBe('no_mail');
+  }, 120_000);
+
+  it('a page of events with the first answer to a message leaves the second one to a later wait', async () => {
+    const start = (await wait({ until: '2000-01-01T00:00:00Z' })) as unknown as { next_cursor: string };
+    const asked = await send(me, 'alice-helper', 'Question');
+    await ack(peer, asked, 'done');
+    for (let i = 0; i < 99; i++) await send(peer, 'alphabot', `Task ${i}`);
+    await me.call('edit', { id: asked.id, edits: [{ old_text: 'Body.', new_text: 'Body, once more.' }], message: 'again' });
+    await ack(peer, { ...asked, rev: 2 }, 'done');
+    const page = (await wait({ minutes: 5, since: start.next_cursor })) as unknown as { events: { id: string; rev: number; kind: string }[] };
+    expect(page.events.filter((e) => e.kind === 'answered')).toMatchObject([{ id: asked.id, rev: 1 }]);
+    expect((await wait({ minutes: 5, events: 'answers' })).status).toBe('answered');
   }, 120_000);
 
   it('the end of a watch names what is left; the level poll keeps counting reported answers', async () => {

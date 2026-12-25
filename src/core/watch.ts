@@ -151,7 +151,7 @@ export function repeatedMail(core: Core, principalId: string, key: string, now: 
   return r.count >= REPEAT_LIMIT;
 }
 
-const answerKey = (r: MessageListRow): string => `${r.doc_id}:${r.resolved_at}`;
+const answerKey = (r: MessageListRow): string => `${r.doc_id}:${r.resolved_rev}`;
 
 /** The unseen answers no handoff_wait of this reader (a token: two agents may share a principal) has reported yet. */
 export function unreportedAnswers(core: Core, reader: string, answered: MessageListRow[]): MessageListRow[] {
