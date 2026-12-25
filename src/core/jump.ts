@@ -32,6 +32,8 @@ export interface JumpDoc {
   title: string;
   updated_at: string;
   snippet?: string;
+  /** Mail only: the thread of the message. */
+  thread_id?: string;
 }
 export interface JumpConversation {
   thread_id: string;
@@ -197,6 +199,7 @@ function docsFor(ctx: AccessContext, query: string, limit: number): JumpDoc[] {
       title: cutCodePoints(r.doc.title, JUMP_TEXT_MAX),
       updated_at: r.doc.updated_at,
       ...(snippet !== '' ? { snippet } : {}),
+      ...(r.thread_id !== undefined ? { thread_id: r.thread_id } : {}),
     };
   });
 }

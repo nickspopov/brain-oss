@@ -1,9 +1,11 @@
 // Handoff notes after a call. Never block the call.
-// - Address check: write/move creating a document under a folder that is not an agent name.
+// - Address check: write/move creating a document under a folder that looks like a mistyped agent name.
 // - Message notes: a plain write that became a message; an edit that reopens a received message.
-// - Hints: while the caller has messages not received at their current content (and answers they
-//   have not seen), every other result carries one line (MCP) or a `handoff` field (REST).
+// - Hints: while the caller has messages not received at their current content, every other result carries one
+//   line (MCP); unseen answers get a line once per session and again when they change. REST has no session: its
+//   `handoff` field carries both on every result.
 import { answeredFor, getMessage, hintTitle, inboxHintLine, outboxHintLine, recipientCheck, visibleMessage, waitingFor } from '../core/inbox.js';
+import { orientKey } from './agent/start_here.js';
 import type { AnyOp, OpContext } from './define.js';
 import { presentationOf } from './registry.js';
 
@@ -28,7 +30,7 @@ export function handoffNotes(ctx: OpContext, op: AnyOp, input: unknown, result: 
   const created = op.name === 'write' && d.rev === 1;
   if (created || (op.name === 'move' && (input as { to_path?: unknown }).to_path !== undefined)) {
     const space = ctx.snapshot.spaceBySlug.get(d.space);
-    const note = space ? recipientCheck(ctx.core, space, d.path) : undefined;
+    const note = space ? recipientCheck(ctx, space, d.path) : undefined;
     if (note !== undefined) notes.push(note);
   }
   if (typeof d.id === 'string' && BODY_OPS.has(op.name)) {
@@ -56,7 +58,22 @@ function quiet(op: AnyOp): boolean {
 export function inboxNotes(ctx: OpContext, op: AnyOp): string[] {
   const a = presentationOf(ctx.caller);
   if ((a !== 'mcp' && a !== 'mcpl') || quiet(op)) return [];
-  return [inboxHintLine(waitingFor(ctx)), outboxHintLine(answeredFor(ctx))].filter((l): l is string => l !== undefined);
+  return [inboxHintLine(waitingFor(ctx)), outboxNote(ctx)].filter((l): l is string => l !== undefined);
+}
+
+/** The outbox line when this session has not shown it for the current newest answer and count. */
+function outboxNote(ctx: OpContext): string | undefined {
+  const answered = answeredFor(ctx);
+  const newest = answered[0];
+  if (!newest) return undefined;
+  const key = orientKey(ctx);
+  if (key !== undefined) {
+    const st = ctx.core.orient.touch(key);
+    const state = `${newest.doc_id}:${newest.resolved_at}:${answered.length}`;
+    if (st.outboxShown === state) return undefined;
+    st.outboxShown = state;
+  }
+  return outboxHintLine(answered);
 }
 
 export interface HandoffSummary {

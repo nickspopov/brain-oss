@@ -44,6 +44,8 @@ export interface OrientState {
   rulesDelivered: Map<string, number>;
   /** Space id → AGENTS.md rev of which only the first part was attached (over the budget). */
   rulesPartial: Map<string, number>;
+  /** The outbox state (newest answer and count) whose hint line was already shown. */
+  outboxShown?: string;
   expiresAt: number;
 }
 

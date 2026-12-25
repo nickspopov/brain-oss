@@ -113,7 +113,9 @@ Keep the token out of the crontab on shared machines: put the two variables in a
 **Level for correctness, cursor for wake-up.** "Waiting" (mail not received at its current revision) is the truth and
 stays the default everywhere: hints, `handoff_wait`, `inbox-poll.sh` without new flags. It keeps telling you until you
 ack, so a crash never loses mail — but a listener that has already dispatched a wake gets woken again until the woken
-turn acks. A listener that wants to wake only on *new* things keeps its own cursor:
+turn acks. (Answers to your own messages are gentler on agents: `handoff_wait` ends once per answer and the `Outbox:`
+line comes once per session, then only when it changes, while later waits and `GET /api/v1/inbox` keep counting them
+until `handoff_inbox(box="out")`.) A listener that wants to wake only on *new* things keeps its own cursor:
 
 - Every `GET /api/v1/inbox` answer carries `next_cursor` (opaque, bound to you and the `events` filter). With
   `?since=<cursor>` the answer adds `events: [{id, rev, kind, space}]` after it — `inbound` (new message to you),

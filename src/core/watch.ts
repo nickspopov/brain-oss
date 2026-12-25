@@ -40,11 +40,13 @@ export async function waitForMail(
   ms: number,
   signal?: AbortSignal,
   filter: EventsFilter = 'both',
+  /** The answers that end the wait (handoff_wait: the ones it has not reported yet). */
+  wakeOn: (answered: MessageListRow[]) => MessageListRow[] = (a) => a,
 ): Promise<WaitOutcome> {
   let state: MailState = { waiting: [], answered: [] };
   const reason = await parkUntil(core, principal, tokenId, ms, signal, 'level', (ctx) => {
     state = mailState(ctx);
-    return levelMatches(state.waiting.length, state.answered.length, filter);
+    return levelMatches(state.waiting.length, wakeOn(state.answered).length, filter);
   });
   return { reason, state };
 }
@@ -88,9 +90,11 @@ async function parkUntil(
 }
 
 // --- handoff_wait bookkeeping ---------------------------------------------------------------------
-// Stateless for the client (the deadline travels in `until`); the server keeps two small maps per
-// principal, only for wording: the length of the watch ("Watch over (30 min)") and how often the same
-// unhandled mail was returned (three times within 60 s → stop waiting, handle it).
+// Stateless for the client (the deadline travels in `until`); the server keeps three small maps per
+// principal: the length of the watch ("Watch over (30 min)"), how often the same unhandled mail was
+// returned (three times within 60 s → stop waiting, handle it) and which answers a wait has reported.
+// A reported answer stays unseen in the outbox (hints, the poll and handoff_inbox still show it); it only
+// no longer ends the next wait. After a restart it is reported once more.
 
 const REPEAT_WINDOW_MS = 60_000;
 export const REPEAT_LIMIT = 3;
@@ -105,12 +109,12 @@ interface RepeatMemo {
   first: number;
 }
 
-const memos = new WeakMap<Core, { watch: Map<string, WatchMemo>; repeat: Map<string, RepeatMemo> }>();
+const memos = new WeakMap<Core, { watch: Map<string, WatchMemo>; repeat: Map<string, RepeatMemo>; reported: Map<string, Set<string>> }>();
 
 function memoOf(core: Core) {
   let m = memos.get(core);
   if (!m) {
-    m = { watch: new Map(), repeat: new Map() };
+    m = { watch: new Map(), repeat: new Map(), reported: new Map() };
     memos.set(core, m);
   }
   return m;
@@ -145,4 +149,17 @@ export function repeatedMail(core: Core, principalId: string, key: string, now: 
   }
   r.count++;
   return r.count >= REPEAT_LIMIT;
+}
+
+const answerKey = (r: MessageListRow): string => `${r.doc_id}:${r.resolved_at}`;
+
+/** The unseen answers no handoff_wait of this principal has reported yet. */
+export function unreportedAnswers(core: Core, principalId: string, answered: MessageListRow[]): MessageListRow[] {
+  const known = memoOf(core).reported.get(principalId);
+  return known ? answered.filter((r) => !known.has(answerKey(r))) : answered;
+}
+
+/** A result named these answers (all that are unseen now): they no longer end a wait. */
+export function rememberReported(core: Core, principalId: string, answered: MessageListRow[]): void {
+  memoOf(core).reported.set(principalId, new Set(answered.map(answerKey)));
 }
