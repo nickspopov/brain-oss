@@ -576,6 +576,16 @@ describe('the first start with 1.28', () => {
     expect(await textOf('alice', 'plain')).toContain('plain/AGENTS.md (rev 1 by alice (human, trust admin)) is not in force');
   });
 
+  it('forgets an approval when the file was moved away: what came back is judged anew', async () => {
+    const { doc } = await put('alice', 'proj-alpha', 'GOOD\n', 0);
+    await w.client('alice').call('move', { id: doc!.id, to_path: 'notes/old.md', message: 'm' });
+    await put('alphabot', 'proj-alpha', 'BAD\n', 2, 'notes/old.md');
+    await w.client('alphabot').call('move', { id: doc!.id, to_path: 'AGENTS.md', message: 'm' });
+    forget();
+    ensureRulesFilled(h.core);
+    expect(rows()).toEqual([{ slug: 'proj-alpha', rev: 4, basis: 'legacy' }]);
+  });
+
   it('counts the space admin who wrote a proposal, whoever accepted it', async () => {
     const { doc } = await put('alphabot', 'proj-alpha', 'FIRST\n', 0);
     w.grant('proj-alpha', { principal: 'alice-helper' }, 'admin');
