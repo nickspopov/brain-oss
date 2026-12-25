@@ -152,7 +152,7 @@ export const api = {
   search: (input: { query: string; spaces?: string[]; cursor?: string; limit?: number }) => call<SearchOut>('search', input),
 
   // Editing and history. `request_id` makes a retry after a network failure safe.
-  write: (input: { space: string; path: string; content: string; expected_rev: number; message: string; request_id?: string; allow_secret?: boolean }) =>
+  write: (input: { space: string; path: string; content: string; expected_rev: number; message: string; rules_reviewed?: true; request_id?: string; allow_secret?: boolean }) =>
     call<WriteOut>('write', input),
   move: (input: DocRef & { to_path: string; expected_rev?: number; message?: string; request_id?: string }) => call<{ doc: DocInfo }>('move', input),
   delete: (input: DocRef & { expected_rev?: number; message?: string; request_id?: string }) => call<{ doc: DocInfo }>('delete', input),
@@ -167,8 +167,10 @@ export const api = {
     call<ProposalListOut>('proposal_list', input),
   proposalGet: (id: string) => call<ProposalGetOut>('proposal_get', { id }),
   /** Accepting a stale proposal only with the `expected_rev` the human saw. */
-  proposalDecide: (input: { id: string; decision: 'accept' | 'reject'; note?: string; expected_rev?: number; request_id?: string }) =>
+  proposalDecide: (input: { id: string; decision: 'accept' | 'reject'; note?: string; expected_rev?: number; rules_reviewed?: true; request_id?: string }) =>
     call<{ proposal: Proposal; doc?: DocInfo }>('proposal_decide', input),
+  /** Approve the AGENTS.md revision on screen as the rules of the space (1.28). */
+  rulesApprove: (input: { id: string; rev: number; content_hash: string; request_id?: string }) => call<{ id: string; space: string; rev: number }>('space_rules_approve', input),
   proposalWithdraw: (input: { id: string; request_id?: string }) => call<{ proposal: Proposal }>('proposal_withdraw', input),
   export: (input: { space: string; mode?: 'head' | 'full' }) => call<ExportOut>('export', input),
 

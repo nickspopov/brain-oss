@@ -11,6 +11,7 @@ import type { Clock, Core } from './core/context.js';
 import { createEventBus } from './core/events.js';
 import { startBackground } from './core/janitor.js';
 import { hasSuperadmin } from './core/principals.js';
+import { ensureRulesFilled } from './core/rules.js';
 import { createRateLimiter } from './core/ratelimit.js';
 import { WaiterMap } from './core/waiters.js';
 import { SecretChannels, sweepSecrets } from './core/secrets/channels.js';
@@ -77,6 +78,7 @@ export function openCore(config: Config, opts: AppOptions = {}): Core {
     waiters: new WaiterMap(config.limits.inboxWaiters),
     secrets: new SecretChannels(),
   };
+  ensureRulesFilled(core);
   // Search index for the current tokenizer version.
   if (ensureSearchIndex(core)) core.log.info('search index rebuilt');
   if (config.origin.startsWith('https://') && config.trustedProxy === 0) {

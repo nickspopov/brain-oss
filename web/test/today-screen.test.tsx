@@ -423,6 +423,63 @@ describe('Today on the `today` op (contract ≥ 1.21)', () => {
     expect(s.of('today').slice(1).every((i) => i.mark_visit === undefined)).toBe(true);
   });
 
+  it('rules that wait are read and approved on the document, never here (contract 1.28)', async () => {
+    const s = server({
+      contract: '1.28',
+      ops: {
+        today: () =>
+          page({
+            counts: { messages: 0, proposals: 0, rules: 3, unsorted: 0, total: 3, new_since_visit: 0 },
+            items: ([['Hive rules', 5, 3], ['Same text', 9, 9], ['New file', 1, null]] as const).map(([title, rev, in_force_rev], i) =>
+              item(`R${i}`, { kind: 'rules', bucket: i ? 'proposals' : 'old', title, from: 'ferry-bot', space: 'proj-hive', rules: { path: 'AGENTS.md', rev, in_force_rev } }),
+            ),
+          }),
+      },
+    });
+    renderAt('/');
+    const l = await list();
+    await waitFor(() => expect(rows(l)).toHaveLength(3));
+    expect(s.of('today')[0]).toMatchObject({ rules: true });
+    expect(screen.getByText('3 to approve')).toBeTruthy();
+    expect(within(rowOf(l, 'Same text')).getByText('Agents follow this text, but no space admin has approved it.')).toBeTruthy();
+    expect(within(rowOf(l, 'New file')).getByText('Agents get no rules from this file until a space admin approves it.')).toBeTruthy();
+    for (const title of ['Hive rules', 'Same text', 'New file']) {
+      const row = within(rowOf(l, title));
+      expect(row.queryAllByRole('button')).toEqual([]);
+      expect(row.getByRole('link', { name: 'Read and approve' }).getAttribute('href')).toBe('/s/proj-hive/d/AGENTS.md');
+    }
+  });
+
+  it('a proposal for a space’s rules is not accepted on the row, nor is an old one by a key', async () => {
+    const proposal = (over: Record<string, unknown>) => ({ path: 'AGENTS.md', doc_id: 'D', human_required: false, stale: false, ...over });
+    const s = server({
+      contract: '1.28',
+      ops: {
+        today: () =>
+          page({
+            items: [
+              item('P1', { kind: 'proposal', bucket: 'proposals', title: 'Short', from: 'ferry-bot', proposal: proposal({ diff_lines: ['+new'] }) }),
+              item('P2', { kind: 'proposal', bucket: 'proposals', title: 'Long', from: 'ferry-bot', proposal: proposal({ path: 'agents.md' }) }),
+              item('P3', { kind: 'proposal', bucket: 'old', old: true, title: 'Old', from: 'ferry-bot', proposal: proposal({ path: 'notes/a.md', diff_lines: ['+x'] }) }),
+            ],
+          }),
+      },
+    });
+    renderAt('/');
+    const l = await list();
+    await waitFor(() => expect(rows(l)).toHaveLength(3));
+    for (const title of ['Short', 'Long']) {
+      const row = within(rowOf(l, title));
+      expect(row.queryByRole('button', { name: 'Accept' })).toBeNull();
+      expect(row.getByText('These are the rules agents follow in this space.')).toBeTruthy();
+      expect(row.getByRole('link', { name: 'Read and decide' })).toBeTruthy();
+    }
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(document.body, { key: 'j' });
+    expect(rowOf(l, 'Old').getAttribute('aria-current')).toBe('true');
+    fireEvent.keyDown(document.body, { key: 'a' });
+    expect(s.of('proposal_decide')).toEqual([]);
+  });
+
   it('“Show more” fetches the next page with the cursor; an unknown `today` falls back to the 1.20 ops', async () => {
     const s = server({
       contract: '1.21',

@@ -25,7 +25,14 @@ export const openMessage = (id: string) => routes.inbox(id);
 export const openProposal = (id: string) => routes.proposal(id);
 export const SORT_TO = '/library/homes';
 
+/** The file that holds a space's rules. */
+export const isRulesFile = (path: string): boolean => /^agents\.md$/i.test(path);
+
+/** Accepted on the row only when the row shows the change; for a space's rules the page with the whole text does that. */
+export const canAcceptHere = (it: TodayItem): boolean => it.bucket !== 'old' && !isRulesFile(it.proposal?.path ?? '');
+
 export function openTo(it: TodayItem): string {
+  if (it.kind === 'rules' && it.rules) return routes.doc(it.space, it.rules.path);
   return it.kind === 'message' ? openMessage(it.id) : it.kind === 'proposal' ? openProposal(it.id) : SORT_TO;
 }
 
@@ -149,6 +156,7 @@ export function TodayRow({
     }
     const diff = p.diff_lines && p.diff_lines.length > 0 ? <InlineDiff lines={diffOf(p.diff_lines)} openTo={openProposal(it.id)} /> : null;
     const notes: ReactNode[] = [];
+    if (isRulesFile(p.path)) notes.push(t.rulesProposal);
     if (!p.doc_id) notes.push(t.newDoc);
     if (p.stale) notes.push(t.stale);
     if (p.human_required) notes.push(t.needsYou);
@@ -171,19 +179,45 @@ export function TodayRow({
         actions={
           state.open === 'reject' ? undefined : (
             <>
-              <Button icon="check" busy={state.busy === 'accept'} disabled={!!state.busy} onClick={acts.accept}>
-                {t.accept}
-              </Button>
+              {canAcceptHere(it) && (
+                <Button icon="check" busy={state.busy === 'accept'} disabled={!!state.busy} onClick={acts.accept}>
+                  {t.accept}
+                </Button>
+              )}
               <Button icon="x" disabled={!!state.busy} onClick={acts.reject}>
                 {t.reject}
               </Button>
               <ButtonLink to={openProposal(it.id)} variant="quiet">
-                {t.openDocument}
+                {isRulesFile(p.path) ? t.reviewProposal : t.openDocument}
               </ButtonLink>
             </>
           )
         }
         below={state.open === 'reject' ? <RejectNote title={it.title} busy={state.busy === 'reject'} onReject={acts.confirmReject} onCancel={acts.close} /> : undefined}
+      />
+    );
+  }
+  if (it.kind === 'rules' && it.rules) {
+    const kicker = (
+      <>
+        <Who name={from} />
+        {t.changedRules} · {where}
+      </>
+    );
+    const open = (
+      <ButtonLink to={openTo(it)} icon="arrow">
+        {t.reviewRules}
+      </ButtonLink>
+    );
+    if (compact) return <WaitingRow {...common} compact avatar={<Avatar {...avatarOf(from)} size="m" />} title={it.title} kicker={kicker} actions={open} />;
+    return (
+      <WaitingRow
+        {...common}
+        avatar={avatar}
+        kicker={kicker}
+        title={it.title}
+        diff={<p className="w-note">{t.rulesNote(it.rules.rev, it.rules.in_force_rev)}</p>}
+        actions={open}
       />
     );
   }

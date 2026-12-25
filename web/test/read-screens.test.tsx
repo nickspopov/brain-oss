@@ -116,6 +116,88 @@ describe('read', () => {
     expect(screen.queryByText(/revisions/)).toBeNull();
   });
 
+  describe('AGENTS.md that waits for approval (contract 1.28)', () => {
+    const SOURCE = '---\nnote: folded away\n---\n# Rules\n\n- [ ] Task\n';
+    const page = (pending: Record<string, unknown> | undefined, over: Record<string, unknown> = {}) => (i: Record<string, unknown>) => ({
+      doc: doc({ path: 'AGENTS.md' }),
+      revision: rev(3),
+      encoding: 'utf8',
+      truncated: false,
+      write_route: 'commit',
+      ...(pending ? { rules_pending: { rev: 3, author: AGENT, ...pending } } : {}),
+      ...(i.format === 'full' ? { content: SOURCE, ...over } : {}),
+    });
+    const open = async () => {
+      renderAt('/s/hive/d/AGENTS.md');
+      await screen.findByRole('heading', { level: 1, name: 'Backlog' });
+    };
+    const approveButton = () => screen.queryByRole('button', { name: 'Approve this text' });
+
+    it('shows the whole source, then approves exactly that document, revision and text', async () => {
+      let read = page({ in_force_rev: 1, can_approve: true });
+      const s = fakeServer({ read: (i) => read(i), space_rules_approve: (i) => ((read = page(undefined)), i) });
+      await open();
+      const text = 'Revision 3 by coder is not in force: no space admin has approved it. Agents follow revision 1.';
+      expect(await screen.findByText(text)).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Show what changed' }).getAttribute('href')).toBe('/s/hive/history/AGENTS.md?since=1');
+      expect((await screen.findByRole('region', { name: 'The whole text, as agents will get it when you approve it' })).textContent).toContain(SOURCE);
+      fireEvent.click(approveButton()!);
+      await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+      expect(s.of('space_rules_approve')).toEqual([{ id: '01DOC', rev: 3, content_hash: 'h', request_id: expect.any(String) }]);
+    });
+
+    it('no checkbox writes here: a tick would approve the whole text, and on mail would copy it to the path', async () => {
+      const box = () => document.querySelector<HTMLInputElement>('input.task-check')!;
+      for (const over of [{}, { mail: true, path: 'alex/hello.md' }, { path: 'notes/a.md' }]) {
+        const read = page(undefined);
+        fakeServer({ read: (i) => ({ ...read(i), ...('mail' in over ? { mail: true } : {}), doc: doc({ path: 'AGENTS.md', ...('path' in over ? { path: over.path } : {}) }) }) });
+        await open();
+        await waitFor(() => expect(box()).toBeTruthy());
+        // Positive control last: an ordinary document.
+        await waitFor(() => expect(box().disabled).toBe(over.path !== 'notes/a.md'));
+        cleanup();
+      }
+    });
+
+    it('a failure is said, and Approve stays', async () => {
+      fakeServer({
+        read: page({ in_force_rev: 3, in_force_unapproved: true, can_approve: true }),
+        space_rules_approve: () => {
+          throw new Error('forbidden');
+        },
+      });
+      await open();
+      expect(await screen.findByText('Agents follow this text, but no space admin has approved it.')).toBeTruthy();
+      expect((await screen.findByRole('region', { name: 'The whole text, as agents will get it when you approve it' })).textContent).toContain('note: folded away');
+      fireEvent.click(approveButton()!);
+      expect(await screen.findByText(/^Could not approve: /)).toBeTruthy();
+      expect(approveButton()).toBeTruthy();
+    });
+
+    it('no Approve while the text is not there whole, nor for who cannot approve', async () => {
+      fakeServer({ read: page({ in_force_rev: null, can_approve: true }, { truncated: true }) });
+      await open();
+      expect(await screen.findByText(/too long to show whole here/)).toBeTruthy();
+      expect(approveButton()).toBeNull();
+      cleanup();
+      const full = page({ in_force_rev: null, can_approve: true });
+      fakeServer({
+        read: (i) => {
+          if (i.format === 'full') throw new Error('internal');
+          return full(i);
+        },
+      });
+      await open();
+      await screen.findByText(/Agents get no rules from this file\.$/);
+      expect(approveButton()).toBeNull();
+      cleanup();
+      fakeServer({ read: page({ in_force_rev: 1 }) });
+      await open();
+      await screen.findByText(/^Revision 3 by coder is not in force/);
+      expect(approveButton()).toBeNull();
+    });
+  });
+
   it('the read mark (contract 1.21): new revisions since you read it → a banner to the changes; absent fields → no banner', async () => {
     fakeServer({ read: (i) => ({ doc: doc(), revision: rev(3), encoding: 'utf8', truncated: false, you_read_rev: 1, new_since_you_read: 2, ...(i.format === 'full' ? { content: TEXT } : {}) }) });
     renderAt('/s/hive/d/notes/backlog.md');
@@ -203,7 +285,7 @@ describe('history', () => {
     expect(s.of('diff')[0]).toMatchObject({ from: 4, to: 6 });
     expect(screen.getByRole('link', { name: 'Show current text' }).getAttribute('href')).toBe('/s/hive/d/notes/backlog.md');
     // history asked once with summary (1.22); this fake server ignores it, the summary is folded here.
-    expect(s.of('history')[0]).toMatchObject({ space: 'hive', path: 'notes/backlog.md', summary: true });
+    expect(s.of('history')[0]).toMatchObject({ id: '01DOC', summary: true });
   });
 
   it('without history.summary (contract < 1.22) the summary is folded from the revisions; a single revision says so', async () => {

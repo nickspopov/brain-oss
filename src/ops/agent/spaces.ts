@@ -19,7 +19,7 @@ const SpaceInfo = z.object({
   protected_paths: z.array(z.string()),
   /** Present (true) only for an archived space; only superadmins see those. */
   archived: z.literal(true).optional(),
-  agents_md: z.object({ rev: z.number().int(), content: z.string(), truncated: z.boolean() }).optional(),
+  agents_md: z.object({ rev: z.number().int(), content: z.string(), truncated: z.boolean(), pending_rev: z.number().int().optional(), unapproved: z.literal(true).optional() }).optional(),
   /** 1.21, people only: 'home' when the home rule names this space someone's home (yours, or any for admins). */
   kind: z.literal('home').optional(),
   /** 1.21, people only: name of the principal whose home this is (with kind 'home'). */
@@ -36,8 +36,8 @@ export const spaces = defineOp({
   description:
     'Returns every space you can see: slug, name, description, your role on the whole space (it may be "none" when ' +
     'only a folder or a document inside is open to you), review mode, whether it is executable (edits by non-admins ' +
-    'are flagged for a curator), whether it is an inbox space (handoff_send), TTL of documents and protected paths. agents_md carries the space AGENTS.md when ' +
-    'you can read it. Takes no input. Prefer start_here.',
+    'are flagged for a curator), whether it is an inbox space (handoff_send), TTL of documents and protected paths. agents_md carries the rules in force from the space AGENTS.md when ' +
+    'you can read it (pending_rev: a revision no space admin has approved). Takes no input. Prefer start_here.',
   input: z.object({}).strict(),
   output: z.object({ spaces: z.array(SpaceInfo) }),
   effect: 'read',

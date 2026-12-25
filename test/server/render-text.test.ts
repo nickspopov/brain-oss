@@ -88,7 +88,7 @@ describe('X-Brain-Render: text', () => {
   });
 
   it('start_here renders the MCP text, not the inline AGENTS.md bodies of the REST answer', async () => {
-    await w.client('alphabot').call('write', { space: 'proj-alpha', path: 'AGENTS.md', content: '# Rules\n\nDUMMY_RULE_0001\n', message: 'rules', expected_rev: 0 });
+    await w.client('alice').call('write', { space: 'proj-alpha', path: 'AGENTS.md', content: '# Rules\n\nDUMMY_RULE_0001\n', message: 'rules', expected_rev: 0 });
     const t = issueToken(h.core, w.principals.alphabot.id, { label: 'render start', createdBy: w.principals.alice.id }).token;
     const mcpT = issueToken(h.core, w.principals.alphabot.id, { label: 'render start mcp', createdBy: w.principals.alice.id }).token;
     const rest = await rendered('start_here', {}, t);

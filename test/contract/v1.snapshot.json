@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.27",
+  "contract_version": "1.28",
   "operations": {
     "activity": {
       "effect": "read",
@@ -12072,6 +12072,10 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "rules_reviewed": {
+            "type": "boolean",
+            "const": true
+          },
           "request_id": {
             "type": "string",
             "minLength": 8,
@@ -13736,6 +13740,76 @@
             "type": "boolean",
             "const": true
           },
+          "rules_pending": {
+            "type": "object",
+            "properties": {
+              "in_force_rev": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "in_force_unapproved": {
+                "type": "boolean",
+                "const": true
+              },
+              "rev": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "author": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "human",
+                      "agent",
+                      "system"
+                    ]
+                  },
+                  "trust": {
+                    "type": "string",
+                    "enum": [
+                      "admin",
+                      "trusted",
+                      "limited"
+                    ]
+                  }
+                },
+                "required": [
+                  "name",
+                  "kind",
+                  "trust"
+                ],
+                "additionalProperties": false
+              },
+              "can_approve": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "in_force_rev",
+              "rev",
+              "author"
+            ],
+            "additionalProperties": false
+          },
+          "mail": {
+            "type": "boolean",
+            "const": true
+          },
           "write_route": {
             "type": "string",
             "enum": [
@@ -15371,6 +15445,73 @@
         "additionalProperties": false
       }
     },
+    "space_rules_approve": {
+      "effect": "write",
+      "requires": "any",
+      "expose": [
+        "mcp",
+        "mcpl",
+        "rest"
+      ],
+      "idempotent": true,
+      "input": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "content_hash": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "request_id": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "id",
+          "rev"
+        ],
+        "additionalProperties": false
+      },
+      "output": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "space": {
+            "type": "string"
+          },
+          "rev": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "unchanged": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "id",
+          "space",
+          "rev"
+        ],
+        "additionalProperties": false
+      }
+    },
     "spaces": {
       "effect": "read",
       "requires": "any",
@@ -15457,6 +15598,15 @@
                     },
                     "truncated": {
                       "type": "boolean"
+                    },
+                    "pending_rev": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "unapproved": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -15598,6 +15748,11 @@
                     "null"
                   ]
                 },
+                "instructions_rev": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
                 "agents_md": {
                   "type": "object",
                   "properties": {
@@ -15611,6 +15766,15 @@
                     },
                     "author": {
                       "type": "string"
+                    },
+                    "pending_rev": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "unapproved": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -15960,6 +16124,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2048
+          },
+          "rules": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -16020,6 +16187,11 @@
                 "minimum": -9007199254740991,
                 "maximum": 9007199254740991
               },
+              "rules": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
               "unsorted": {
                 "type": "integer",
                 "minimum": -9007199254740991,
@@ -16039,6 +16211,7 @@
             "required": [
               "messages",
               "proposals",
+              "rules",
               "unsorted",
               "total",
               "new_since_visit"
@@ -16055,6 +16228,7 @@
                   "enum": [
                     "message",
                     "proposal",
+                    "rules",
                     "unsorted"
                   ]
                 },
@@ -16178,6 +16352,37 @@
                     "path",
                     "human_required",
                     "stale"
+                  ],
+                  "additionalProperties": false
+                },
+                "rules": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string"
+                    },
+                    "rev": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "in_force_rev": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "rev",
+                    "in_force_rev"
                   ],
                   "additionalProperties": false
                 },
@@ -16553,6 +16758,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 500
+          },
+          "rules_reviewed": {
+            "type": "boolean",
+            "const": true
           },
           "allow_secret": {
             "type": "boolean"

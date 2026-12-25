@@ -72,7 +72,7 @@ function History({ space, doc, youRead }: { space: string; doc: DocInfo; youRead
   const path = doc.path;
   const [search] = useSearchParams();
   const since = parseRev(search.get('since'));
-  const hist = useHistoryAll(space, path);
+  const hist = useHistoryAll(space, path, doc.id);
   const revs = hist.data?.revisions ?? [];
   const isText = doc.kind === 'text';
   const [selected, setSelected] = useState<number>(doc.rev);
@@ -84,13 +84,13 @@ function History({ space, doc, youRead }: { space: string; doc: DocInfo; youRead
   const idFor = useMemo(() => requestIdFor(), []);
 
   const diff = useQuery({
-    queryKey: ['diff', space, path, pair?.from, pair?.to],
-    queryFn: () => api.diff({ space, path, from: pair!.from, to: pair!.to }),
+    queryKey: ['diff', space, doc.id, pair?.from, pair?.to],
+    queryFn: () => api.diff({ id: doc.id, from: pair!.from, to: pair!.to }),
     enabled: isText && pair !== null && pair.from !== pair.to,
   });
   const revert = useMutation({
     mutationFn: (toRev: number) => {
-      const input = { space, path, to_rev: toRev, expected_rev: doc.rev, message: tx.docActions.revertMessage(toRev) };
+      const input = { id: doc.id, to_rev: toRev, expected_rev: doc.rev, message: tx.docActions.revertMessage(toRev) };
       return idFor.run(input, (request_id) => api.revert({ ...input, request_id }));
     },
     onMutate: () => setResult(null),

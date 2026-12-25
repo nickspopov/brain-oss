@@ -181,6 +181,8 @@ function EditorScreen({
     latest.current.mounted = true;
     return () => void (latest.current.mounted = false);
   }, []);
+  // The note above the text says what saving this file does.
+  const rules = /^agents\.md$/i.test(path);
   const stay = () => latest.current.blocker.reset?.();
 
   const save = useMutation({
@@ -191,6 +193,7 @@ function EditorScreen({
         content: text,
         expected_rev: draft.baseRev,
         message: message.trim() || (creating ? tx.editPage.createMessage(path) : tx.editPage.editMessage(path)),
+        ...(rules ? { rules_reviewed: true as const } : {}),
         ...(allowSecret ? { allow_secret: true } : {}),
       };
       return idFor.run(input, (request_id) => api.write({ ...input, request_id }));
@@ -314,6 +317,11 @@ function EditorScreen({
           />
         </label>
       )}
+      {rules && (
+        <p role="note" className="note-acc">
+          {tx.editPage.rulesNote}
+        </p>
+      )}
       <div ref={notices} className="notices">
         {problem && (
           <p role="alert" className="warn-line">
@@ -372,7 +380,8 @@ function EditorScreen({
           <Editor value={draft.text} onChange={(text) => setDraft((d) => ({ ...d, text }))} label={tx.editPage.docText} onSave={() => submit()} onFiles={files.onFiles} />
         </div>
         <section aria-label={tx.editPage.preview} className={tab === 'preview' ? 'pane pv' : 'pane pv off'}>
-          {isMarkdown ? <Markdown source={body} env={{ space, docPath: path }} /> : <pre className="mono">{body}</pre>}
+          {/* Rendered, the frontmatter would be missing from what saving puts in force. */}
+          {isMarkdown && !rules ? <Markdown source={body} env={{ space, docPath: path }} /> : <pre className="mono">{rules ? draft.text : body}</pre>}
         </section>
       </div>
 

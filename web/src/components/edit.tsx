@@ -17,7 +17,14 @@ const LazyCodeEditor = lazy(() => import('./CodeEditor'));
 
 export function Editor(props: { value: string; onChange: (v: string) => void; label: string; onSave?: () => void; onFiles?: (files: File[]) => Promise<string | null> }) {
   return (
-    <Suspense fallback={<div className="cm-loading">{tx.editor.loading}</div>}>
+    <Suspense
+      fallback={
+        <div className="cm-loading">
+          {tx.editor.loading}
+          <pre className="mono">{props.value}</pre>
+        </div>
+      }
+    >
       <LazyCodeEditor {...props} />
     </Suspense>
   );

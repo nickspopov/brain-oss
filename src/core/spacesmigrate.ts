@@ -15,6 +15,7 @@
 import type { GrantRow, PrincipalRow, Role, SpaceRow } from '../store/types.js';
 import { getSpaceRowBySlug } from '../store/spaces.js';
 import { upsertGrant } from '../store/grants.js';
+import { clearRulesApprovalsOfSpace } from '../store/rules.js';
 import { atLeast } from './access/resolve.js';
 import { aclSnapshot, bumpAcl, noAmbientGrants } from './access/snapshot.js';
 import { recordAudit } from './audit.js';
@@ -399,6 +400,7 @@ export function applySpacesMigration(core: Core, pairs: readonly SpacePair[], op
       for (const p of plans) {
         const { project, inbox } = p;
         // Re-home: the same rows, only the space changes. The live-path unique index would refuse a collision (the whole run rolls back).
+        clearRulesApprovalsOfSpace(db, inbox.id);
         db.prepare('UPDATE documents SET space_id = ? WHERE space_id = ?').run(project.id, inbox.id);
         db.prepare('UPDATE proposals SET space_id = ? WHERE space_id = ?').run(project.id, inbox.id);
         // A finished export of the inbox: its download re-checks every document at the destination.

@@ -14,7 +14,7 @@ import { canonicalInput } from './aliases.js';
 import type { AnyOp, Caller, OpContext } from './define.js';
 import { errorBody, ERROR_HTTP, invalidFields, OpError, type ErrorBody } from './errors.js';
 import { handoffNotes, handoffSummary, inboxNotes, type HandoffSummary } from './handoff.js';
-import { callerOps, connectInstructions, orientAttachments, orientNotes, type Attachments } from './orient.js';
+import { callerOps, connectInstructions, NO_ATTACHMENTS, orientAttachments, orientNotes, type Attachments } from './orient.js';
 import { getOp, isVisibleTo } from './registry.js';
 import { getRouteOp } from './routes.js';
 import { schemaOwnedIssues, validationIssues } from './validation.js';
@@ -24,7 +24,7 @@ export { EVENTS_FILTERS, type EventsFilter } from '../core/mailevents.js';
 export type { Core } from '../core/context.js';
 
 export type ExecResult =
-  | { ok: true; status: 200; result: unknown; op: string; notes?: string[]; blocks?: string[]; handoff?: HandoffSummary }
+  | { ok: true; status: 200; result: unknown; op: string; notes?: string[]; before?: string[]; attached?: Attachments['attached']; blocks?: string[]; handoff?: HandoffSummary }
   | { ok: false; status: number; error: ErrorBody; op: string | null };
 
 export interface InboxPollOptions {
@@ -175,7 +175,7 @@ export function createExecutor(core: Core): Executor {
       // Ephemeral (secret channels): the core audited each transition itself; no success row, no attachments.
       if (op.ephemeral) return { ok: true, status: 200, result, op: op.name };
       // Orientation, rules and Next (1.14): computed before the audit row, which records the rules delivered.
-      let attach: Attachments = { blocks: [], rules: [] };
+      let attach: Attachments = NO_ATTACHMENTS;
       try {
         attach = orientAttachments(ctx, op, parsed.data, result);
       } catch (err) {
@@ -220,6 +220,8 @@ export function createExecutor(core: Core): Executor {
         result,
         op: op.name,
         ...(notes.length ? { notes } : {}),
+        ...(attach.before.length ? { before: attach.before } : {}),
+        attached: attach.attached,
         ...(attach.blocks.length ? { blocks: attach.blocks } : {}),
         ...(handoff ? { handoff } : {}),
       };

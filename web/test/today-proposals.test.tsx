@@ -195,6 +195,16 @@ describe('proposal queue', () => {
     expect(await screen.findByText('plan.md')).toBeTruthy();
   });
 
+  it('a proposal for a space’s rules: the whole text is on the page, and the decision says so', async () => {
+    const s = server({ proposals: [proposal('P1', { path: 'AGENTS.md' })] });
+    renderAt('/proposals/P1');
+    expect(await screen.findByText(/^These are the rules agents follow in this space\./)).toBeTruthy();
+    expect(screen.getByLabelText('Proposed text').textContent).toContain('new text');
+    expect(screen.queryByText('The full proposed text')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
+    await waitFor(() => expect(s.of('proposal_decide')[0]).toMatchObject({ id: 'P1', decision: 'accept', rules_reviewed: true }));
+  });
+
   it('a fresh proposal: diff, accept with a note → accepted, revision shown, request_id sent', async () => {
     const s = server({ proposals: [proposal('P1')] });
     renderAt('/proposals/P1');

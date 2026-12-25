@@ -96,7 +96,7 @@ async function seed(): Promise<void> {
     w.grant('shared', { principal: 'alice-helper' }, 'propose', { docId: plan.doc.id });
     await hermes.call('write', { space: 'shared', path: `plan-${p}.md`, content: `# Plan ${p}\n\nstep 1\nstep 2\n`, expected_rev: plan.doc.rev, message: `add a step (${p})` });
   }
-  fs.writeFileSync(statePath, JSON.stringify({ origin, tokens: { 'alice-assistant': w.tokens['alice-assistant'] }, passwords: { bob: BOB_PASSWORD } }), { mode: 0o600 });
+  fs.writeFileSync(statePath, JSON.stringify({ origin, tokens: { 'alice-assistant': w.tokens['alice-assistant'], alphabot: w.tokens.alphabot }, passwords: { bob: BOB_PASSWORD } }), { mode: 0o600 });
 }
 
 async function shutdown(): Promise<void> {

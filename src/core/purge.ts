@@ -12,6 +12,7 @@ import type { Core } from './context.js';
 import { conflict, invalidInput } from './errors.js';
 import { dropSpaceExports } from './export/export.js';
 import { requireDoc, revisionOf, type AccessContext } from './guard.js';
+import { requireRulesRemovable } from './rules.js';
 import { applyText } from './ydoc/body.js';
 
 export interface PurgeResult {
@@ -83,6 +84,7 @@ export function adminPurge(ctx: AccessContext, input: AdminPurgeInput): AdminPur
   const core = ctx.core;
   const access = requireDoc(ctx, { id: input.id }, 'read', { includeDeleted: true });
   const doc = access.doc;
+  requireRulesRemovable(ctx, access.space, doc);
   if (input.revs === undefined) {
     const r = purgeDocument(core, doc.id);
     const dropped = dropSpaceExports(core, access.space.id);

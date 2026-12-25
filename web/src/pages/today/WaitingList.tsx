@@ -12,7 +12,7 @@ import { useDisplayOf } from '../../lib/names';
 import { Button } from '../../ui/Button';
 import { errorText } from '../../ui/InlineError';
 import { WaitingReceipt, WaitingSubhead } from '../../ui/WaitingRow';
-import { openMessage, openProposal, openTo, TodayRow, type RowActs, type RowState } from './rows';
+import { canAcceptHere, openMessage, openProposal, openTo, TodayRow, type RowActs, type RowState } from './rows';
 
 const t = tx.today;
 export const TOP_MAX = 20;
@@ -174,7 +174,8 @@ export function WaitingList({
       if (decision === 'accept') after(it, receiptText(t.receipt.accepted, it.title, t.receipt.revision(out.doc?.rev ?? out.proposal.result_rev ?? '', it.title)));
       else after(it, receiptText(t.receipt.rejected, it.title, t.receipt.authorSees(display(it.from ?? ''))));
     } catch (err) {
-      const stale = err instanceof ApiError && err.code === 'conflict';
+      // The rules of a space: another revision has to be decided first, and the server says which.
+      const stale = err instanceof ApiError && err.code === 'conflict' && !String(err.details?.reason).startsWith('rules_');
       patch(it.id, {
         busy: undefined,
         open: decision === 'reject' ? 'reject' : undefined,
@@ -227,7 +228,10 @@ export function WaitingList({
         else return;
         break;
       case 'a':
-        if (it?.kind === 'proposal') void decide(it, 'accept');
+        if (it?.kind === 'proposal') {
+          if (canAcceptHere(it)) void decide(it, 'accept');
+          else navigate(openTo(it));
+        } else if (it?.kind === 'rules') navigate(openTo(it));
         else return;
         break;
       case 'x':

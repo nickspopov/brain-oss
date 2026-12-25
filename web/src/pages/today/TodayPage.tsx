@@ -173,7 +173,7 @@ export function TodayPage({ principal }: { principal: SessionPrincipal }) {
                     only ? (
                       { to: routes.today(), label: t.showEverything }
                     ) : c && c.total > 0 ? (
-                      <span className="more dim only-desk">{t.breakdown(c.messages, c.proposals, c.unsorted > 0 ? 1 : 0)}</span>
+                      <span className="more dim only-desk">{t.breakdown(c.messages, c.proposals, c.rules ?? 0, c.unsorted > 0 ? 1 : 0)}</span>
                     ) : undefined
                   }
                 />

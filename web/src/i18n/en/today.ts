@@ -42,8 +42,8 @@ export const today = {
   waiting: 'Waiting for you',
   waitingProposals: 'Proposals waiting for you',
   showEverything: 'Everything waiting',
-  breakdown: (m: number, p: number, u: number) =>
-    [m ? plural(m, 'message', 'messages') : '', p ? plural(p, 'proposal', 'proposals') : '', u ? `${u} to sort` : ''].filter(Boolean).join(' · '),
+  breakdown: (m: number, p: number, r: number, u: number) =>
+    [m ? plural(m, 'message', 'messages') : '', p ? plural(p, 'proposal', 'proposals') : '', r ? `${r} to approve` : '', u ? `${u} to sort` : ''].filter(Boolean).join(' · '),
   listLabel: 'Waiting for you',
   noProposals: 'No proposal waits for you.',
   railLabel: 'Changes and agent activity',
@@ -55,6 +55,16 @@ export const today = {
   wroteYou: ' wrote to you',
   proposes: ' proposes a change',
   proposesNew: ' proposes a new document',
+  changedRules: ' changed the rules for agents',
+  rulesProposal: 'These are the rules agents follow in this space.',
+  reviewRules: 'Read and approve',
+  reviewProposal: 'Read and decide',
+  rulesNote: (rev: number, inForce: number | null) =>
+    inForce === null
+      ? 'Agents get no rules from this file until a space admin approves it.'
+      : inForce === rev
+        ? 'Agents follow this text, but no space admin has approved it.'
+        : `Agents follow revision ${inForce} until a space admin approves this one.`,
   sortRow: (n: number) => `${plural(n, 'unsorted note', 'unsorted notes')} older than 14 days`,
   sortWhere: (names: string[], more: number) => {
     const all = more > 0 ? [...names, plural(more, 'other space', 'other spaces')] : names;
@@ -87,7 +97,7 @@ export const today = {
   ago: { now: 'now', min: (n: number) => `${n} min`, h: (n: number) => `${n} h`, yesterday: 'yesterday', d: (n: number) => `${n} d` },
   related: 'Related',
   rowLabel: (kind: string, title: string) => `${kind}: ${title}`,
-  kindName: { message: 'Message', proposal: 'Proposal', unsorted: 'Unsorted notes' } as Record<string, string>,
+  kindName: { message: 'Message', proposal: 'Proposal', rules: 'Rules', unsorted: 'Unsorted notes' } as Record<string, string>,
 
   // After an act in place (§6.4)
   receipt: {

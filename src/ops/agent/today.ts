@@ -23,10 +23,10 @@ export const TzSchema = z
 const Related = z.object({ kind: z.enum(['message', 'doc']), id: z.string(), title: z.string() });
 
 const Item = z.object({
-  kind: z.enum(['message', 'proposal', 'unsorted']),
+  kind: z.enum(['message', 'proposal', 'rules', 'unsorted']),
   id: z.string(),
   bucket: z.enum(['due', 'messages', 'proposals', 'old', 'unsorted']),
-  /** Epoch ms: changed_at of a message, created_at of a proposal, the oldest note of the unsorted row. */
+  /** Epoch ms: changed_at of a message, created_at of a proposal, the change of a rules row, the oldest note of the unsorted row. */
   t: z.number().int(),
   age_ms: z.number().int(),
   old: z.boolean(),
@@ -49,6 +49,15 @@ const Item = z.object({
       diff_lines: z.array(z.string()).max(6).optional(),
     })
     .optional(),
+  /** 1.28: an AGENTS.md revision that waits for your approval: read it, then space_rules_approve. */
+  rules: z
+    .object({
+      path: z.string(),
+      rev: z.number().int(),
+      /** What agents follow meanwhile: null = nothing, the same number = this text, which no space admin has approved. */
+      in_force_rev: z.number().int().nullable(),
+    })
+    .optional(),
   unsorted: z
     .object({
       count: z.number().int(),
@@ -65,6 +74,7 @@ const Output = z.object({
   counts: z.object({
     messages: z.number().int(),
     proposals: z.number().int(),
+    rules: z.number().int(),
     unsorted: z.number().int(),
     total: z.number().int(),
     new_since_visit: z.number().int(),
@@ -95,7 +105,7 @@ export const todayOp = defineOp({
   summary: 'People: what waits for you, ranked, with counts and your visit marker.',
   description:
     'The Today list: messages to you that are not done (outside spaces where you are only a Guest), open proposals ' +
-    'you can decide, and, for curators, one row for unsorted notes older than 14 days. Ranked: due within 48 hours, ' +
+    'you can decide, with rules: true changed space rules (AGENTS.md) that wait for your approval, and, for curators, one row for unsorted notes older than 14 days. Ranked: due within 48 hours, ' +
     'messages, proposals, items older than 14 days, unsorted. counts cover every eligible item; pages of `limit` ' +
     'items (next_cursor while more follow). mark_visit records this load as your visit (a new visit after 30 ' +
     'minutes). handled_week counts what you answered and decided in 7 days. Times are epoch milliseconds.',
@@ -105,6 +115,8 @@ export const todayOp = defineOp({
       tz: TzSchema.optional(),
       limit: z.number().int().min(1).max(200).optional(),
       cursor: CursorSchema.optional(),
+      /** 1.28: also list space rules that wait for your approval (kind `rules`). */
+      rules: z.boolean().optional(),
     })
     .strict(),
   output: Output,
@@ -125,6 +137,7 @@ export const todayOp = defineOp({
       tz: input.tz,
       limit: input.limit ?? TODAY_LIMIT_DEFAULT,
       cursor: input.cursor,
+      rules: input.rules ?? false,
       curator: callerOps(ctx).some((op) => op.name === 'curation_unsorted_list'),
     });
     const excerpts = out.items.reduce((n, i) => n + excerptBytes(i), 0);

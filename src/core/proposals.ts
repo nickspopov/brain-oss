@@ -15,6 +15,7 @@ import {
   type ProposalAccess,
 } from './guard.js';
 import { proposalOut, type ProposalOut } from './proposalview.js';
+import { requireRulesPage } from './rules.js';
 import { scanText, secretDetected } from './secrets/scan.js';
 import { boundedPatch } from './textdiff.js';
 
@@ -80,6 +81,7 @@ export interface DecideInput {
   decision: 'accept' | 'reject';
   note?: string | undefined;
   expectedRev?: number | undefined;
+  rulesReviewed?: boolean | undefined;
 }
 
 function reload(ctx: AccessContext, a: ProposalAccess): ProposalOut {
@@ -113,6 +115,7 @@ export function decideProposalOp(ctx: WriteContext, input: DecideInput): { propo
     if (a.space.executable === 1 && p.author_trust !== 'admin' && ctx.principal.kind !== 'human') {
       throw new OpError('forbidden', { required_role: 'admin', reason: 'human_required' });
     }
+    requireRulesPage(ctx, a.path, input.rulesReviewed);
     const doc = acceptProposalInTx(ctx, a, input.expectedRev, note);
     const target = doc ?? a.doc;
     decideProposal(ctx.core.db, p.id, {

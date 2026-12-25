@@ -448,6 +448,8 @@ describe('handoff_wait, start_here and the agent tool list are unchanged', () =>
     };
     // 1.25 added the secret channel ops to every principal's REST tool set (and nothing to MCP).
     const since125 = (via: string, names: string[]) => (via === 'rest' ? [...names, ...SECRET_REST_OPS].sort() : names);
+    // 1.28 gave curators the approval of space rules, next to the decision on proposals.
+    const since128 = (names: string[]) => (names.includes('proposal_decide') ? [...names, 'space_rules_approve'].sort() : names);
     const restHttp = async (token: string) => {
       const r = await fetch(`${h.url}/api/v1/openapi.json`, { headers: { authorization: `Bearer ${token}` } });
       const d = (await r.json()) as { paths: Record<string, { post?: { operationId: string } }> };
@@ -466,10 +468,10 @@ describe('handoff_wait, start_here and the agent tool list are unchanged', () =>
       const principal = authenticateToken(h.core, token, null)!.principal;
       for (const via of ['rest', 'mcp', 'mcpl'] as const) {
         const got = callerOps({ ...contextFor(h.core, principal), caller: { principal, via, ip: null } }).map((o) => o.name).sort();
-        expect(got, `${name} ${via}`).toEqual(since125(via, BASE_120[name][via]));
+        expect(got, `${name} ${via}`).toEqual(since125(via, since128(BASE_120[name][via])));
       }
-      expect(await restHttp(token), `${name} rest-http`).toEqual(since125('rest', BASE_120[name]['rest-http']));
-      expect(await mcpHttp(token), `${name} mcp-http`).toEqual(BASE_120[name]['mcp-http']);
+      expect(await restHttp(token), `${name} rest-http`).toEqual(since125('rest', since128(BASE_120[name]['rest-http'])));
+      expect(await mcpHttp(token), `${name} mcp-http`).toEqual(since128(BASE_120[name]['mcp-http']));
       // Not callable either: every new op answers exactly like an unknown op, on REST and on MCP.
       for (const adapter of ['rest', 'mcp'] as const) {
         const c = makeClient(adapter, h, token);

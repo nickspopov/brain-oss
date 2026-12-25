@@ -160,6 +160,8 @@ export const proposalDecideOp = defineOp({
       decision: z.enum(['accept', 'reject']),
       note: z.string().max(500).optional(),
       expected_rev: ExpectedRev.optional(),
+      /** 1.28, web UI only: the whole new text of the space's rules was on screen; accepting them there needs it. */
+      rules_reviewed: z.literal(true).optional(),
       ...writeMeta,
     })
     .strict(),
@@ -175,6 +177,7 @@ export const proposalDecideOp = defineOp({
       decision: input.decision,
       note: input.note,
       expectedRev: input.expected_rev,
+      rulesReviewed: input.rules_reviewed,
     }),
   replayCheck: replayProposal,
   render: (o) => renderProposal(o.proposal) + (o.doc ? `\nDocument ${o.doc.space}/${o.doc.path} rev ${o.doc.rev}` : ''),

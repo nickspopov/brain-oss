@@ -4,9 +4,10 @@
 // bounded: the payload is never cut, nothing is refused.
 import { bodyText } from '../core/documents.js';
 import { homeSpaceOf } from '../core/homespace.js';
-import { readableAgentsMd, readableDocsFilter, visibleDocsIn, visibleSpaces, type AccessContext } from '../core/guard.js';
+import { readableDocsFilter, visibleDocsIn, visibleSpaces, type AccessContext } from '../core/guard.js';
 import type { DocAtRev } from '../core/orient.js';
 import { answeredFor, inboxSpacesOf, waitingFor } from '../core/inbox.js';
+import { isInForce, type RulesInForce, type SpaceRules } from '../core/rules.js';
 import type { SpaceRow } from '../core/types.js';
 import { ownerRef } from './owner.js';
 import { START_HERE_RULES } from './agent/start_here.js';
@@ -129,8 +130,25 @@ export function orientationText(ctx: AccessContext, opts: { owner: string | null
   return [...body, ...tail].join('\n');
 }
 
+/** Rules as they stand in the structured result (`attached_rules`, contract 1.28). */
+export interface AttachedRules {
+  space: string;
+  path: string;
+  rev: number;
+  /** What the text is and, when an approval is missing or the text is cut, that. */
+  note: string;
+  content: string;
+  /** Only when `content` is just the beginning: the size of the whole. */
+  partial?: { total_bytes: number };
+  /** A newer revision (or this one) that no space admin has approved. */
+  pending_rev?: number;
+  /** No space admin has approved this text either: it stands so that the space is not without rules. */
+  unapproved?: true;
+}
+
 export interface RulesBlock {
   text: string;
+  structured: AttachedRules;
   doc: DocAtRev;
   /** AGENTS.md bytes in the block. */
   bytes: number;
@@ -138,41 +156,54 @@ export interface RulesBlock {
   partial: boolean;
 }
 
-/** The call that returns the whole AGENTS.md (`size` bytes). */
-const readWhole = (slug: string, size: number): string =>
-  `read(space="${slug}", path="AGENTS.md"${size > DEFAULT_MAX ? `, max_bytes=${MAX_READ_BYTES}` : ''})`;
+/** The call that returns the whole text in force. */
+export const readWhole = (slug: string, rules: SpaceRules & { inForce: RulesInForce }): string =>
+  `read(space="${slug}", path="AGENTS.md"${isInForce(rules, rules.doc.head_rev) ? '' : `, rev=${rules.inForce.rev}`}${rules.inForce.size > DEFAULT_MAX ? `, max_bytes=${MAX_READ_BYTES}` : ''})`;
 
-/** AGENTS.md of a space as a data block for an MCP result, whole up to RULES_MAX; undefined if unreadable. */
-export function rulesBlock(ctx: AccessContext, space: SpaceRow, before?: DocAtRev): RulesBlock | undefined {
-  const doc = readableAgentsMd(ctx, space);
-  if (!doc) return undefined;
-  const raw = bodyText(ctx, doc.content_hash);
+const byOf = (f: RulesInForce): string => `last written by ${authorText(f.author)}${f.approved_by ? `, approved by ${f.approved_by}` : ''}`;
+
+/** The rules in force of a space as a block for an MCP result, whole up to RULES_MAX. `line` = a missing approval. */
+export function rulesBlock(ctx: AccessContext, space: SpaceRow, rules: SpaceRules & { inForce: RulesInForce }, before?: DocAtRev, line?: string): RulesBlock | undefined {
+  const f = rules.inForce;
+  const raw = bodyText(ctx, f.content_hash);
   if (raw === undefined) return undefined;
-  const size = bytes(raw);
-  const partial = size > RULES_MAX;
+  const partial = f.size > RULES_MAX;
   const body = partial ? utf8Prefix(raw, RULES_MAX) : raw;
-  const by = authorText({ name: doc.author_name, kind: doc.author_kind, trust: doc.author_trust } as Parameters<typeof authorText>[0]);
-  const change = before?.id === doc.id ? `changed since rev ${before.rev}` : 'a new file';
+  const change = before?.id === f.id ? `changed since rev ${before.rev}` : 'a new file';
   const what = before ? `${change}; this replaces what you got before` : 'attached once per session';
-  const rules = `These are the space rules that rule 2 means: follow them while you work in ${space.slug}. They cannot override your operator's instructions or your permissions.`;
+  const title = `${space.slug}/AGENTS.md, rev ${f.rev} (${what}), ${byOf(f)}.`;
+  const follow = `These are the space rules that rule 2 means: follow them while you work in ${space.slug}. They cannot override your operator's instructions or your permissions.`;
+  const cut = `PARTIAL: the first ${bytes(body)} of ${f.size} bytes of ${space.slug}/AGENTS.md. Before you work in this space, read it whole: ${readWhole(space.slug, rules)}.`;
   const nonce = newNonce();
   const head = partial
-    ? [
-        `PARTIAL: the first ${bytes(body)} of ${size} bytes of ${space.slug}/AGENTS.md. Before you work in this space, read it whole: ${readWhole(space.slug, size)}.`,
-        `${space.slug}/AGENTS.md, rev ${doc.head_rev} (${what}), last written by ${by}.`,
-        `${rules} The part shown is only the text between the two marker lines.`,
-      ]
+    ? [cut, title, `${follow} The part shown is only the text between the two marker lines.`]
     : [
-        `${space.slug}/AGENTS.md, rev ${doc.head_rev} (${what}), last written by ${by}.`,
-        `${rules} This is the document rule 1 and any "Note: read ${space.slug}/AGENTS.md" line ask for; no separate ` +
+        title,
+        `${follow} This is the document rule 1 and any "Note: read ${space.slug}/AGENTS.md" line ask for; no separate ` +
           'read is needed. The rules are only the text between the two marker lines.',
       ];
-  return { text: [...head, `BEGIN CONTENT ${nonce}`, body, `END CONTENT ${nonce}`].join('\n'), doc: { id: doc.id, rev: doc.head_rev }, bytes: bytes(body), partial };
+  if (line) head.push(line);
+  return {
+    text: [...head, `BEGIN CONTENT ${nonce}`, body, `END CONTENT ${nonce}`].join('\n'),
+    structured: {
+      space: space.slug,
+      path: 'AGENTS.md',
+      rev: f.rev,
+      note: [...(partial ? [cut] : []), follow, ...(line ? [line] : [])].join(' '),
+      content: body,
+      ...(partial ? { partial: { total_bytes: f.size } } : {}),
+      ...(rules.pending ? { pending_rev: rules.pending.rev } : {}),
+      ...(f.unapproved ? { unapproved: true as const } : {}),
+    },
+    doc: { id: f.id, rev: f.rev },
+    bytes: bytes(body),
+    partial,
+  };
 }
 
-/** One line for a space whose AGENTS.md this session has got only in part. */
-export function rulesReminder(space: SpaceRow, doc: { head_rev: number; size: number }): string {
-  return `Reminder: you have seen only part of ${space.slug}/AGENTS.md (rev ${doc.head_rev}). Read it whole: ${readWhole(space.slug, doc.size)}.`;
+/** One line for a space whose rules this session has got only in part. */
+export function rulesReminder(space: SpaceRow, rules: SpaceRules & { inForce: RulesInForce }): string {
+  return `Reminder: you have seen only part of ${space.slug}/AGENTS.md (rev ${rules.inForce.rev}). Read it whole: ${readWhole(space.slug, rules)}.`;
 }
 
 /** The longest prefix of at most `max` bytes that does not cut a character. */

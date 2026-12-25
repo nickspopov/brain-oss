@@ -51,13 +51,14 @@ export function InlineDiff({ lines, openTo }: { lines: DiffLine[]; openTo?: stri
   return <DiffRows parts={lines} label={tx.ui.diffLabel} />;
 }
 
-/** A whole unified diff in the same look (the proposal page, History, a save conflict); `same`: what to say without changes. */
-export function DiffView({ diff, label, same = tx.editor.noDifferences }: { diff: string; label: string; same?: string }) {
+/** A whole unified diff in the same look (the proposal page, History, a save conflict); `same`: what to say without changes; `whole`: never folded, for a
+ * decision that takes everything in it. */
+export function DiffView({ diff, label, same = tx.editor.noDifferences, whole = false }: { diff: string; label: string; same?: string; whole?: boolean }) {
   const d = useMemo(() => parseDiff(diff), [diff]);
   const [all, setAll] = useState(false);
   if (d.changed === 0) return <p className="dim">{same}</p>;
   const note = d.created ? tx.ui.diffCreated : d.emptied ? tx.ui.diffEmptied : d.frontmatterOnly ? tx.ui.diffFrontmatter : null;
-  const cut = !all && d.parts.length > DIFF_SHOWN_MAX;
+  const cut = !all && !whole && d.parts.length > DIFF_SHOWN_MAX;
   return (
     <div className="diff-view">
       {note && <p className="dim">{note}</p>}

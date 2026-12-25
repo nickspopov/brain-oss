@@ -20,7 +20,7 @@ import { useAvatarOf, useDisplayOf } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
 import { Banner } from '../../ui/Banner';
-import { ButtonLink } from '../../ui/Button';
+import { Button, ButtonLink } from '../../ui/Button';
 import { DocRail } from '../../ui/DocRail';
 import { Icon } from '../../ui/Icon';
 import { DiffView } from '../../ui/InlineDiff';
@@ -46,8 +46,8 @@ export function parseRev(v: string | null): number | undefined {
 }
 
 /** The history of a document with its summary (shared by Read's rail and the History panel). */
-export function useHistoryAll(space: string, path: string, enabled = true) {
-  return useQuery({ queryKey: ['history-all', space, path], queryFn: () => historyAll({ space, path }), enabled, retry: false });
+export function useHistoryAll(space: string, path: string, id: string | undefined) {
+  return useQuery({ queryKey: ['history-all', space, path, id], queryFn: () => historyAll({ id: id! }), enabled: id !== undefined, retry: false });
 }
 
 /** Crumbs of a document: Library › space › its folder › title (names, never slugs). */
@@ -100,10 +100,10 @@ function DocumentPage({ space, path, rev }: { space: string; path: string; rev: 
     queryFn: () => readDoc({ ...ref, format: 'full', max_bytes: UI_MAX_BYTES }),
     enabled: isText,
   });
-  const hist = useHistoryAll(space, path, meta.isSuccess);
   const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
   const spaceName = spaces.data?.spaces.find((s) => s.slug === space)?.name;
   const doc = (body.data ?? meta.data)?.doc;
+  const hist = useHistoryAll(space, path, doc?.id);
   const old = rev !== undefined && doc !== undefined && rev !== doc.rev;
 
   useTopBar(
@@ -190,7 +190,9 @@ function ReadBody({
     bodyStart: content.length - text.length,
     items: rendered?.tasks,
     // Only the live head, read whole, by a reader whose write would commit (not a proposal): `write_route`.
-    enabled: markdown && rev === undefined && !proposalId && !doc.deleted && body.data?.write_route === 'commit' && body.data.truncated === false,
+    // Not on a space's rules, where the write would approve the whole text, nor on mail, whose text would go to whatever is
+    // at the path by then.
+    enabled: markdown && !data.mail && !/^agents\.md$/i.test(doc.path) && rev === undefined && !proposalId && !doc.deleted && body.data?.write_route === 'commit' && body.data.truncated === false,
   });
   const headings = (rendered?.headings ?? []).filter((h) => h.level === 2 || h.level === 3);
   const outline = headings.some((h) => h.level === 2) ? headings.filter((h) => h.level === 2) : headings;
@@ -216,6 +218,9 @@ function ReadBody({
           <Banner icon="clock" action={<ButtonLink to={`${routes.history(space, doc.path)}?since=${newSince.rev}`}>{t.showChanges}</ButtonLink>}>
             {t.newSince(newSince.n, newSince.rev)}
           </Banner>
+        )}
+        {!old && !proposalId && data.rules_pending && (
+          <RulesPending key={`${doc.id} ${data.rules_pending.rev}`} doc={doc} pending={data.rules_pending} source={body.data && !body.data.truncated && body.data.doc.id === doc.id && body.data.revision.rev === data.rules_pending.rev ? content : body.data ? null : undefined} />
         )}
         {proposalId && <ProposalOver id={proposalId} />}
         <h1 id="doc-title" className="display">
@@ -310,6 +315,50 @@ function ReadBody({
       </article>
       {rail && <DocRail headings={outline.map((h) => ({ id: h.id, text: h.text }))} history={historyBlock} />}
     </div>
+  );
+}
+
+/**
+ * AGENTS.md whose newest revision no space admin has approved: what agents follow meanwhile and, for who can approve it,
+ * the whole source (the page below folds the frontmatter away), without which there is no Approve. The diff only helps.
+ * `source`: the complete text of that revision; null = too long, undefined = not loaded.
+ */
+function RulesPending({ doc, pending: p, source }: { doc: DocInfo; pending: NonNullable<ReadMarked['rules_pending']>; source: string | null | undefined }) {
+  const qc = useQueryClient();
+  const display = useDisplayOf();
+  const idFor = useMemo(() => requestIdFor(), []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const approve = async () => {
+    setBusy(true);
+    setError(null);
+    const input = { id: doc.id, rev: p.rev, content_hash: doc.content_hash };
+    try {
+      await idFor.run(input, (request_id) => api.rulesApprove({ ...input, request_id }));
+      void qc.invalidateQueries({ queryKey: ['today'] });
+    } catch (err) {
+      setError(asConflict(err) ? t.approveStale : t.approveFailed(errorText(err)));
+    }
+    await invalidateSpace(qc, doc.space);
+    setBusy(false);
+  };
+  return (
+    <>
+      <Banner icon="clock" action={p.in_force_rev !== null && p.in_force_rev !== p.rev ? <ButtonLink to={`${routes.history(doc.space, doc.path)}?since=${p.in_force_rev}`}>{t.showChanges}</ButtonLink> : undefined}>
+        {p.in_force_rev === p.rev ? t.rulesUnapproved : t.rulesNotInForce(p.rev, display(p.author.name), p.in_force_rev)}
+      </Banner>
+      {p.can_approve && source === null && <p className="note-acc">{t.rulesTooLong}</p>}
+      {p.can_approve && typeof source === 'string' && (
+        <section className="rules-src" aria-label={t.rulesSource}>
+          <p className="dim">{t.rulesSource}</p>
+          <pre>{source}</pre>
+          <Button icon="check" busy={busy} disabled={busy} onClick={() => void approve()}>
+            {t.approveRules}
+          </Button>
+        </section>
+      )}
+      {error && <InlineError message={error} />}
+    </>
   );
 }
 

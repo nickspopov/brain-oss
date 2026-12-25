@@ -27,6 +27,7 @@ import { Scroller } from '../../ui/Scroller';
 import { Select } from '../../ui/Select';
 import { Tag, type TagTone } from '../../ui/Tag';
 import { useTopBar } from '../../ui/TopBar';
+import { isRulesFile } from './rows';
 import './today.css';
 
 const tp = tx.proposalsPage;
@@ -202,6 +203,7 @@ export function ProposalReview({ data, me }: { data: ProposalGetOut; me: Session
   const [overRev, setOverRev] = useState<number | null>(null);
   const idFor = useMemo(() => requestIdFor(), []);
   const open = p.status === 'open';
+  const rules = isRulesFile(p.path);
   const mine = p.author.name === me.name;
   const blocker = acceptBlocker(p, me);
   const spaceName = useSpaceNames();
@@ -218,7 +220,7 @@ export function ProposalReview({ data, me }: { data: ProposalGetOut; me: Session
 
   const decide = useMutation({
     mutationFn: (input: { decision: 'accept' | 'reject'; expected_rev?: number }) => {
-      const body = { id: p.id, ...input, ...(note.trim() ? { note: note.trim() } : {}) };
+      const body = { id: p.id, ...input, ...(rules && input.decision === 'accept' ? { rules_reviewed: true as const } : {}), ...(note.trim() ? { note: note.trim() } : {}) };
       return idFor.run(body, (request_id) => api.proposalDecide({ ...body, request_id }));
     },
     onSuccess: async () => {
@@ -242,6 +244,13 @@ export function ProposalReview({ data, me }: { data: ProposalGetOut; me: Session
     onSuccess: () => invalidateProposals(qc, p),
   });
 
+  const proposedText = (
+    <Scroller code>
+      <pre aria-label={tp.proposedText} className="prop-diff">
+        {data.content}
+      </pre>
+    </Scroller>
+  );
   const staleRev = overRev ?? (data.stale ? headRev : undefined);
   const busy = decide.isPending || withdraw.isPending;
 
@@ -289,15 +298,18 @@ export function ProposalReview({ data, me }: { data: ProposalGetOut; me: Session
         <h2 id="prop-diff" className="prop-h2">
           {p.doc_id ? tp.diffTitle : tp.newDocText}
         </h2>
-        {data.diff_truncated ? <p className="today-empty">{tp.diffTooBig}</p> : <DiffView diff={data.diff} label={tp.diffLabel} />}
-        <details>
-          <summary className="prop-summary">{tp.fullText}</summary>
-          <Scroller code>
-            <pre aria-label={tp.proposedText} className="prop-diff">
-              {data.content}
-            </pre>
-          </Scroller>
-        </details>
+        {data.diff_truncated ? <p className="today-empty">{tp.diffTooBig}</p> : <DiffView diff={data.diff} label={tp.diffLabel} whole={rules} />}
+        {rules ? (
+          <>
+            <p className="prop-hint">{tp.rulesText}</p>
+            {proposedText}
+          </>
+        ) : (
+          <details>
+            <summary className="prop-summary">{tp.fullText}</summary>
+            {proposedText}
+          </details>
+        )}
         <p className="prop-hint">{tp.dataNotInstruction}</p>
       </section>
 
