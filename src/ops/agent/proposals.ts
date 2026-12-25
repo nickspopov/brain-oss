@@ -1,5 +1,6 @@
 // propose, proposal_list, proposal_get, proposal_decide, proposal_withdraw.
 import { z } from 'zod';
+import { withAddressHelp } from '../../core/addresshelp.js';
 import { proposeDocument } from '../../core/documents.js';
 import { decideProposalOp, getProposal, listProposals, recheckProposal, withdrawProposal } from '../../core/proposals.js';
 import { defineOp, type IsolationTarget } from '../define.js';
@@ -67,13 +68,15 @@ export const proposeOp = defineOp({
   featureSet: 'brain.review',
   idempotent: true,
   handler: (ctx, input) =>
-    proposeDocument(writeCtx(ctx, 'propose', input.request_id, input.allow_secret), {
-      space: input.space,
-      path: input.path,
-      content: input.content,
-      baseRev: input.base_rev,
-      message: input.message,
-    }),
+    withAddressHelp(ctx, { ref: { space: input.space, path: input.path }, create: 'base_rev' }, () =>
+      proposeDocument(writeCtx(ctx, 'propose', input.request_id, input.allow_secret), {
+        space: input.space,
+        path: input.path,
+        content: input.content,
+        baseRev: input.base_rev,
+        message: input.message,
+      }),
+    ),
   replayCheck: replayProposal,
   render: (o) => renderProposal(o.proposal),
   isolation: { kind: 'inputs', build: PROPOSE_ISOLATION },

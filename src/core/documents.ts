@@ -925,7 +925,7 @@ export function proposeDocument(ctx: WriteContext, input: ProposeInput): { propo
   const body = textBody(normalizeText(input.content));
   checkBypassFlag(ctx);
   return tx(ctx, () => {
-    const target = requireWriteTarget(ctx, input.space, path, 'propose');
+    const target = requireWriteTarget(ctx, input.space, path, 'propose', (input.baseRev ?? 0) > 0);
     checkSize(body.size, maxDocBytes(ctx, target.space));
     const existing = target.existing;
     const override = scanSecrets(ctx, { path: target.path, message: input.message, content: body.text, previous: headText(ctx, existing) });

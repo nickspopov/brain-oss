@@ -74,7 +74,7 @@ export const writeOp = defineOp({
       path = input.path;
     }
     const before = input.expected_rev !== undefined && input.expected_rev > 0 ? shrinkBase(ctx, space, path, input.expected_rev) : undefined;
-    const out = withAddressHelp(ctx, { ref: { space, path: input.path ?? `${UNSORTED}/` }, create: true }, () =>
+    const out = withAddressHelp(ctx, { ref: { space, path: input.path ?? `${UNSORTED}/` }, create: 'expected_rev' }, () =>
       writeDocument(writeCtx(ctx, 'write', input.request_id, input.allow_secret), {
         space,
         path,

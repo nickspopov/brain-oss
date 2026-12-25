@@ -34,15 +34,15 @@ export interface AddressHelp {
   ref: DocRefInput;
   /** `list`: the address is a folder. */
   folder?: { includeDeleted: boolean };
-  /** `write`: the document need not exist. */
-  create?: true;
+  /** `write`, `propose`: the document need not exist; the name of the revision parameter. */
+  create?: 'expected_rev' | 'base_rev';
   /** `move`: the refusal may be about the target path. */
   moves?: true;
   /** `restore`, `revert`: a deleted document is a valid address. */
   restores?: true;
 }
 
-/** Runs `run`; a bare `not_found` (or a `write` at a revision of a missing document) gets a text with the next step. */
+/** Runs `run`; a bare `not_found` (or a write at a revision of a missing document) gets a text with the next step. */
 export function withAddressHelp<T>(ctx: AccessContext, help: AddressHelp, run: () => T): T {
   try {
     return run();
@@ -51,7 +51,7 @@ export function withAddressHelp<T>(ctx: AccessContext, help: AddressHelp, run: (
     if (err.code === 'not_found' && err.message === ERROR_MESSAGES.not_found) throw new OpError('not_found', undefined, explain(ctx, help));
     if (help.create && err.code === 'conflict' && err.details?.reason === 'not_found_at_rev') {
       const space = findVisible(ctx, help.ref.space!)!;
-      throw new OpError('conflict', err.details, `${explainPath(ctx, space, help.ref.path!)} To create a document, omit expected_rev.`);
+      throw new OpError('conflict', err.details, `${explainPath(ctx, space, help.ref.path!)} To create a document, omit ${help.create}.`);
     }
     throw err;
   }

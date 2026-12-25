@@ -179,7 +179,7 @@ describe.each(ADAPTERS)('address help via %s', (adapter) => {
       const out: [string, Input][] = [];
       for (const path of PATHS) {
         for (const [op, extra] of ADDRESS_OPS) out.push([op, { space, path, ...extra }], [op, { path: `${space}/${path}`, ...extra }]);
-        out.push(['write', { space, path, content: 'x', expected_rev: 1, message: 'm' }]);
+        out.push(['write', { space, path, content: 'x', expected_rev: 1, message: 'm' }], ['propose', { space, path, content: 'x', base_rev: 1, message: 'm' }]);
         out.push(['restore', { id: `${space}/${path}` }]);
       }
       for (const path of [undefined, 'board', 'boards', HIDDEN]) out.push(['list', { space, path }], ['list', { space, path, include_messages: false }]);
