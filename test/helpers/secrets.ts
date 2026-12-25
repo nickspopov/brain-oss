@@ -39,6 +39,7 @@ export function secretSamples(): Record<string, string> {
     pem_private_key: join('-----BEGIN ', 'RSA PRIVATE KEY-----\n', rand(ALNUM, 64), '\n', rand(ALNUM, 64), '\n-----END ', 'RSA PRIVATE KEY-----'),
     jwt: [b64url('{"alg":"HS256","typ":"JWT"}'), b64url(`{"sub":"${rand(DIGITS, 10)}","name":"x"}`), rand(B64URL, 43)].join('.'),
     brain_token: join('br', 'n_', rand(B64URL, 43)),
-    generic_assignment: join('api_key = "', rand(ALNUM + '+/', 40), '"'),
+    // The rule asks for a digit; one in 900 random values of this length has none.
+    generic_assignment: join('api_key = "', rand(ALNUM + '+/', 39), rand(DIGITS, 1), '"'),
   };
 }
