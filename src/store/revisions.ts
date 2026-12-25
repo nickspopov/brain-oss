@@ -132,7 +132,7 @@ export function feedRows(db: Db, q: FeedQuery): FeedRow[] {
     where.push('r.author_id = ?');
     params.push(q.author);
   }
-  if (q.attentionOnly) where.push('r.attention = 1');
+  if (q.attentionOnly) where.push('r.attention = 1 AND r.approved_by IS NULL');
   if (q.excludeMessages) where.push('NOT EXISTS (SELECT 1 FROM handoff_messages hm WHERE hm.doc_id = r.doc_id)');
   params.push(q.limit);
   return db

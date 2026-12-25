@@ -22,6 +22,7 @@ import { feedRows, type RevisionKind } from '../store/revisions.js';
 import type { SqlFilter } from '../store/search.js';
 import type { Kind, Trust } from '../store/types.js';
 import { openCursor, sealCursor } from './cursor.js';
+import { isFlagged } from './docview.js';
 import { invalidInput, OpError } from './errors.js';
 import {
   candidateSpaceIds,
@@ -495,7 +496,7 @@ export function digest(ctx: AccessContext, input: DigestInput): DigestOut {
       spaceId: r.doc_space_id,
       path: r.doc_path,
       prevPath: r.prev_path,
-      attention: r.attention === 1,
+      attention: isFlagged(r),
     }));
     const index = routineIndex(routineRows);
     const groups = new Map<string, { verb: DigestVerb; date: string; rows: FeedRow[]; routine: RoutineRow[] }>();
@@ -524,7 +525,7 @@ export function digest(ctx: AccessContext, input: DigestInput): DigestOut {
       // Rows are in public order: the first is the earliest, the last the latest.
       const first = g.rows[0]!;
       const last = g.rows[g.rows.length - 1]!;
-      const flagged = g.rows.some((r) => r.attention === 1);
+      const flagged = g.rows.some(isFlagged);
       const protectedPath = protectedKeys(first.doc_space_id).has(pathKey(first.doc_path));
       const fromPath = g.verb === 'doc.moved' ? g.rows.find((r) => r.kind === 'move' && r.prev_path)?.prev_path : undefined;
       const restored = g.verb === 'doc.reverted' && g.rows.some((r) => r.kind === 'restore');
