@@ -1,5 +1,5 @@
 /* Manage (W10): the shared pieces of the administration tasks — inputs, the task frame, notes. Tokens only. */
-.adm-inp{display:block;width:100%;min-height:var(--field-h);padding:var(--s2) var(--s3);border-radius:var(--r-md);background:var(--bg-raised);box-shadow:var(--shadow-card);color:var(--text);font:var(--t-ui);border:0;outline:none}
+.adm-inp{display:block;width:100%;min-height:var(--field-h);padding:var(--s2) var(--s3);border-radius:var(--r-md);background:var(--bg-raised);box-shadow:var(--shadow-field);color:var(--text);font:var(--t-ui);border:0;outline:none}
 input.adm-inp{height:var(--field-h);padding-block:0}
 .adm-inp::placeholder{color:var(--text-3)}
 .adm-inp:focus,.adm-inp:focus-visible{box-shadow:0 0 0 var(--s0) var(--accent)}

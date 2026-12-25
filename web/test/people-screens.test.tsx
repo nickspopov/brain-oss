@@ -1,11 +1,15 @@
 // People & agents (/people): groups, tags, filter and pills, what a non-admin is shown (no disabled state, no admin
 // calls), and the agent / person page (/people/:name): hero, facts, the two equal blocks, tabs, Message.
+import fs from 'node:fs';
+import path from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setFetch } from '../src/api/client';
 import { App } from '../src/App';
+import { tx } from '../src/i18n';
+import { age } from '../src/pages/people/shared';
 
 type Handler = (input: Record<string, unknown>) => unknown;
 type Session = { name: string; kind: string; trust: string; role: string; admin: boolean };
@@ -163,6 +167,24 @@ describe('People & agents (/people)', () => {
     // The sidebar shows People & agents to everyone.
     const nav = within(screen.getByRole('complementary', { name: 'Navigation' }));
     expect(nav.getByRole('link', { name: 'People & agents' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('who waits for the viewer, and for how long, keeps its place on a narrow screen', async () => {
+    fakeServer(CAROL, baseOps('carol'));
+    renderAt('/people');
+    const coder = within(await screen.findByRole('list', { name: 'Agents · 1' })).getByRole('link', { name: /Coder/ });
+    const waits = await within(coder).findByText('Waits for your answer · 3 d');
+    expect(coder.classList.contains('waits')).toBe(true);
+    expect(screen.getByRole('link', { name: /Bob/ }).classList.contains('waits')).toBe(false);
+    // The rule that hides the last column below 1100 px is followed by the one that keeps it for `waits`.
+    const css = fs.readFileSync(path.resolve(import.meta.dirname, '../src/ui/ui.css'), 'utf8');
+    expect(waits.parentElement!.className).toContain('last');
+    expect(css).toMatch(/\.pl \.last\{display:none\}\s*\.pl\.waits \.last\{display:block;/);
+    expect(css.match(/\.pl[^{}]*\.last\{display:none\}/g)).toHaveLength(1);
+  });
+
+  it('several open messages from one sender: how many and since when', () => {
+    expect(tx.people.list.waitsMany(3, age(Date.now() - 2 * HOUR))).toBe('Waits for 3 answers from you · 2 h');
   });
 
   it('the filter and the pills narrow the list; “Waiting for you” lives in the address', async () => {

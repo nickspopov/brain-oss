@@ -88,7 +88,7 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .tag.ok{color:var(--ok);background:var(--fill-ok)}
 .tag.acc{color:var(--accent);background:var(--fill-accent)}
 .tag.err{color:var(--err);background:var(--fill-err)}
-.field{display:flex;align-items:center;gap:var(--s2);height:var(--field-h);padding:0 var(--s3);border-radius:var(--r-md);background:var(--bg-raised);box-shadow:var(--shadow-card);min-width:0;color:var(--text)}
+.field{display:flex;align-items:center;gap:var(--s2);height:var(--field-h);padding:0 var(--s3);border-radius:var(--r-md);background:var(--bg-raised);box-shadow:var(--shadow-field);min-width:0;color:var(--text)}
 .field:focus-within{box-shadow:0 0 0 var(--s0) var(--accent)}
 .field>svg{color:var(--text-3)}
 .field input{flex:1 1 0;min-width:0;background:none;border:0;outline:none;font:inherit;color:inherit}
@@ -100,11 +100,11 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .field.sel-like .ph,.field.ph .v{color:var(--text-3)}
 .field.sel-like:focus-visible{box-shadow:var(--focus)}
 .field.note{height:var(--find-h);flex:1 1 var(--flex-min);font:var(--t-ui)}
-.inp{display:block;width:100%;height:var(--field-h);padding:0 var(--s3);border-radius:var(--r-md);background:var(--bg-raised);box-shadow:var(--shadow-card);color:var(--text);font:var(--t-ui);border:0;outline:none}
+.inp{display:block;width:100%;height:var(--field-h);padding:0 var(--s3);border-radius:var(--r-md);background:var(--bg-raised);box-shadow:var(--shadow-field);color:var(--text);font:var(--t-ui);border:0;outline:none}
 .inp::placeholder{color:var(--text-3)}
 .inp:focus,.inp:focus-visible{box-shadow:0 0 0 var(--s0) var(--accent)}
 .selbox{position:relative;display:inline-flex;min-width:var(--sel-min);max-width:var(--sel-max);vertical-align:middle}
-.selbox select{width:100%;min-width:var(--sel-min);max-width:var(--sel-max);height:var(--ctl);padding:0 var(--s6) 0 var(--gap-row);border-radius:var(--r-sm);background:var(--bg-raised);box-shadow:var(--shadow-card);color:var(--text);font:var(--t-ui);border:0;outline:none;appearance:none;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.selbox select{width:100%;min-width:var(--sel-min);max-width:var(--sel-max);height:var(--ctl);padding:0 var(--s6) 0 var(--gap-row);border-radius:var(--r-sm);background:var(--bg-raised);box-shadow:var(--shadow-field);color:var(--text);font:var(--t-ui);border:0;outline:none;appearance:none;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .selbox select:focus-visible{box-shadow:var(--focus)}
 .selbox select:disabled{opacity:.6;cursor:default}
 .selbox svg{position:absolute;right:var(--s2);top:50%;transform:translateY(-50%);pointer-events:none;color:var(--text-3)}
@@ -488,6 +488,7 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
   .manage{grid-template-columns:var(--tasks-w-md) minmax(0,1fr)}
   .pl{grid-template-columns:var(--av-l) minmax(0,1fr) var(--seen-w)}
   .pl .last{display:none}
+  .pl.waits .last{display:block;grid-column:2 / -1;grid-row:2;margin-top:var(--s1)}
   .menu-pop.wide{width:auto;left:0;right:0}
 }
 

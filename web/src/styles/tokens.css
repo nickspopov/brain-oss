@@ -22,6 +22,7 @@
   /* lines */
   --line:light-dark(rgba(40,30,20,.10),rgba(255,255,255,.08));
   --line-strong:light-dark(rgba(40,30,20,.18),rgba(255,255,255,.15));
+  --line-field:light-dark(rgba(40,30,20,.52),rgba(255,255,255,.36));  /* the edge of an input: >= 3 : 1 on every surface */
   /* signal — meaning only, never decoration */
   --accent:light-dark(#3454c8,#93a5ff);        /* links, focus, selection, "new since you read" */
   --accent-solid:light-dark(#3454c8,#4f67d8);  /* primary button fill */
@@ -38,6 +39,7 @@
   --hue-5:#b55381; --hue-6:#617d33; --hue-7:#7d7360; --hue-8:#a0603f;
   /* elevation: exactly two shadows */
   --shadow-card:0 0 0 1px var(--line),0 1px 2px light-dark(rgba(40,30,20,.04),rgba(0,0,0,.3));
+  --shadow-field:0 0 0 1px var(--line-field);  /* not elevation: the border of inputs and selects */
   --shadow-pop:0 0 0 1px light-dark(rgba(0,0,0,.10),rgba(255,255,255,.10)),0 10px 30px light-dark(rgba(40,30,20,.16),rgba(0,0,0,.5));
   /* type: 10 styles, no others */
   --font-sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI","Nimbus Sans","Liberation Sans",sans-serif;

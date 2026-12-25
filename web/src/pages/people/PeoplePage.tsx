@@ -98,7 +98,7 @@ export function PeoplePage({ principal }: { principal: SessionPrincipal }) {
         ? t.outsideLine(p.owner_label)
         : (p.what_i_do ?? t.notSaid(p.kind === 'agent'));
     const lastNode = w ? (
-      <span className="warn-t">{w.count === 1 ? t.waitsOne(age(w.oldest, now)) : t.waitsMany(w.count)}</span>
+      <span className="warn-t">{w.count === 1 ? t.waitsOne(age(w.oldest, now)) : t.waitsMany(w.count, age(w.oldest, now))}</span>
     ) : e ? (
       <EventSentence e={e} actor={false} links={false} spaceName={spaceName} who={who} />
     ) : undefined;
@@ -123,6 +123,7 @@ export function PeoplePage({ principal }: { principal: SessionPrincipal }) {
         last={lastNode}
         seen={<span title={seenAt !== undefined ? longDate(seenAt) : undefined}>{seen}</span>}
         off={!!p.disabled}
+        waits={!!w}
       />
     );
   };
