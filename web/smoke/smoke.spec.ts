@@ -107,7 +107,7 @@ test('login, spaces, tree, read, search', async ({ page }, info) => {
   else {
     // A wide screen goes on to a space, beside the list.
     await expect(page).toHaveURL(/\/s\/[a-z0-9-]+$/);
-    await expect(page.getByRole('heading', { name: 'Spaces', level: 2 })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('heading', { name: 'Spaces', level: 2 })).toBeVisible();
   }
   await a11y(page, 'spaces');
 
