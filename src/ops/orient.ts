@@ -196,14 +196,15 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
     const inForce = rules?.inForce;
     const had = st.rulesDelivered.get(s.id);
     const seen = st.rulesPartial.get(s.id);
-    if (!inForce && (had || seen)) {
+    const old = seen ?? had ?? st.rulesOwed.get(s.id);
+    if (!inForce && old) {
       // Deleted or no longer readable: the same words for both.
-      lines.push(`The rules of ${s.slug} that you got earlier in this session (AGENTS.md rev ${(seen ?? had)!.rev}) no longer apply.`);
+      lines.push(`The rules of ${s.slug} that you got earlier in this session (AGENTS.md rev ${old.rev}) no longer apply.`);
       st.rulesDelivered.delete(s.id);
       st.rulesPartial.delete(s.id);
+      st.rulesOwed.delete(s.id);
       st.rulesPendingShown.delete(s.id);
     }
-    if (!inForce) st.rulesOwed.delete(s.id);
     if (!rules) continue;
     // A missing approval is told once per state, with the rules or on its own.
     const waits = rules.pending ? `${rules.doc.id} ${rules.pending.rev} ${inForce?.rev ?? 0} ${inForce?.unapproved ?? false}` : '';
@@ -237,7 +238,6 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
       alone();
       continue;
     }
-    const old = seen ?? had ?? st.rulesOwed.get(s.id);
     // Announced as out of date before it was replaced, and in force again.
     const back = isAt(old, inForce);
     const block = rulesBlock(ctx, s, known, back ? undefined : old, line);

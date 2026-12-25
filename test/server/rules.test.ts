@@ -813,6 +813,28 @@ describe('attached rules come before the result (1.28)', () => {
     expect(cut).toMatch(/^PARTIAL: [\s\S]*shared\/AGENTS\.md, rev 2 \(attached once per session\)/);
   });
 
+  it('changed rules that are gone before there was room for them: said once, in the same words deleted or hidden', async () => {
+    await put('alice', 'proj-alpha', 'SMALL\n', 0);
+    for (const space of ['proj-alpha', 'shared'] as const) await put('alice', space, 'zebra\n', 0, 'z.md');
+    const { doc } = await put('alice', 'shared', 'ONE\n', 0);
+    const sessions = [await session('alphabot'), await session('alphabot')];
+    const list = async (c: SdkClient) => call(c, 'list', { space: 'shared' });
+    for (const c of sessions) expect(attachedTo(await list(c))).toContain('\nONE\n');
+    await put('alice', 'shared', 'rule line.\n'.repeat(900), 1);
+    for (const c of sessions) expect(attachedTo(await call(c, 'search', { query: 'zebra' }))).toContain('shared/AGENTS.md changed: rev 1, which you got earlier, no longer applies.');
+    const gone = 'The rules of shared that you got earlier in this session (AGENTS.md rev 1) no longer apply.';
+    const check = async (c: SdkClient) => {
+      const r = await list(c);
+      expect(attachedTo(r)).toBe(gone);
+      expect((r.structuredContent as { rules_notes: string[] }).rules_notes).toEqual([gone]);
+      expect(attachedTo(await list(c))).toBe('');
+    };
+    w.grant('shared', { principal: 'alphabot' }, 'none', { docId: doc!.id });
+    await check(sessions[0]!);
+    await w.client('alice').call('delete', { id: doc!.id, message: 'm' });
+    await check(sessions[1]!);
+  });
+
   it('a cut replacement is corrected when the text before it is back in force', async () => {
     const one = await put('alice', 'proj-alpha', 'ONE\n', 0);
     const c = await session('alphabot');
