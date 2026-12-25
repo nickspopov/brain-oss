@@ -1,6 +1,6 @@
 // The text of `not_found` for a document address: what the caller probably meant. Everything here is computed from the
 // input and from what the caller can read, so an address of something hidden and an address of nothing give the same
-// bytes. The work does not depend on the address either: one capped scan of the readable paths of one visible space.
+// bytes. The work does not depend on the address either: capped scans of the readable paths of one visible space.
 import { getLiveDocViewByPathKey, type DocumentView } from '../store/documents.js';
 import type { SpaceRow } from '../store/types.js';
 import { iso } from './docview.js';
@@ -143,14 +143,20 @@ function liveAt(ctx: AccessContext, space: SpaceRow, key: string): DocumentView 
   return doc && atLeast(roleAt(ctx, space, key, doc.id), 'read') ? doc : undefined;
 }
 
-/** The last deleted document at a path, under the condition `list include_deleted` shows it. */
+/**
+ * The last deleted document at a path, under the condition `list include_deleted` shows it. The query does not know the
+ * path: searched by path, one with a long hidden history of deletions would take more work than one never used.
+ */
 function deletedAt(ctx: AccessContext, space: SpaceRow, key: string): DocumentView | undefined {
   const filter = readableDocsFilter(ctx, [space.id]);
-  const id = ctx.core.db
-    .prepare(`SELECT d.id FROM documents d WHERE d.space_id = ? AND d.path_key = ? AND d.deleted_at IS NOT NULL AND (${filter.sql}) ORDER BY d.deleted_at DESC, d.num DESC LIMIT 1`)
-    .pluck()
-    .get(space.id, key, ...filter.params) as string | undefined;
-  return id === undefined ? undefined : readableDocViews(ctx, [id])[0];
+  const rows = ctx.core.db
+    .prepare(
+      `SELECT d.id, d.path_key FROM documents d
+       WHERE d.space_id = ? AND d.deleted_at IS NOT NULL AND (${filter.sql}) ORDER BY d.deleted_at DESC, d.num DESC LIMIT ?`,
+    )
+    .all(space.id, ...filter.params, SCAN_MAX) as { id: string; path_key: string }[];
+  const last = rows.find((r) => r.path_key === key);
+  return last && readableDocViews(ctx, [last.id])[0];
 }
 
 function deletedText(ctx: AccessContext, space: SpaceRow, doc: DocumentView): string {

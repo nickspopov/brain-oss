@@ -128,6 +128,34 @@ describe('handoff_wait: answers', () => {
     expect((await me.call<{ messages: Msg[] }>('handoff_inbox', { box: 'out' })).messages[0]).toMatchObject({ id: asked.id, status: 'done' });
   }, 60_000);
 
+  it('more unseen answers than a page: every one is shown once, and a reopened message is not an answer', async () => {
+    const asked: Msg[] = [];
+    for (let i = 0; i < 52; i++) asked.push(await send(me, 'alice-helper', `Q${i}`));
+    for (const m of asked) {
+      h.clock.advance(1000);
+      await ack(peer, m, 'done');
+    }
+    // The first one is asked again: open, although it has been resolved once.
+    await me.call('edit', { id: asked[0]!.id, edits: [{ old_text: 'Body.', new_text: 'Body, once more.' }], message: 'again' });
+    const look = async () => (await me.call<{ messages: Msg[] }>('handoff_inbox', { box: 'out' })).messages;
+    const first = await look();
+    expect(first.map((m) => m.id)).toEqual(asked.slice(1, 51).map((m) => m.id));
+    expect((await look()).map((m) => [m.id, m.status])).toEqual([[asked[51]!.id, 'done'], [asked[0]!.id, 'updated']]);
+    expect((await look()).map((m) => m.id)).toEqual([asked[0]!.id]);
+  }, 120_000);
+
+  it('a page of events reports only the answers on it', async () => {
+    const start = (await wait({ until: '2000-01-01T00:00:00Z' })) as unknown as { next_cursor: string };
+    const asked = await send(me, 'alice-helper', 'Question');
+    for (let i = 0; i < 100; i++) await send(peer, 'alphabot', `Task ${i}`);
+    await ack(peer, asked, 'done');
+    const page = (await wait({ minutes: 5, since: start.next_cursor })) as unknown as { status: string; more?: boolean; events: { kind: string }[] };
+    expect(page).toMatchObject({ status: 'mail', more: true });
+    expect(page.events.some((e) => e.kind === 'answered')).toBe(false);
+    expect((await wait({ minutes: 5, events: 'answers' })).status).toBe('answered');
+    expect((await wait({ minutes: 5, events: 'answers' })).status).toBe('no_mail');
+  }, 120_000);
+
   it('the end of a watch names what is left; the level poll keeps counting reported answers', async () => {
     await answerOne();
     const first = await wait();

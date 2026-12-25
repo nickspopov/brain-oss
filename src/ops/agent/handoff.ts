@@ -14,7 +14,6 @@ import {
   MESSAGE_STATUSES,
   messageOut,
   setOutboxSeen,
-  type MessageListRow,
   type MessageOut,
 } from '../../core/inbox.js';
 import { ackMessage, mailExtras, sendableRecipients, sendMessage } from '../../core/messages.js';
@@ -278,20 +277,29 @@ export const handoffInboxOp = defineOp({
     const named = input.space !== undefined ? ctx.snapshot.spaceBySlug.get(input.space) : undefined;
     const only = input.space !== undefined ? (named?.id ?? '') : undefined;
     const found = boxMessages(ctx, box, input.include_done ?? false, seen, only);
-    // Unseen answers come first: this look marks them seen, so they must be on the page.
-    const isNew = (r: MessageListRow) => seen !== undefined && r.resolved_at !== null && r.resolved_at > seen;
-    const rows = [...found.filter(isNew).map((r) => messageOut(ctx, r)), ...byStatus(found.filter((r) => !isNew(r)).map((r) => messageOut(ctx, r)))];
-    // The outbox "seen" time is one per principal: only a full outbox look moves it.
-    if (box === 'out' && only === undefined) setOutboxSeen(db, ctx.principal.id, ctx.core.now());
+    // Unseen answers come first, and a look marks as seen only those it shows. With more than a page of them the oldest
+    // go first and the seen time stops at the last one shown (the page takes in all answers of that same moment).
+    const unseen = seen === undefined ? [] : answeredFor(ctx, only);
+    let page = INBOX_PAGE;
+    let seenTo = ctx.core.now();
+    if (unseen.length > INBOX_PAGE) {
+      unseen.reverse();
+      seenTo = unseen[page - 1]!.resolved_at!;
+      while (unseen[page]?.resolved_at === seenTo) page++;
+    }
+    const isUnseen = new Set(unseen.map((r) => r.doc_id));
+    const rows = [...unseen.map((r) => messageOut(ctx, r)), ...byStatus(found.filter((r) => !isUnseen.has(r.doc_id)).map((r) => messageOut(ctx, r)))];
+    // The outbox "seen" time is one per principal: only a look at the whole outbox moves it.
+    if (box === 'out' && only === undefined) setOutboxSeen(db, ctx.principal.id, seenTo);
     // 1.21 fields only for the rows shown, each from that exact visible row (links resolved for this reader).
     const answered = box === 'in' && only === undefined ? answeredFor(ctx).length : 0;
-    const shown: InboxMsg[] = rows.slice(0, INBOX_PAGE).map((m) => ({ ...m, ...mailExtras(ctx, m.id) }));
+    const shown: InboxMsg[] = rows.slice(0, page).map((m) => ({ ...m, ...mailExtras(ctx, m.id) }));
     return {
       box,
       principal: ctx.principal.name,
       counts: countStatuses(rows),
       messages: shown,
-      more: rows.length > INBOX_PAGE,
+      more: rows.length > page,
       ...(answered > 0 ? { outbox_answered: answered } : {}),
       // Only a space the caller has mail access to is named (never reveals another space's slug).
       ...(input.space !== undefined ? { canonical_space: named && inboxSpaceIds(ctx, named.id).length > 0 ? named.slug : null } : {}),

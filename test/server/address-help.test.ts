@@ -224,6 +224,27 @@ describe.each(ADAPTERS)('address help via %s', (adapter) => {
       });
     });
 
+    it('a write that is refused for another reason does not show that a hidden document is there', async () => {
+      const at = { space: 'proj-alpha', path: HIDDEN, message: 'm' };
+      await alice.call('admin_space_update', { slug: 'proj-alpha', max_doc_bytes: 10, review_mode: 'all' });
+      const questions: [string, Input][] = [
+        ['write', { ...at, content_base64: 'eA==' }],
+        ['write', { ...at, content: 'eleven bytes' }],
+        ['propose', { ...at, content: 'eleven bytes' }],
+      ];
+      expect(await answer(bot, ...questions[0]!, 'forbidden')).toContain('need review');
+      expect(await answer(bot, ...questions[1]!, 'too_large')).toBeTruthy();
+      await sameAnswers(bot, questions, async () => {
+        const { doc } = await alice.call<WriteResult>('write', { ...at, content: 'x', expected_rev: 0 });
+        w.grant('proj-alpha', { principal: 'alphabot' }, 'none', { docId: doc!.id });
+        return doc!.id;
+      });
+      // A write that would go through is refused, and the document stays as it was.
+      expect(await answer(bot, 'write', { ...at, content: 'mine' })).toBe('The target path is not available to you in proj-alpha; use another one.');
+      expect(await answer(bot, 'propose', { ...at, content: 'mine' })).toBe('The target path is not available to you in proj-alpha; use another one.');
+      expect((await alice.call<{ doc: { rev: number } }>('read', { space: 'proj-alpha', path: HIDDEN })).doc.rev).toBe(1);
+    });
+
     it('a document hidden by itself in a space the caller only reads', async () => {
       const at = { space: 'shared', path: HIDDEN, content: 'x', message: 'm' };
       const questions: [string, Input][] = [['write', at], ['write', { ...at, expected_rev: 0 }], ['propose', at], ['propose', { ...at, base_rev: 0 }]];

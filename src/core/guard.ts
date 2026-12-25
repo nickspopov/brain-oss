@@ -311,35 +311,43 @@ export interface WriteTarget {
   space: SpaceRow;
   path: string;
   pathKey: string;
-  /** Live document at this path, if any. */
+  /** Live document at this path that the caller can read, if any. */
   existing: DocumentView | undefined;
+  /**
+   * A document the caller cannot read is at this path. The write goes through every check of a write to a free path and
+   * is refused with `not_found` only at the end, so that a refusal for another reason does not tell the two apart.
+   */
+  occupied: boolean;
   role: Role;
 }
 
 /**
  * Write target by (`space`, `path`): role on the path (and on the document, if there is one). Role
- * below `read` → `not_found`; below `min` → `forbidden`. With `hiddenAsMissing` (the write names a revision, so it
- * creates nothing) a document the caller cannot read is treated like no document.
+ * below `read` → `not_found`; below `min` → `forbidden`. The caller must handle `occupied`.
  */
-export function requireWriteTarget(ctx: AccessContext, slug: string, rawPath: string, min: Role, hiddenAsMissing = false): WriteTarget {
+export function requireWriteTarget(ctx: AccessContext, slug: string, rawPath: string, min: Role): WriteTarget {
   const space = ctx.snapshot.spaceBySlug.get(slug);
   if (!space || !visibility(ctx, space)) throw notFound();
-  return requirePathIn(ctx, space, rawPath, min, 'path', hiddenAsMissing);
+  return targetAt(ctx, space, rawPath, min);
 }
 
-/** The same for a space already found through guard. */
-export function requirePathIn(ctx: AccessContext, space: SpaceRow, rawPath: string, min: Role, field = 'path', hiddenAsMissing = false): WriteTarget {
-  const path = normalizePath(rawPath, field);
+/** The same for a space already found through guard; a path taken by a document the caller cannot read is `not_found`. */
+export function requirePathIn(ctx: AccessContext, space: SpaceRow, rawPath: string, min: Role): WriteTarget {
+  const target = targetAt(ctx, space, rawPath, min);
+  if (target.occupied) throw notFound();
+  return target;
+}
+
+function targetAt(ctx: AccessContext, space: SpaceRow, rawPath: string, min: Role): WriteTarget {
+  const path = normalizePath(rawPath);
   const key = pathKey(path);
   const found = getLiveDocViewByPathKey(ctx.core.db, space.id, key);
-  const hidden = found !== undefined && !atLeast(roleAt(ctx, space, key, found.id), 'read');
-  const existing = hidden ? undefined : found;
+  const occupied = found !== undefined && !atLeast(roleAt(ctx, space, key, found.id), 'read');
+  const existing = occupied ? undefined : found;
   const role = roleAt(ctx, space, key, existing?.id);
   if (!atLeast(role, 'read')) throw notFound();
   if (!atLeast(role, min)) throw forbiddenAt(ctx, space, role, min, path);
-  // Only a caller who could create a document here learns that the path is not free for it.
-  if (hidden && !hiddenAsMissing) throw notFound();
-  return { space, path, pathKey: key, existing, role };
+  return { space, path, pathKey: key, existing, occupied, role };
 }
 
 /** Re-read a document after a write in the same transaction (access already checked by the caller). */
@@ -390,10 +398,10 @@ export function filterRevisions(ctx: AccessContext, rows: readonly RevisionView[
   });
 }
 
-/** `AGENTS.md` at the root of the space, if the caller has `read` on it. */
+/** `AGENTS.md` at the root of the space, if it is text and the caller has `read` on it. */
 export function readableAgentsMd(ctx: AccessContext, space: SpaceRow): DocumentView | undefined {
   const doc = getLiveDocViewByPathKey(ctx.core.db, space.id, 'agents.md');
-  if (!doc) return undefined;
+  if (doc?.kind !== 'text') return undefined;
   return atLeast(roleAt(ctx, space, doc.path_key, doc.id), 'read') ? doc : undefined;
 }
 

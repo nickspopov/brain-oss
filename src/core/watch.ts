@@ -159,7 +159,9 @@ export function unreportedAnswers(core: Core, reader: string, answered: MessageL
   return known ? answered.filter((r) => !known.has(answerKey(r))) : answered;
 }
 
-/** A result named these answers (all that are unseen now): they no longer end a wait. */
-export function rememberReported(core: Core, reader: string, answered: MessageListRow[]): void {
-  memoOf(core).reported.set(reader, new Set(answered.map(answerKey)));
+/** A result named these answers, out of all that are unseen now: they no longer end a wait. */
+export function rememberReported(core: Core, reader: string, answered: MessageListRow[], named: (r: MessageListRow) => boolean): void {
+  const { reported } = memoOf(core);
+  const known = reported.get(reader);
+  reported.set(reader, new Set(answered.filter((r) => named(r) || known?.has(answerKey(r))).map(answerKey)));
 }

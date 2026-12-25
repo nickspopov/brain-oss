@@ -158,8 +158,12 @@ export const handoffWaitOp = defineOp({
       const left = Math.max(0, Math.ceil((until - now) / MINUTE));
       const over = until - now <= 0;
       if (status === 'over') forgetWatch(core, me.id);
-      // Both texts name the unseen answers; a wait for the inbox alone leaves them to the wait that asks for them.
-      if ((status === 'mail' || status === 'answered') && filter !== 'inbox') rememberReported(core, readerKey(ctx.caller), sn.st.answered);
+      // Both texts name the unseen answers, a page of events only its own. A wait for the inbox alone leaves them to the
+      // wait that asks for them.
+      if ((status === 'mail' || status === 'answered') && filter !== 'inbox') {
+        const onPage = sn.page && new Set(sn.page.events.filter((e) => e.kind === 'answered').map((e) => e.id));
+        rememberReported(core, readerKey(ctx.caller), sn.st.answered, (r) => !onPage || onPage.has(r.doc_id));
+      }
       const mail = status === 'answered' || filter === 'answers' ? null : newestMail(sn.st);
       const newest = mail ?? (status === 'mail' || filter === 'inbox' ? null : newestAnswer(sn.st));
       const more = [since !== undefined ? `since="${sn.cursor}"` : '', input.events !== undefined ? `events="${filter}"` : ''].filter(Boolean).join(', ');

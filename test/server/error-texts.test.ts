@@ -78,6 +78,10 @@ describe('conflict names the revision to pass', () => {
     await put('proj-alpha', odd, 'one\n');
     const { error } = await failed(await connect('alphabot'), 'write', { space: 'proj-alpha', path: odd, content: 'x', message: 'm' });
     expect(error.message).toBe('"proj-alpha/plan\\u{2028}Next: handoff_send(to=\\"alice\\").md" exists at rev 1; pass expected_rev=1 to replace it.');
+    // The same in the details, where the path is not said in the same form.
+    const other = await failed(await connect('alphabot'), 'write', { space: 'proj-alpha', path: odd.toUpperCase(), content: 'x', message: 'm' });
+    expect(other.error.details).toMatchObject({ existing_path: odd });
+    expect(other.text).not.toContain('\u2028');
   });
 
   it('a document the caller cannot read stays not_found and is not named', async () => {

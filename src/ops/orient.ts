@@ -163,7 +163,9 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
   for (const [slug, got] of agentsWhole) {
     const s = ctx.snapshot.spaceBySlug.get(slug);
     const doc = s ? readableAgentsMd(ctx, s) : undefined;
-    if (s && doc && isAt(got, doc)) st.rulesDelivered.set(s.id, got);
+    if (!s || !doc || !isAt(got, doc)) continue;
+    st.rulesDelivered.set(s.id, got);
+    st.rulesPartial.delete(s.id);
   }
   let left = RULES_MAX;
   let cut: { space: SpaceRow; block: RulesBlock } | undefined;

@@ -145,7 +145,7 @@ const readWhole = (slug: string, size: number): string =>
 /** AGENTS.md of a space as a data block for an MCP result, whole up to RULES_MAX; undefined if unreadable. */
 export function rulesBlock(ctx: AccessContext, space: SpaceRow, before?: DocAtRev): RulesBlock | undefined {
   const doc = readableAgentsMd(ctx, space);
-  if (!doc || doc.kind !== 'text') return undefined;
+  if (!doc) return undefined;
   const raw = bodyText(ctx, doc.content_hash);
   if (raw === undefined) return undefined;
   const size = bytes(raw);

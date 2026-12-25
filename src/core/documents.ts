@@ -132,6 +132,8 @@ const BODY_KINDS: ReadonlySet<RevisionKind> = new Set(['create', 'update', 'reve
 interface Intent {
   space: SpaceRow;
   existing: DocumentView | undefined;
+  /** See WriteTarget. */
+  occupied?: boolean;
   kind: RevisionKind;
   path: string;
   body?: NewBody;
@@ -183,6 +185,7 @@ function applyRevision(ctx: WriteContext, it: Intent): DocumentView {
     newBodyBytes: it.body && it.body.hash !== prev?.content_hash ? it.body.size : 0,
     showUsed: seesSpaceUsage(ctx, it.space),
   });
+  if (it.occupied) throw notFound();
 
   // 7. Body and Yjs.
   let hash = prev?.content_hash ?? '';
@@ -521,7 +524,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
   checkBypassFlag(ctx);
   return tx(ctx, () => {
     // 2. Guard and routing.
-    const target = requireWriteTarget(ctx, input.space, path, 'propose', (input.expectedRev ?? 0) > 0);
+    const target = requireWriteTarget(ctx, input.space, path, 'propose');
     if (body.kind === 'text') checkSize(body.size, maxDocBytes(ctx, target.space));
     const route = routeWrite(target.space, target.path, target.role, ctx.principal.trust);
     // A proposal is the full text; files are never turned into proposals.
@@ -555,6 +558,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
         space: target.space,
         path: existing ? existing.path : target.path,
         existing,
+        occupied: target.occupied,
         body,
         message: input.message,
         warnings,
@@ -564,6 +568,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
     const doc = applyRevision(ctx, {
       space: target.space,
       existing,
+      occupied: target.occupied,
       kind: existing ? 'update' : 'create',
       // Only move changes the case of a path.
       path: existing ? existing.path : target.path,
@@ -854,6 +859,8 @@ interface ProposeIntent {
   space: SpaceRow;
   path: string;
   existing: DocumentView | undefined;
+  /** See WriteTarget. */
+  occupied?: boolean;
   body: TextBody;
   message: string;
   warnings: string[];
@@ -871,6 +878,7 @@ function proposeInTx(ctx: WriteContext, it: ProposeIntent): CommitResult {
   const open = countOpenProposals(core.db, ctx.principal.id);
   if (open >= limit) throw new OpError('quota_exceeded', { limit, used: open, scope: 'open_proposals' });
   checkQuota(core, { space: it.space, liveDelta: 0, newBodyBytes: it.body.size, showUsed: seesSpaceUsage(ctx, it.space) });
+  if (it.occupied) throw notFound();
   const stored = putTextBlob(core, it.body.text);
   const now = core.now();
   const id = newId(now);
@@ -925,7 +933,7 @@ export function proposeDocument(ctx: WriteContext, input: ProposeInput): { propo
   const body = textBody(normalizeText(input.content));
   checkBypassFlag(ctx);
   return tx(ctx, () => {
-    const target = requireWriteTarget(ctx, input.space, path, 'propose', (input.baseRev ?? 0) > 0);
+    const target = requireWriteTarget(ctx, input.space, path, 'propose');
     checkSize(body.size, maxDocBytes(ctx, target.space));
     const existing = target.existing;
     const override = scanSecrets(ctx, { path: target.path, message: input.message, content: body.text, previous: headText(ctx, existing) });
@@ -941,6 +949,7 @@ export function proposeDocument(ctx: WriteContext, input: ProposeInput): { propo
       space: target.space,
       path: existing ? existing.path : target.path,
       existing,
+      occupied: target.occupied,
       body,
       message: input.message,
       warnings: parseText(body.text, path).warnings,

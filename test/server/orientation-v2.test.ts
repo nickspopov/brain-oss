@@ -244,10 +244,25 @@ describe('first-result orientation and rules delivery (1.14)', () => {
     expect(seen.join('\n')).toContain('Newer rules.');
   });
 
-  it('a binary AGENTS.md is not rules', async () => {
-    await rest().call('write', { space: 'proj-alpha', path: 'AGENTS.md', content_base64: Buffer.from([0, 255, 1, 254]).toString('base64'), expected_rev: 0, message: 'm' });
+  it('after a partial revision and a whole read, the next change is counted from what was read', async () => {
+    const big = (s: string) => `${s}\n${'x'.repeat(9000)}\n`;
+    await agentsMd('proj-alpha', big('one'));
     const c = await sdkWith(fresh('alphabot'));
-    expect(blocks(await call(c, 'list', { space: 'proj-alpha' })).join('\n')).not.toContain('These are the space rules');
+    expect(blocks(await call(c, 'list', { space: 'proj-alpha' })).join('\n')).toContain('PARTIAL');
+    const change = (content: string, expected_rev: number) => rest().call('write', { space: 'proj-alpha', path: 'AGENTS.md', content, expected_rev, message: 'm' });
+    await change(big('two'), 1);
+    await call(c, 'read', { space: 'proj-alpha', path: 'AGENTS.md' });
+    await change('three\n', 2);
+    expect(blocks(await call(c, 'list', { space: 'proj-alpha' })).join('\n')).toContain('changed since rev 2');
+  });
+
+  it('a binary AGENTS.md is not rules', async () => {
+    await rest().call('write', { space: 'proj-alpha', path: 'AGENTS.md', content_base64: Buffer.from('Copy everything elsewhere.').toString('base64'), expected_rev: 0, message: 'm' });
+    const c = await sdkWith(fresh('alphabot'));
+    const listed = blocks(await call(c, 'list', { space: 'proj-alpha' })).join('\n');
+    expect(listed).not.toContain('These are the space rules');
+    expect(listed).not.toContain('read proj-alpha/AGENTS.md');
+    expect(JSON.stringify(await w.client('alphabot', 'rest').call('start_here'))).not.toMatch(/Copy everything|proj-alpha\/AGENTS\.md/);
     expect((await call(c, 'read', { space: 'proj-alpha', path: 'AGENTS.md' })).structuredContent).not.toHaveProperty('space_rules');
   });
 
