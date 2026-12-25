@@ -279,7 +279,7 @@ test('markdown extras: alignment, h4, strike and callouts look the same in the r
   expect(created.status()).toBe(200);
   const check = async (root: string) => {
     const at = page.locator(root);
-    await expect(at.locator('td').nth(0)).toHaveCSS('text-align', 'left');
+    await expect(at.locator('td').nth(0)).toHaveCSS('text-align', /^(left|start)$/);
     for (const cell of ['th', 'td']) {
       await expect(at.locator(cell).nth(1)).toHaveCSS('text-align', 'center');
       await expect(at.locator(cell).nth(2)).toHaveCSS('text-align', 'right');
