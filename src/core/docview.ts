@@ -88,6 +88,11 @@ export function docInfo(ctx: AccessContext, d: DocumentView): DocInfoOut {
   };
 }
 
+/** Whether a stored revision still needs that attention: not when it is an accepted proposal, which an admin approved. */
+export function isFlagged(r: { attention: 0 | 1; approved_by: string | null }): boolean {
+  return r.attention === 1 && r.approved_by === null;
+}
+
 export function revInfo(r: RevisionView): RevInfoOut {
   return {
     rev: r.rev,
@@ -105,6 +110,6 @@ export function revInfo(r: RevisionView): RevInfoOut {
     ...(r.prev_path ? { prev_path: r.prev_path } : {}),
     ...(r.ref_rev !== null ? { ref_rev: r.ref_rev } : {}),
     purged: r.purged_at !== null,
-    attention: r.attention === 1,
+    attention: isFlagged(r),
   };
 }

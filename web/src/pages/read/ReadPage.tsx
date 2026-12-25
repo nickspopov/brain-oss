@@ -10,25 +10,27 @@ import { historyAll, readDoc, type HistorySummary, type ReadMarked } from '../..
 import type { DocInfo, RevInfo } from '../../api/types';
 import type { TaskItem } from '../../lib/markdown';
 import { DocPanels, DocToolbar, Notice, RevertButton, type DocPanel } from '../../components/DocActions';
-import { DiffView } from '../../components/edit';
 import { Rendered, type TaskToggle } from '../../components/Markdown';
 import { tx } from '../../i18n';
 import { formatSize, formatTime, formatUntil, baseName, KIND_LABEL } from '../../lib/format';
 import { splitFrontmatter } from '../../lib/frontmatter';
 import { asConflict, invalidateSpace, requestIdFor } from '../../lib/edit';
 import { renderDocument, setTask } from '../../lib/markdown';
+import { useAvatarOf, useDisplayOf } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
 import { Banner } from '../../ui/Banner';
 import { ButtonLink } from '../../ui/Button';
 import { DocRail } from '../../ui/DocRail';
 import { Icon } from '../../ui/Icon';
+import { DiffView } from '../../ui/InlineDiff';
 import { errorText, InlineError, NotFound } from '../../ui/InlineError';
 import { Path } from '../../ui/Path';
 import { Skeleton } from '../../ui/Skeleton';
 import { Tag, TrustBadge } from '../../ui/Tag';
 import { useTopBar } from '../../ui/TopBar';
 import { PHONE_QUERY, useMedia } from '../../ui/useMedia';
+import { LibraryPage } from '../library/LibraryPage';
 import { isoTitle, shortWhen, whenWithClock } from '../library/time';
 import { FileView, useFileMedia } from './FileView';
 
@@ -54,10 +56,15 @@ export function docCrumbs(space: string, spaceName: string | undefined, path: st
   return [
     { label: tx.shell.library, to: routes.library() },
     { label: spaceName ?? space, to: routes.space(space) },
-    ...(folder ? [{ label: baseName(folder) }] : []),
+    ...(folder ? [{ label: baseName(folder), to: routes.doc(space, folder) }] : []),
     ...(extra ? [{ label: title, to: routes.doc(space, path) }, { label: extra }] : [{ label: title }]),
   ];
 }
+
+const metaQuery = (space: string, path: string, rev: number | undefined) => ({
+  queryKey: ['read', space, path, rev ?? 'head', 'meta'],
+  queryFn: () => readDoc({ space, path, ...(rev !== undefined ? { rev } : {}), format: 'meta' as const }),
+});
 
 export function ReadPage() {
   const params = useParams();
@@ -65,12 +72,28 @@ export function ReadPage() {
   const path = params['*'] ?? '';
   const [search] = useSearchParams();
   const rev = parseRev(search.get('rev'));
+  const missing = useQuery(metaQuery(space, path, rev)).isError;
+  return missing ? <FolderOrNotFound space={space} path={path.replace(/\/+$/, '')} /> : <DocumentPage space={space} path={path} rev={rev} />;
+}
+
+/**
+ * No document at this address: the Library at that folder when the reader sees something in it (`list` has no folder
+ * otherwise, exactly as for one that does not exist), else not found.
+ */
+function FolderOrNotFound({ space, path }: { space: string; path: string }) {
+  const q = useQuery({ queryKey: ['list', space, path, 'exists'], queryFn: () => api.list({ space, ...(path ? { path } : {}), limit: 1 }), retry: false });
+  if (q.isPending) return <Skeleton rows={6} label={t.loading} />;
+  return q.data?.entries.length ? <LibraryPage space={space} folder={path} /> : <NotFound />;
+}
+
+function DocumentPage({ space, path, rev }: { space: string; path: string; rev: number | undefined }) {
+  const [search] = useSearchParams();
   const proposalId = search.get('proposal');
   const ref = { space, path, ...(rev !== undefined ? { rev } : {}) };
   const phone = useMedia(PHONE_QUERY);
   const [panel, setPanel] = useState<DocPanel>(null);
 
-  const meta = useQuery({ queryKey: ['read', space, path, rev ?? 'head', 'meta'], queryFn: () => readDoc({ ...ref, format: 'meta' }) });
+  const meta = useQuery(metaQuery(space, path, rev));
   const isText = meta.data?.doc.kind === 'text';
   const body = useQuery({
     queryKey: ['read', space, path, rev ?? 'head', 'full'],
@@ -95,8 +118,7 @@ export function ReadPage() {
     [doc?.id, doc?.rev, doc?.path, doc?.title, doc?.deleted, spaceName, old, phone, panel],
   );
 
-  if (meta.isPending) return <Skeleton rows={6} label={t.loading} />;
-  if (meta.isError) return <NotFound />;
+  if (!meta.data) return <Skeleton rows={6} label={t.loading} />;
   const data = body.data ?? meta.data;
   const d = data.doc;
   const markdown = d.kind === 'text' && d.mime === 'text/markdown';
@@ -145,6 +167,7 @@ function ReadBody({
   panel: DocPanel;
   setPanel: (p: DocPanel) => void;
 }) {
+  const display = useDisplayOf();
   const content = body.data?.content ?? '';
   const { frontmatter, text } = useMemo(() => {
     if (!markdown) return { frontmatter: null, text: content };
@@ -249,13 +272,13 @@ function ReadBody({
             <dl>
               <dt>{old ? tx.doc.revisionAuthor : tx.doc.lastEdit}</dt>
               <dd>
-                {(old ? r.author : doc.author).name} · {KIND_LABEL[(old ? r.author : doc.author).kind] ?? (old ? r.author : doc.author).kind} ·{' '}
+                {display((old ? r.author : doc.author).name)} · {KIND_LABEL[(old ? r.author : doc.author).kind] ?? (old ? r.author : doc.author).kind} ·{' '}
                 <span title={isoTitle(old ? r.created_at : doc.updated_at)}>{formatTime(old ? r.created_at : doc.updated_at)}</span>
               </dd>
               {(old ? r.approved_by : doc.approved_by) && (
                 <>
                   <dt>{tx.doc.approvedBy}</dt>
-                  <dd>{(old ? r.approved_by : doc.approved_by)!.name}</dd>
+                  <dd>{display((old ? r.approved_by : doc.approved_by)!.name)}</dd>
                 </>
               )}
               {r.message && (
@@ -354,6 +377,8 @@ function useTaskToggle({
 
 /** One meta line: who wrote it · when · revisions · reading time; tags, TTL and the trash state as tags. */
 function MetaLine({ doc, rev, old, summary, words }: { doc: DocInfo; rev: RevInfo; old: boolean; summary: HistorySummary | undefined; words: string }) {
+  const display = useDisplayOf();
+  const avatarOf = useAvatarOf();
   const author = old ? rev.author : doc.author;
   const top = !old && summary && summary.by_author.length > 1 ? summary.by_author.slice(0, 2).map((a) => a.name) : [author.name];
   const when = old ? rev.created_at : doc.updated_at;
@@ -363,15 +388,17 @@ function MetaLine({ doc, rev, old, summary, words }: { doc: DocInfo; rev: RevInf
     <div className="doc-meta">
       <span className="avs" aria-hidden="true">
         {top.map((n) => (
-          <Avatar key={n} id={n} name={n} size="s" />
+          <Avatar key={n} {...avatarOf(n, n === author.name ? author.kind : undefined)} size="s" />
         ))}
       </span>
       {top.length === 2 ? (
         <span className="who">
-          <span>{top[0]}</span> and <span>{top[1]}</span>
+          <span title={top[0]}>{display(top[0]!)}</span> and <span title={top[1]}>{display(top[1]!)}</span>
         </span>
       ) : (
-        <span className="who">{top[0]}</span>
+        <span className="who" title={top[0]}>
+          {display(top[0]!)}
+        </span>
       )}
       <span className="sep">·</span>
       <span className="num" title={isoTitle(when)}>
@@ -402,19 +429,20 @@ function MetaLine({ doc, rev, old, summary, words }: { doc: DocInfo; rev: RevInf
 
 /** The rail's History block: “Written once, not edited” or “n revisions since …, by …” and the way to History. */
 function RailHistory({ space, doc, summary, revisions }: { space: string; doc: DocInfo; summary: HistorySummary | undefined; revisions: RevInfo[] | undefined }) {
+  const display = useDisplayOf();
   if (!summary) return null;
   const first = revisions?.[revisions.length - 1];
   const once = summary.total <= 1;
   const by = summary.by_author
     .slice(0, 3)
-    .map((a) => `${a.name} ${a.count}`)
+    .map((a) => `${display(a.name)} ${a.count}`)
     .join(', ');
   return (
     <div className="hist">
       <Icon name="clock" size="sm" />
       <span className="b">
         <span className="ti">{once ? t.historyOnce : t.historyMany(summary.total, summary.first_at ? shortWhen(summary.first_at) : '')}</span>
-        <span className="me">{once ? (first ? `${first.author.name} · ${whenWithClock(first.created_at)}` : '') : t.historyBy(by)}</span>
+        <span className="me">{once ? (first ? `${display(first.author.name)} · ${whenWithClock(first.created_at)}` : '') : t.historyBy(by)}</span>
         {!once && <Link to={routes.history(space, doc.path)}>{t.openHistory}</Link>}
       </span>
     </div>
@@ -423,6 +451,7 @@ function RailHistory({ space, doc, summary, revisions }: { space: string; doc: D
 
 /** `?proposal=`: the proposal as a diff over the current text, with the way to decide it. */
 function ProposalOver({ id }: { id: string }) {
+  const display = useDisplayOf();
   const q = useQuery({ queryKey: ['proposal', id], queryFn: () => api.proposalGet(id), retry: false });
   if (q.isPending) return <Skeleton rows={2} label={t.loading} />;
   if (q.isError) return <InlineError message={t.proposalFailed} onRetry={() => void q.refetch()} />;
@@ -430,7 +459,7 @@ function ProposalOver({ id }: { id: string }) {
   return (
     <div className="panelbox">
       <Banner icon="pencil" action={<ButtonLink to={routes.proposal(p.id)}>{t.proposalOpen}</ButtonLink>}>
-        {t.proposal(p.author.name)} {p.message}
+        {t.proposal(display(p.author.name))} {p.message}
       </Banner>
       {q.data.diff && <DiffView diff={q.data.diff} label={t.proposalDiff} />}
     </div>

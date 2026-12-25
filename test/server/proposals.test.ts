@@ -167,7 +167,31 @@ describe('review and proposals', () => {
       const ok = await alice.call<{ proposal: Proposal; doc: { id: string } }>('proposal_decide', { id: p.proposal.id, decision: 'accept' });
       expect(ok.proposal.status).toBe('accepted');
       const read = await claude.call<ReadResult>('read', { id: ok.doc.id });
-      expect(read.revision).toMatchObject({ author: { name: 'alice-helper' }, approved_by: { name: 'alice' }, attention: true });
+      expect(read.revision).toMatchObject({ author: { name: 'alice-helper' }, approved_by: { name: 'alice' }, attention: false });
+    });
+
+    it('an accepted proposal is not flagged anywhere; a later direct edit by the same author is', async () => {
+      w.grant('recipes', { principal: 'alice-helper' }, 'propose');
+      const p = await hermes.call<{ proposal: Proposal }>('write', { space: 'recipes', path: 'stew.md', content: '# Stew\n', message: 'recipe' });
+      const ok = await alice.call<{ doc: { id: string; rev: number } }>('proposal_decide', { id: p.proposal.id, decision: 'accept' });
+      const flags = async () => {
+        const digest = await alice.call<{ days: { events: { verb: string; flagged: boolean; objects: { id: string }[] }[] }[] }>('digest', { tz: 'UTC' });
+        const activity = await alice.call<{ items: { rev: number; attention: boolean; doc: { id: string } }[] }>('activity', { space: 'recipes' });
+        const changes = await alice.call<{ changes: { rev: number; doc: { id: string } }[] }>('changes', { attention_only: true });
+        const mine = <T extends { doc: { id: string } }>(xs: T[]) => xs.filter((x) => x.doc.id === ok.doc.id);
+        return {
+          digest: digest.days.flatMap((d) => d.events).filter((e) => e.verb.startsWith('doc.') && e.objects[0]!.id === ok.doc.id).map((e) => `${e.verb} ${e.flagged}`),
+          activity: mine(activity.items).map((i) => `${i.rev} ${i.attention}`),
+          changes: mine(changes.changes).map((c) => c.rev),
+        };
+      };
+      expect(await flags()).toEqual({ digest: ['doc.created false'], activity: ['1 false'], changes: [] });
+      w.grant('recipes', { principal: 'alice-helper' }, 'write');
+      await hermes.call('write', { space: 'recipes', path: 'stew.md', content: '# Stew\n\nSalt.\n', expected_rev: ok.doc.rev, message: 'salt' });
+      const after = await flags();
+      expect(after.digest.sort()).toEqual(['doc.created false', 'doc.edited true']);
+      expect(after.activity).toEqual(['2 true', '1 false']);
+      expect(after.changes).toEqual([2]);
     });
 
     it('stale proposal: conflict with the current text; accept over the head only with the expected_rev the decider saw', async () => {

@@ -3,13 +3,14 @@
 import './library.css';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { api } from '../../api/client';
 import { useHomes, usePinsAvailable, useUnsorted } from '../../api/library';
 import { tx } from '../../i18n';
 import { routes } from '../../lib/routes';
 import { useSession } from '../../session';
 import { cx } from '../../ui/cx';
+import { FolderPane } from './FolderPane';
 import { InlineError, NotFound } from '../../ui/InlineError';
 import { Skeleton } from '../../ui/Skeleton';
 import { useTopBar } from '../../ui/TopBar';
@@ -19,7 +20,8 @@ import { SpacePane } from './SpacePane';
 
 const t = tx.library.list;
 
-export function LibraryPage({ space }: { space?: string }) {
+/** `folder`: a folder of the space in place of the whole space. */
+export function LibraryPage({ space, folder }: { space?: string; folder?: string }) {
   const principal = useSession().data;
   const isAdmin = principal?.admin === true;
   const { pathname } = useLocation();
@@ -35,9 +37,7 @@ export function LibraryPage({ space }: { space?: string }) {
   for (const it of recent.data?.items ?? []) if (!last.has(it.doc.space)) last.set(it.doc.space, it.created_at);
 
   const all = q.data?.spaces ?? [];
-  const pinned = pinsAvailable ? all.filter((s) => s.pinned && !s.archived && !homes.has(s.slug)).sort((a, b) => (a.pin_order ?? 0) - (b.pin_order ?? 0)) : [];
-  // `/library` opens the first pinned space on a wide screen (spec §2.1); a phone shows the list only.
-  const openSlug = space ?? (!phone && pathname === routes.library() ? pinned[0]?.slug : undefined);
+  const openSlug = space;
   const info = openSlug ? all.find((s) => s.slug === openSlug) : undefined;
   const home = openSlug ? homes.get(openSlug) : undefined;
   const isHome = !!home;
@@ -61,12 +61,24 @@ export function LibraryPage({ space }: { space?: string }) {
         { label: tx.shell.library, to: routes.library() },
         ...(isHome || pathname === routes.libraryHomes() ? [{ label: t.homes, to: routes.libraryHomes() }] : []),
         ...(pathname === routes.libraryArchived() || info?.archived ? [{ label: t.archived, to: routes.libraryArchived() }] : []),
-        ...(space && name ? [{ label: name }] : []),
+        ...(space && name ? [{ label: name, to: routes.space(space) }] : []),
+        ...(space && folder ? folder.split('/').map((label, i, segs) => ({ label, to: routes.doc(space, segs.slice(0, i + 1).join('/')) })) : []),
       ].map((c, i, arr) => (i === arr.length - 1 ? { label: c.label } : c)),
-      ...(space ? { back: routes.library() } : {}),
+      ...(space ? { back: !folder ? routes.library() : folder.includes('/') ? routes.doc(space, folder.slice(0, folder.lastIndexOf('/'))) : routes.space(space) } : {}),
     },
-    [space, name, isHome, pathname, info?.archived],
+    [space, folder, name, isHome, pathname, info?.archived],
   );
+
+  // On a wide screen `/library` goes on to a space: the first pinned one, else the one changed last. A space and not its
+  // newest document: reading a document whole marks it as read, and nobody asked for it yet.
+  if (!phone && pathname === routes.library() && q.data && !recent.isPending) {
+    const live = all.filter((s) => !s.archived);
+    const plain = live.filter((s) => !homes.has(s.slug));
+    const pinned = plain.filter((s) => s.pinned).sort((a, b) => (a.pin_order ?? 0) - (b.pin_order ?? 0));
+    const changed = [...last.keys()].map((slug) => plain.find((s) => s.slug === slug)).find(Boolean);
+    const first = pinned[0] ?? changed ?? plain[0] ?? live[0];
+    if (first) return <Navigate to={routes.space(first.slug)} replace />;
+  }
 
   const showList = !phone || !space;
   return (
@@ -97,7 +109,9 @@ export function LibraryPage({ space }: { space?: string }) {
           />
         ))}
       {q.data &&
-        (info ? (
+        (info && folder ? (
+          <FolderPane key={folder} space={info.slug} folder={folder} spaceName={name ?? info.slug} />
+        ) : info ? (
           <SpacePane
             key={info.slug}
             info={info}
@@ -113,7 +127,7 @@ export function LibraryPage({ space }: { space?: string }) {
         ) : (
           !phone && (
             <div className="lib-main">
-              <p className="empty">{t.pick}</p>
+              {recent.isPending && pathname === routes.library() ? <Skeleton rows={6} label={t.loading} /> : <p className="empty">{t.pick}</p>}
             </div>
           )
         ))}

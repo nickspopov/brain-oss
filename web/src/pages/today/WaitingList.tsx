@@ -8,6 +8,7 @@ import { ApiError, api } from '../../api/client';
 import type { TodayItem } from '../../api/today';
 import { tx } from '../../i18n';
 import { requestIdFor, type RequestIds } from '../../lib/edit';
+import { useDisplayOf } from '../../lib/names';
 import { Button } from '../../ui/Button';
 import { errorText } from '../../ui/InlineError';
 import { WaitingReceipt, WaitingSubhead } from '../../ui/WaitingRow';
@@ -51,6 +52,7 @@ export function WaitingList({
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const display = useDisplayOf();
   const [states, setStates] = useState<Record<string, RowState>>({});
   const [receipts, setReceipts] = useState<Record<string, Receipt>>({});
   const [openTop, setOpenTop] = useState(false);
@@ -112,7 +114,7 @@ export function WaitingList({
   const ack = async (it: TodayItem, after_reply: boolean) => {
     const input = { id: it.id, expected_rev: it.rev ?? 0, status: 'done' as const };
     await rid(`ack:${it.id}`).run(input, (request_id) => api.handoffAck({ ...input, request_id }));
-    after(it, receiptText(after_reply ? t.receipt.sentDone : t.receipt.done, it.title, t.receipt.seesDone(it.from ?? '')));
+    after(it, receiptText(after_reply ? t.receipt.sentDone : t.receipt.done, it.title, t.receipt.seesDone(display(it.from ?? ''))));
   };
   const ackError = (err: unknown) => (err instanceof ApiError && err.code === 'conflict' ? t.changedMeanwhile : `${t.doneFailed}: ${errorText(err)}`);
 
@@ -170,7 +172,7 @@ export function WaitingList({
     try {
       const out = await rid(`decide:${it.id}`).run(input, (request_id) => api.proposalDecide({ ...input, request_id }));
       if (decision === 'accept') after(it, receiptText(t.receipt.accepted, it.title, t.receipt.revision(out.doc?.rev ?? out.proposal.result_rev ?? '', it.title)));
-      else after(it, receiptText(t.receipt.rejected, it.title, t.receipt.authorSees(it.from ?? '')));
+      else after(it, receiptText(t.receipt.rejected, it.title, t.receipt.authorSees(display(it.from ?? ''))));
     } catch (err) {
       const stale = err instanceof ApiError && err.code === 'conflict';
       patch(it.id, {

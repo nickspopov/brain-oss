@@ -1,23 +1,14 @@
 // Labels and formatting of contract values for humans.
 import type { Role, Trust } from '../api/types';
 import { tx } from '../i18n';
+import { clock, dateTime, shortDate } from './time';
 
-const dtf = new Intl.DateTimeFormat(tx.locale, { dateStyle: 'medium', timeStyle: 'short' });
+/** "1 Dec 2026, 17:10" */
+export const formatTime = (iso: string): string => dateTime(iso);
 
-export function formatTime(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : dtf.format(d);
-}
-
-const clock = new Intl.DateTimeFormat(tx.locale, { timeStyle: 'short' });
-const dayClock = new Intl.DateTimeFormat(tx.locale, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-
-/** "10:42" today, "Nov 12, 10:42" otherwise (Seen · …). */
-export function formatClock(iso: string, now: number = Date.now()): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return new Date(now).toDateString() === d.toDateString() ? clock.format(d) : dayClock.format(d);
-}
+/** "10:42" today, "12 Nov, 10:42" otherwise (Seen · …). */
+export const formatClock = (iso: string, now: number = Date.now()): string =>
+  new Date(now).toDateString() === new Date(iso).toDateString() ? clock(iso) : `${shortDate(iso, now)}, ${clock(iso)}`;
 
 /** "in 3 days" / "expired": for a TTL deadline. */
 export function formatUntil(iso: string, now: number = Date.now()): string {

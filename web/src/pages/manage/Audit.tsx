@@ -4,16 +4,18 @@
 // every call, ids and paths as logged, no titles. Pickers offer finite sets only (principals, spaces, `catalog`).
 // Admin capability only (App). The address keeps the old parameter names (principal, space, op, outcome, since,
 // until, doc_id) plus `days` (the period), `view=calls` and `polling=show`.
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { useMemo, type ReactNode } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { admin } from '../../api/client';
-import { auditGroups, catalog, type AuditGroup } from '../../api/manage';
+import { auditGroups, catalog, type AuditGroup, type AuditGroupsOut } from '../../api/manage';
 import type { AuditEntry, AuditFilter } from '../../api/types';
-import { AdminFrame } from '../../components/admin';
+import { AdminFrame, useAdminNames } from '../../components/admin';
 import { tx } from '../../i18n';
 import { auditDetailText, auditFilterFromParams, outcomeTone } from '../../lib/feed';
 import { formatTime } from '../../lib/format';
+import { PersonName, type DisplayOf } from '../../lib/names';
+import { shortDate, whenWithClock } from '../../lib/time';
 import { AskSentence } from '../../ui/AskSentence';
 import { AuditGroup as GroupRow } from '../../ui/AuditGroup';
 import { Avatar } from '../../ui/Avatar';
@@ -65,8 +67,6 @@ export function serverFilter(q: AuditQuestion, now: number): AuditFilter {
   return { ...q.filter, since };
 }
 
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-
 export function AuditPage() {
   const [params, setParams] = useSearchParams();
   const q = useMemo(() => questionOf(params), [params]);
@@ -81,18 +81,18 @@ export function AuditPage() {
 
   const who = principals.data?.principals.find((p) => p.name === q.filter.principal);
   const whoName = q.filter.principal ? (who?.display_name || q.filter.principal) : null;
-  const spaceName = (slug: string) => spaces.data?.spaces.find((s) => s.slug === slug)?.name ?? slug;
+  const { space: spaceName, person } = useAdminNames();
 
   const whoOptions: PickerOption[] = [
     { value: '', label: t.anyone },
     ...(principals.data?.principals ?? [])
       .filter((p) => p.kind !== 'system')
-      .map((p) => ({ value: p.name, label: p.display_name || p.name, sub: p.display_name && p.display_name !== p.name ? p.name : undefined, lead: <Avatar id={p.id} name={p.display_name || p.name} size="s" person={p.kind === 'human'} off={p.disabled} /> })),
+      .map((p) => ({ value: p.name, label: p.display_name || p.name, sub: p.display_name && p.display_name !== p.name ? p.name : undefined, lead: <Avatar id={p.name} name={p.display_name || p.name} size="s" person={p.kind === 'human'} ext={!!p.external} off={p.disabled} /> })),
   ];
-  const spaceOptions: PickerOption[] = [{ value: '', label: t.anySpace }, ...(spaces.data?.spaces ?? []).map((s) => ({ value: s.slug, label: s.name, sub: s.slug }))];
+  const spaceOptions: PickerOption[] = [{ value: '', label: t.anySpace }, ...(spaces.data?.spaces ?? []).map((s) => ({ value: s.slug, label: spaceName(s.slug), sub: s.slug }))];
   const periodOptions: PickerOption[] = [
     ...PERIODS.map((d) => ({ value: d, label: t.periods[d]! })),
-    ...(q.period === CUSTOM ? [{ value: CUSTOM, label: t.custom(q.filter.since ? day(q.filter.since) : null, q.filter.until ? day(q.filter.until) : null) }] : []),
+    ...(q.period === CUSTOM ? [{ value: CUSTOM, label: t.custom(q.filter.since ? shortDate(q.filter.since) : null, q.filter.until ? shortDate(q.filter.until) : null) }] : []),
   ];
   const opOptions: PickerOption[] = [
     { value: '', label: t.anyOp },
@@ -146,20 +146,21 @@ export function AuditPage() {
         <AskSentence label={t.ask} parts={parts} hidePolling={!q.showPolling} onHidePolling={(v) => ask({ showPolling: !v })} />
       )}
       {q.calls ? (
-        <Calls filter={filter} onNarrow={setFilter} onGrouped={() => ask({ calls: false })} />
+        <Calls filter={filter} person={person} spaceName={spaceName} onNarrow={setFilter} onGrouped={() => ask({ calls: false })} />
       ) : (
-        <Groups filter={filter} q={q} whoName={whoName} spaceName={spaceName} onShowPolling={() => ask({ showPolling: true })} onCalls={() => ask({ calls: true })} />
+        <Groups filter={filter} q={q} whoName={whoName} person={person} spaceName={spaceName} onShowPolling={() => ask({ showPolling: true })} onCalls={() => ask({ calls: true })} />
       )}
     </AdminFrame>
   );
 }
 
 /** "Read **Backlog** in Hive": the family's verb, the document's title when readable now (else its id), the space. */
-function sentence(g: AuditGroup, showWho: boolean, spaceName: (s: string) => string): ReactNode {
+function sentence(g: AuditGroup, showWho: boolean, person: DisplayOf, spaceName: (s: string) => string): ReactNode {
   const object = g.doc_title ? <b>{g.doc_title}</b> : g.doc_id ? <span className="mono">{g.doc_id}</span> : null;
   return (
     <>
-      {showWho && <b>{g.principal ?? tx.audit.anonymous} </b>}
+      {showWho && (g.principal ? <PersonName handle={g.principal} display={person(g.principal)} /> : <b>{tx.audit.anonymous}</b>)}
+      {showWho && ' '}
       {showWho ? (t.verbs[g.family] ?? g.family).toLowerCase() : (t.verbs[g.family] ?? g.family)}
       {object && <> {object}</>}
       {g.space && (
@@ -175,17 +176,12 @@ function sentence(g: AuditGroup, showWho: boolean, spaceName: (s: string) => str
 
 /** Short, never cut (spec §5.1): "19:25" today, "Wed 19:25" this week, else "28 Nov"; a span of days as "26 Nov – 2 Dec". */
 export function whenOf(first: string, last: string, now = Date.now()): string {
-  const a = new Date(first);
-  const b = new Date(last);
-  if (a.toDateString() !== b.toDateString()) return `${day(first)} – ${day(last)}`;
-  const time = b.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  if (b.toDateString() === new Date(now).toDateString()) return time;
-  if (now - b.getTime() < 6 * DAY) return `${b.toLocaleDateString('en-GB', { weekday: 'short' })} ${time}`;
-  return day(last);
+  if (new Date(first).toDateString() !== new Date(last).toDateString()) return `${shortDate(first, now)} – ${shortDate(last, now)}`;
+  return now - Date.parse(last) < 6 * DAY ? whenWithClock(last, now) : shortDate(last, now);
 }
 const when = (g: AuditGroup) => whenOf(g.first_ts, g.last_ts);
 
-function Groups({ filter, q, whoName, spaceName, onShowPolling, onCalls }: { filter: AuditFilter; q: AuditQuestion; whoName: string | null; spaceName: (s: string) => string; onShowPolling: () => void; onCalls: () => void }) {
+function Groups({ filter, q, whoName, person, spaceName, onShowPolling, onCalls }: { filter: AuditFilter; q: AuditQuestion; whoName: string | null; person: DisplayOf; spaceName: (s: string) => string; onShowPolling: () => void; onCalls: () => void }) {
   const r = useInfiniteQuery({
     queryKey: ['admin', 'audit-groups', filter, q.showPolling],
     queryFn: ({ pageParam }) => auditGroups({ ...filter, hide_polling: !q.showPolling, ...(pageParam ? { cursor: pageParam } : {}), limit: 100 }),
@@ -225,7 +221,7 @@ function Groups({ filter, q, whoName, spaceName, onShowPolling, onCalls }: { fil
             return (
               <GroupRow
                 key={`${g.principal}|${g.family}|${g.space ?? ''}|${g.doc_id ?? ''}|${i}`}
-                sentence={sentence(g, !q.filter.principal, spaceName)}
+                sentence={sentence(g, !q.filter.principal, person, spaceName)}
                 count={g.count}
                 when={when(g)}
                 whenTitle={`${g.first_ts} – ${g.last_ts}`}
@@ -245,8 +241,8 @@ function Groups({ filter, q, whoName, spaceName, onShowPolling, onCalls }: { fil
   );
 }
 
-/** Every call (the 1.20 table): one row per call, ids as logged; a click on a value narrows the question. */
-function Calls({ filter, onNarrow, onGrouped }: { filter: AuditFilter; onNarrow: (f: AuditFilter) => void; onGrouped: () => void }) {
+/** Every call (the 1.20 table): one row per call; a document's title when the grouped answer already brought it. A click on a value narrows the question. */
+function Calls({ filter, person, spaceName, onNarrow, onGrouped }: { filter: AuditFilter; person: DisplayOf; spaceName: (s: string) => string; onNarrow: (f: AuditFilter) => void; onGrouped: () => void }) {
   const q = useInfiniteQuery({
     queryKey: ['admin', 'audit', filter],
     queryFn: ({ pageParam }) => admin.auditQuery({ ...filter, ...(pageParam ? { cursor: pageParam } : {}), limit: 100 }),
@@ -254,6 +250,11 @@ function Calls({ filter, onNarrow, onGrouped }: { filter: AuditFilter; onNarrow:
     getNextPageParam: (last) => last.next_cursor,
   });
   const entries = useMemo(() => q.data?.pages.flatMap((p) => p.entries) ?? [], [q.data]);
+  const qc = useQueryClient();
+  const [titles] = useState(() => {
+    const seen = qc.getQueriesData<InfiniteData<AuditGroupsOut>>({ queryKey: ['admin', 'audit-groups'] });
+    return new Map(seen.flatMap(([, d]) => (d?.pages ?? []).flatMap((p) => p.groups)).flatMap((g) => (g.doc_id && g.doc_title ? [[g.doc_id, g.doc_title]] : [])));
+  });
   return (
     <section aria-label={tx.audit.entries}>
       <SectionHeader
@@ -271,7 +272,7 @@ function Calls({ filter, onNarrow, onGrouped }: { filter: AuditFilter; onNarrow:
       {entries.length > 0 && (
         <Card as="ul" flush>
           {entries.map((e) => (
-            <CallRow key={e.id} e={e} onNarrow={onNarrow} />
+            <CallRow key={e.id} e={e} person={person} spaceName={spaceName} title={e.doc_id ? titles.get(e.doc_id) : undefined} onNarrow={onNarrow} />
           ))}
         </Card>
       )}
@@ -290,15 +291,15 @@ function Calls({ filter, onNarrow, onGrouped }: { filter: AuditFilter; onNarrow:
   );
 }
 
-function CallRow({ e, onNarrow }: { e: AuditEntry; onNarrow: (f: AuditFilter) => void }) {
+function CallRow({ e, person, spaceName, title, onNarrow }: { e: AuditEntry; person: DisplayOf; spaceName: (s: string) => string; title?: string; onNarrow: (f: AuditFilter) => void }) {
   return (
     <li className="call" data-testid="audit-entry">
       <div className="call-top">
         <time dateTime={e.ts} title={e.ts}>
           {formatTime(e.ts)}
         </time>
-        <button type="button" className="v" title={tx.audit.onlyPrincipal} onClick={() => e.principal && onNarrow({ principal: e.principal })}>
-          {e.principal ?? tx.audit.anonymous}
+        <button type="button" className="v" title={e.principal ? `${e.principal} · ${tx.audit.onlyPrincipal}` : undefined} onClick={() => e.principal && onNarrow({ principal: e.principal })}>
+          {e.principal ? person(e.principal) : tx.audit.anonymous}
         </button>
         <button type="button" className="v mono" title={tx.audit.onlyOp} onClick={() => onNarrow({ op: e.op })}>
           {e.op}
@@ -308,13 +309,13 @@ function CallRow({ e, onNarrow }: { e: AuditEntry; onNarrow: (f: AuditFilter) =>
       </div>
       <div className="call-meta">
         {e.space && (
-          <button type="button" className="v mono" onClick={() => onNarrow({ space: e.space ?? undefined })}>
-            {e.space}
+          <button type="button" className="v" title={e.space} onClick={() => onNarrow({ space: e.space ?? undefined })}>
+            {spaceName(e.space)}
           </button>
         )}
         {e.doc_id && (
-          <button type="button" className="v mono" onClick={() => onNarrow({ doc_id: e.doc_id ?? undefined })}>
-            {e.doc_id}
+          <button type="button" className={title ? 'v' : 'v mono'} title={e.doc_id} onClick={() => onNarrow({ doc_id: e.doc_id ?? undefined })}>
+            {title ?? e.doc_id}
             {e.rev !== null ? ` rev ${e.rev}` : ''}
           </button>
         )}

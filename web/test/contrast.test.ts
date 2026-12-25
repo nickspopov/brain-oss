@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { SYNTAX } from '../src/components/CodeEditor';
 
 type Rgba = [number, number, number, number];
 type Theme = 'light' | 'dark';
@@ -102,6 +103,7 @@ export function failures(decls: Map<string, string>): string[] {
       for (const [fg, fill] of STATUS) check(`${t} ${fg} on ${fill} over ${s}`, c(fg), over(c(fill), surface), 4.5);
       check(`${t} --text-2 on --fill-active over ${s}`, c('--text-2'), over(c('--fill-active'), surface), 4.5);
       check(`${t} --accent (focus ring) on ${s}`, c('--accent'), surface, 3.0);
+      check(`${t} --line-field (input border) on ${s}`, c('--line-field'), surface, 3.0);
     }
     check(`${t} --on-accent on --accent-solid`, c('--on-accent'), c('--accent-solid'), 4.5);
     for (let i = 1; i <= 8; i++) check(`${t} --on-hue on --hue-${i}`, c('--on-hue'), c(`--hue-${i}`), 4.5);
@@ -113,15 +115,42 @@ describe('design tokens: contrast (WCAG 2.x)', () => {
   const decls = rootDecls(TOKENS);
 
   it('reads every token the check needs, in both themes', () => {
-    const names = [...SURFACES, ...TEXTS, '--fill-ok', '--fill-warn', '--fill-err', '--fill-active', '--on-accent', '--accent-solid', '--on-hue'];
+    const names = [...SURFACES, ...TEXTS, '--fill-ok', '--fill-warn', '--fill-err', '--fill-active', '--on-accent', '--accent-solid', '--on-hue', '--line-field'];
     for (let i = 1; i <= 8; i++) names.push(`--hue-${i}`);
     for (const n of names) for (const t of THEMES) expect(colour(decls, n, t)).toHaveLength(4);
     // light-dark really differs between the themes
     expect(colour(decls, '--bg-canvas', 'light')).not.toEqual(colour(decls, '--bg-canvas', 'dark'));
   });
 
-  it('every text, status, accent, avatar and fill pair passes (4.5; 3.0 for the focus ring)', () => {
+  it('every text, status, accent, avatar and fill pair passes (4.5; 3.0 for the focus ring and the input border)', () => {
     expect(failures(decls)).toEqual([]);
+  });
+
+  it('inputs wear that border: every field class uses --shadow-field, and a card’s hairline would not do', () => {
+    for (const [file, rule] of [['ui/ui.css', '.field'], ['ui/ui.css', '.inp'], ['ui/ui.css', '.selbox select'], ['pages/manage/manage.css', '.adm-inp'], ['pages/people/people.css', '.sheet textarea']] as const) {
+      const css = fs.readFileSync(path.resolve(import.meta.dirname, '../src', file), 'utf8');
+      expect(css.split('\n').find((l) => l.startsWith(`${rule}{`)), rule).toContain('box-shadow:var(--shadow-field)');
+    }
+    expect(decls.get('--shadow-field')).toBe('0 0 0 1px var(--line-field)');
+    const hairline = new Map(decls).set('--line-field', decls.get('--line')!);
+    expect(failures(hairline).filter((l) => l.includes('--line-field'))).toHaveLength(SURFACES.length * THEMES.length);
+  });
+
+  it('editor syntax colours are tokens and readable on the text, the active line and the selection (4.5)', () => {
+    const colours = SYNTAX.flatMap((s) => ('color' in s ? [s.color] : []));
+    expect(colours.length).toBeGreaterThan(0);
+    const low: string[] = [];
+    for (const v of colours) {
+      const name = /^var\((--[\w-]+)\)$/.exec(v!)![1]!;
+      for (const t of THEMES) {
+        const page = colour(decls, '--bg-raised', t);
+        for (const bg of [page, ...['--fill-hover', '--fill-accent'].map((f) => over(colour(decls, f, t), page))]) {
+          const c = contrast(colour(decls, name, t), bg);
+          if (c < 4.5) low.push(`${t} ${name} on ${bg.map(Math.round).join(',')}: ${c.toFixed(2)}`);
+        }
+      }
+    }
+    expect(low).toEqual([]);
   });
 
   it('the checker is strict: the mock values before the §3.2 amendments fail exactly the three status-on-tint pairs', () => {

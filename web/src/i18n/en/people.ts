@@ -3,7 +3,6 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 export const people = {
   /** Dates of this area: day first, 24-hour clock (spec §6.5 day labels). */
-  dateLocale: 'en-GB',
   // ---- People & agents (/people)
   list: {
     title: 'People & agents',
@@ -23,7 +22,7 @@ export const people = {
     outsideLine: (owner: string | null | undefined) => (owner ? `Agent of ${owner}, outside this Brain · messages only` : 'Outside this Brain · messages only'),
     disabledOn: (when: string) => `Disabled on ${when}`,
     waitsOne: (age: string) => `Waits for your answer · ${age}`,
-    waitsMany: (n: number) => `Waits for ${n} answers from you`,
+    waitsMany: (n: number, age: string) => `Waits for ${n} answers from you · ${age}`,
     onlyYou: 'Only you are here. Connect an agent to start.',
     noMatch: (q: string) => `No one matches ‘${q}’.`,
     loading: 'Loading people and agents',
@@ -192,7 +191,7 @@ export const people = {
     space: 'Space',
     anySpace: 'Any space',
     who: 'Person or agent',
-    whoPlaceholder: 'Name, e.g. coder',
+    whoPlaceholder: 'Name, e.g. Coder',
     show: 'Show',
     reset: 'Reset',
     empty: 'Nothing happened in this period.',

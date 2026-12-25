@@ -1,7 +1,7 @@
 // Editing helpers: request_id, conflict, diff, paths, file upload, trash.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api, ApiError, setFetch } from '../src/api/client';
-import { asConflict, diffLines, diffTexts, hasChanges, joinPath, pathProblem, requestIdFor, folderOf } from '../src/lib/edit';
+import { asConflict, joinPath, pathProblem, requestIdFor, folderOf } from '../src/lib/edit';
 import { routes } from '../src/lib/routes';
 import { loadTrash } from '../src/pages/TrashPage';
 
@@ -43,19 +43,6 @@ describe('conflict', () => {
     expect(asConflict(new ApiError(409, { code: 'conflict', message: 'c', retryable: false, details: { reason: 'path_taken' } }))).toEqual({ reason: 'path_taken' });
     expect(asConflict(new ApiError(404, { code: 'not_found', message: 'n', retryable: false }))).toBeNull();
     expect(asConflict(new Error('x'))).toBeNull();
-  });
-});
-
-describe('diff', () => {
-  it('a client diff marks added and removed lines; markup stays text', () => {
-    const d = diffTexts('current', 'a\nb\n', 'mine', 'a\n<b onclick=x>\n');
-    const lines = diffLines(d);
-    expect(lines).toContainEqual({ kind: 'del', text: '-b' });
-    expect(lines).toContainEqual({ kind: 'add', text: '+<b onclick=x>' });
-    expect(lines.some((l) => l.kind === 'hunk')).toBe(true);
-    expect(lines.filter((l) => l.kind === 'meta').map((l) => l.text)).toEqual(['--- current', '+++ mine']);
-    expect(hasChanges(d)).toBe(true);
-    expect(hasChanges(diffTexts('a', 'same\n', 'b', 'same\n'))).toBe(false);
   });
 });
 

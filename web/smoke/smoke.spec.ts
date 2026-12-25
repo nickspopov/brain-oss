@@ -103,7 +103,12 @@ test('login, spaces, tree, read, search', async ({ page }, info) => {
     await expect(tabs).toHaveCount(0);
     await sidebar.getByRole('link', { name: 'Library', exact: true }).click();
   }
-  await expect(page.getByRole('heading', { name: 'Spaces', level: 1 })).toBeVisible();
+  if (isPhone(info)) await expect(page.getByRole('heading', { name: 'Spaces', level: 1 })).toBeVisible();
+  else {
+    // A wide screen goes on to a space, beside the list.
+    await expect(page).toHaveURL(/\/s\/[a-z0-9-]+$/);
+    await expect(page.getByRole('main').getByRole('heading', { name: 'Spaces', level: 2 })).toBeVisible();
+  }
   await a11y(page, 'spaces');
 
   if (isPhone(info)) {
@@ -169,6 +174,17 @@ test('edit with a conflict, then history and one-click revert', async ({ page },
   await page.goto(`/s/shared/history/${path}`);
   await expect(page.getByRole('heading', { name: /History/ })).toBeVisible();
   // UI v2 History panel (W8): select revision 1, then Restore it… asks before Revert to rev 1.
+  await page.getByRole('button', { name: /Revision 2\b/ }).click();
+  const changes = page.getByRole('region', { name: 'Compare revisions' });
+  await expect(changes.getByRole('group', { name: 'Difference between revisions 1 and 2' })).toBeInViewport();
+  await expect(changes.getByText(/@@|\+\+\+/)).toHaveCount(0);
+  if (isPhone(info)) {
+    // The difference is under the list: the page went there, and back.
+    await expect(changes).toBeFocused();
+    await changes.getByRole('button', { name: 'Back to the list' }).click();
+    await expect(page.getByRole('button', { name: /Revision 2\b/ })).toBeFocused();
+    await expect(page.getByRole('button', { name: /Revision 2\b/ })).toBeInViewport();
+  }
   await page.getByRole('button', { name: /Revision 1\b/ }).click();
   await page.getByRole('button', { name: 'Restore it…' }).click();
   await page.getByRole('button', { name: 'Revert to rev 1' }).click();
@@ -176,6 +192,41 @@ test('edit with a conflict, then history and one-click revert', async ({ page },
   await page.goto(`/s/shared/d/${path}`);
   await expect(page.getByText('First version.')).toBeVisible();
   await expect(page.getByText('My line from the browser.')).toHaveCount(0);
+});
+
+test('the editor: Save stays in sight in a long text, leaving asks, the text survives a reload', async ({ page }, info) => {
+  const path = `long-${info.project.name}.md`;
+  const s = state();
+  const content = '# Long\n' + Array.from({ length: 300 }, (_, i) => `\nParagraph ${i + 1}.\n`).join('');
+  const created = await page.request.post(`${s.origin}/api/v1/ops/write`, { headers: { Authorization: `Bearer ${s.tokens['alice-assistant']}` }, data: { space: 'shared', path, content, message: 'seed' } });
+  expect(created.status()).toBe(200);
+  await login(page, `/s/shared/edit/${path}`);
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('My unsaved line.');
+  await expect(page.getByText('My unsaved line.').first()).toBeInViewport();
+  await expect(page.getByText('Unsaved changes')).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click({ trial: true }); // nothing covers it
+
+  await page.getByRole('link', { name: 'Library' }).first().click();
+  const ask = page.getByRole('dialog', { name: 'Leave without saving?' });
+  await expect(ask).toBeVisible();
+  await expect(ask.getByRole('button', { name: 'Stay' })).toBeFocused();
+  await a11y(page, 'leave question');
+  await page.keyboard.press('Escape');
+  await expect(ask).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`/s/shared/edit/${path}`));
+
+  page.once('dialog', (d) => void d.accept()); // the browser's own question
+  await page.reload();
+  await expect(page.getByText(/^Restore your unsaved text from \d\d:\d\d\?$/)).toBeVisible();
+  await a11y(page, 'draft offer');
+  await page.getByRole('button', { name: 'Restore' }).click();
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(page).toHaveURL(new RegExp(`/s/shared/d/${path}`));
+  await expect(page.getByText('My unsaved line.')).toBeVisible();
 });
 
 test('task-list checkboxes: click and Space flip that item in the source, a stale page reloads, old revisions are read-only', async ({ page }, info) => {

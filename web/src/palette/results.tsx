@@ -6,11 +6,13 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../api/client';
-import { catalog, jump, type JumpOut } from '../api/manage';
+import { catalog, jump, type JumpDoc, type JumpOut } from '../api/manage';
 import { conversations, recents } from '../api/today';
 import type { SessionPrincipal, SpaceInfo } from '../api/types';
 import { tx } from '../i18n';
-import { plainText } from '../lib/plaintext';
+import { useDisplayOf, useSpaceNames, type DisplayOf } from '../lib/names';
+import { shortDate } from '../lib/time';
+import { plainSnippet } from '../lib/plaintext';
 import { routes } from '../lib/routes';
 import { Avatar } from '../ui/Avatar';
 import { cx } from '../ui/cx';
@@ -45,7 +47,7 @@ export function ageOf(at: string | number, now = Date.now()): string {
   if (d < 3_600_000) return t.age.min(Math.floor(d / 60_000));
   if (d < 86_400_000) return t.age.h(Math.floor(d / 3_600_000));
   if (d < 7 * 86_400_000) return t.age.d(Math.floor(d / 86_400_000));
-  return new Date(ms).toLocaleDateString(tx.locale, { day: 'numeric', month: 'short' });
+  return shortDate(ms, now);
 }
 
 /** The folders of a path as \"a / b / c\" (the file name is the title). */
@@ -89,10 +91,20 @@ export function actionRows(query: string, ops: Set<string> | null, isAdmin: bool
     .map((a) => ({ key: `act:${a.key}`, to: a.to, title: t.act[a.key], icon: a.icon }));
 }
 
-/** Rows of a `jump` answer, Guest spaces dropped. */
-export function jumpGroups(out: JumpOut, spaceName: (slug: string) => string, guest: Set<string>, now = Date.now()): Group[] {
+/** A subject without its "Re: " (a conversation is named once). */
+export const subjectOf = (title: string): string => title.replace(/^(?:Re:\s*)+/i, '');
+
+/** Rows of a `jump` answer, Guest spaces dropped. A message found by its text is its conversation's row, never a second one. */
+export function jumpGroups(out: JumpOut, spaceName: (slug: string) => string, display: DisplayOf, guest: Set<string>, now = Date.now()): Group[] {
+  const listed = new Set(out.conversations.map((c) => c.thread_id));
+  const mail = new Map<string, JumpDoc>();
   const docs: Row[] = out.docs
-    .filter((d) => !guest.has(d.space))
+    .filter((d) => {
+      if (guest.has(d.space)) return false;
+      const thread = d.thread_id ?? (listed.has(d.id) ? d.id : undefined);
+      if (thread !== undefined && !mail.has(thread)) mail.set(thread, d);
+      return thread === undefined;
+    })
     .map((d) => {
       const folder = folderOf(d.path);
       return {
@@ -102,13 +114,18 @@ export function jumpGroups(out: JumpOut, spaceName: (slug: string) => string, gu
         meta: folder ? `${spaceName(d.space)} · ${folder}` : spaceName(d.space),
         age: ageOf(d.updated_at, now),
         ageTitle: d.updated_at,
-        ...(d.snippet ? { snippet: plainText(d.snippet) } : {}),
+        ...(d.snippet ? { snippet: plainSnippet(d.snippet, [], d.title).text } : {}),
         icon: 'doc' as const,
       };
     });
-  const convs: Row[] = out.conversations
-    .filter((c) => !guest.has(c.space))
-    .map((c) => ({ key: `conv:${c.thread_id}`, to: routes.thread(c.thread_id), title: c.title, meta: `${t.between(c.participants[0], c.participants[1])} · ${spaceName(c.space)}`, icon: 'mail' as const }));
+  const convRow = (thread: string, title: string, meta: string): Row => {
+    const m = mail.get(thread);
+    return { key: `conv:${thread}`, to: routes.thread(thread), title, meta, ...(m?.snippet ? { snippet: plainSnippet(m.snippet, [], title).text } : {}), icon: 'mail' as const };
+  };
+  const convs: Row[] = [
+    ...out.conversations.filter((c) => !guest.has(c.space)).map((c) => convRow(c.thread_id, c.title, `${t.between(display(c.participants[0]), display(c.participants[1]))} · ${spaceName(c.space)}`)),
+    ...[...mail].filter(([thread]) => !listed.has(thread)).map(([thread, d]) => convRow(thread, subjectOf(d.title), spaceName(d.space))),
+  ];
   const who: Row[] = [
     ...out.people.map((p) => ({
       key: `p:${p.name}`,
@@ -119,7 +136,7 @@ export function jumpGroups(out: JumpOut, spaceName: (slug: string) => string, gu
     })),
     ...out.spaces
       .filter((s) => !guest.has(s.slug))
-      .map((s) => ({ key: `s:${s.slug}`, to: routes.space(s.slug), title: s.name, meta: [s.kind === 'home' ? t.home : t.space, s.archived ? t.archived : null, s.slug].filter(Boolean).join(' · '), icon: (s.kind === 'home' ? 'home' : 'folder') as IconName })),
+      .map((s) => ({ key: `s:${s.slug}`, to: routes.space(s.slug), title: s.name === s.slug ? spaceName(s.slug) : s.name, meta: [s.kind === 'home' ? t.home : t.space, s.archived ? t.archived : null, s.slug].filter(Boolean).join(' · '), icon: (s.kind === 'home' ? 'home' : 'folder') as IconName })),
   ];
   return [
     { id: 'docs' as const, label: t.docs, rows: docs },
@@ -165,23 +182,23 @@ async function recentDocs(): Promise<{ label: string; rows: RecentDoc[] }> {
 }
 
 /** The groups for `query` (debounced by the caller); `pending` while the first answer is on its way. */
-export function usePaletteGroups(query: string, principal: SessionPrincipal): { groups: Group[]; pending: boolean; failed: boolean } {
+export function usePaletteGroups(query: string, principal: SessionPrincipal): { groups: Group[]; found?: JumpOut; pending: boolean; failed: boolean } {
   const q = query.trim();
   const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
   const cat = useQuery({ queryKey: ['catalog'], queryFn: catalog, retry: false, staleTime: Infinity });
   const found = useQuery({ queryKey: ['jump', q], queryFn: () => jump({ query: q }), enabled: q !== '', retry: false, staleTime: 30_000 });
   const recent = useQuery({ queryKey: ['palette', 'recent-docs'], queryFn: recentDocs, enabled: q === '', retry: false, staleTime: 30_000 });
   const convs = useQuery({ queryKey: ['palette', 'recent-conversations'], queryFn: () => conversations({ limit: 3 }), enabled: q === '', retry: false, staleTime: 30_000 });
-  const names = new Map((spaces.data?.spaces ?? []).map((s) => [s.slug, s.name]));
-  const spaceName = (slug: string) => names.get(slug) ?? slug;
+  const spaceName = useSpaceNames();
+  const display = useDisplayOf();
   const guest = guestSpaces(spaces.data?.spaces);
   const ops = cat.data ? new Set(cat.data.ops.map((o) => o.name)) : null;
   // An empty query shows the first few actions; a query filters all of them.
   const actions = actionRows(q, ops, principal.admin).slice(0, q === '' ? 4 : undefined);
   const actionGroup: Group[] = actions.length ? [{ id: 'actions', label: t.actions, rows: actions }] : [];
   if (q !== '') {
-    const groups = found.data ? jumpGroups(found.data, spaceName, guest) : [];
-    return { groups: [...groups, ...actionGroup], pending: found.isPending, failed: found.isError };
+    const groups = found.data ? jumpGroups(found.data, spaceName, display, guest) : [];
+    return { groups: [...groups, ...actionGroup], found: found.data, pending: found.isPending, failed: found.isError };
   }
   const docs: Row[] = (recent.data?.rows ?? [])
     .filter((r) => !guest.has(r.space))
@@ -192,7 +209,7 @@ export function usePaletteGroups(query: string, principal: SessionPrincipal): { 
   const conv: Row[] = (convs.data?.threads ?? [])
     .filter((c) => !guest.has(c.space))
     .slice(0, 3)
-    .map((c) => ({ key: `conv:${c.thread_id}`, to: routes.thread(c.thread_id), title: c.title, meta: `${t.between(c.participants[0], c.participants[1])} · ${spaceName(c.space)}`, age: ageOf(c.last_at), icon: 'mail' as const }));
+    .map((c) => ({ key: `conv:${c.thread_id}`, to: routes.thread(c.thread_id), title: c.title, meta: `${t.between(display(c.participants[0]), display(c.participants[1]))} · ${spaceName(c.space)}`, age: ageOf(c.last_at), icon: 'mail' as const }));
   return {
     groups: [
       ...(docs.length ? [{ id: 'docs' as const, label: recent.data?.label ?? t.recentDocs, rows: docs }] : []),

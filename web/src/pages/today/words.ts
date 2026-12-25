@@ -2,18 +2,9 @@
 // browser-local time, ISO UTC in tooltips). Kept apart from the components so the rules are unit-tested.
 import type { TodayItem, TodayOut } from '../../api/today';
 import { tx } from '../../i18n';
+import { clock, dayAndClock, longDay, shortDate, weekday, weekdayShort } from '../../lib/time';
 
 const t = tx.today;
-const loc = tx.locale;
-const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(loc, o);
-const HM = fmt({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const WEEKDAY = fmt({ weekday: 'long' });
-const WEEKDAY_SHORT = fmt({ weekday: 'short' });
-const DAY_MON = fmt({ day: 'numeric', month: 'short' });
-const DAY_MONTH = fmt({ day: 'numeric', month: 'long' });
-const FULL = fmt({ weekday: 'long', day: 'numeric', month: 'long' });
-const VISIT = fmt({ weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-
 export type DayPart = 'morning' | 'afternoon' | 'evening';
 /** 05–12 morning, 12–18 afternoon, 18–05 evening (§6.5). */
 export function dayPart(at: number): DayPart {
@@ -31,10 +22,10 @@ export function daysBetween(earlier: number, later: number): number {
   return Math.round((midnight(later) - midnight(earlier)) / 86_400_000);
 }
 
-export const clock = (at: number) => HM.format(at);
 export const iso = (at: number) => new Date(at).toISOString();
-export const visitLabel = (at: number) => VISIT.format(at);
-export const eyebrowDate = (at: number) => FULL.format(at);
+export { clock };
+export const visitLabel = dayAndClock;
+export const eyebrowDate = longDay;
 
 /**
  * The "since" phrase of §6.5, lower case: same day "since 14:20"; yesterday "since yesterday evening"; 2–6 days
@@ -45,8 +36,8 @@ export function sincePhrase(prev: number | null, now: number): string {
   const days = daysBetween(prev, now);
   if (days <= 0) return t.since.clock(clock(prev));
   if (days === 1) return t.since.yesterday(t.dayPart[dayPart(prev)]);
-  if (days <= 6) return t.since.weekday(WEEKDAY.format(prev), t.dayPart[dayPart(prev)]);
-  return t.since.date(DAY_MON.format(prev));
+  if (days <= 6) return t.since.weekday(weekday(prev), t.dayPart[dayPart(prev)]);
+  return t.since.date(shortDate(prev, now));
 }
 
 /** The age on a row: "now", "12 min", "2 h", "yesterday", "3 d". */
@@ -67,34 +58,34 @@ export function dueLabel(due: number, now: number): { text: string; soon: boolea
   const days = daysBetween(now, due);
   if (days === 0) return { text: t.due.today(clock(due)), soon };
   if (days === 1) return { text: t.due.tomorrow(clock(due)), soon };
-  if (days <= 6) return { text: t.due.weekday(WEEKDAY_SHORT.format(due)), soon };
-  return { text: t.due.date(DAY_MON.format(due)), soon };
+  if (days <= 6) return { text: t.due.weekday(weekdayShort(due)), soon };
+  return { text: t.due.date(shortDate(due, now)), soon };
 }
 
 /** A deadline in the lede: "at 12:00 today", "on Friday", "on 24 Dec". */
 export function dueWhen(due: number, now: number): string {
   const days = daysBetween(now, due);
   if (days <= 0) return t.at(clock(due));
-  if (days <= 6) return t.on(WEEKDAY.format(due));
-  return t.on(DAY_MON.format(due));
+  if (days <= 6) return t.on(weekday(due));
+  return t.on(shortDate(due, now));
 }
 
-/** The day label of the digest: "Today", "Yesterday, Wednesday", "Tuesday, 1 December". */
+/** The day label of the digest: "Today", "Yesterday, Wednesday", "Tuesday 1 December". */
 export function dayLabel(date: string, now: number): string {
   const [y, m, d] = date.split('-').map(Number);
   const at = new Date(y!, (m ?? 1) - 1, d ?? 1, 12).getTime();
   const days = daysBetween(at, now);
   if (days === 0) return t.today;
-  if (days === 1) return t.yesterdayDay(WEEKDAY.format(at));
-  return `${WEEKDAY.format(at)}, ${DAY_MONTH.format(at)}`;
+  if (days === 1) return t.yesterdayDay(weekday(at));
+  return longDay(at);
 }
 
 /** "Wed", "28 Nov": the right meta of a rail row. */
 export function shortWhen(at: number, now: number): string {
   const days = daysBetween(at, now);
   if (days === 0) return clock(at);
-  if (days <= 6) return WEEKDAY_SHORT.format(at);
-  return DAY_MON.format(at);
+  if (days <= 6) return weekdayShort(at);
+  return shortDate(at, now);
 }
 
 /** "Today 09:40", "Yesterday 18:00", "Tuesday": the meta of an activity row. */
@@ -102,8 +93,8 @@ export function activityWhen(at: number, now: number): string {
   const days = daysBetween(at, now);
   if (days === 0) return `${t.today} ${clock(at)}`;
   if (days === 1) return `${t.yesterday} ${clock(at)}`;
-  if (days <= 6) return WEEKDAY.format(at);
-  return DAY_MON.format(at);
+  if (days <= 6) return weekday(at);
+  return shortDate(at, now);
 }
 
 /** "yesterday", "on Tuesday", "on 24 Nov": when a document was read. */
@@ -111,8 +102,8 @@ export function readWhen(at: number, now: number): string {
   const days = daysBetween(at, now);
   if (days === 0) return clock(at);
   if (days === 1) return t.ago.yesterday;
-  if (days <= 6) return t.on(WEEKDAY.format(at));
-  return t.on(DAY_MON.format(at));
+  if (days <= 6) return t.on(weekday(at));
+  return t.on(shortDate(at, now));
 }
 
 export interface Lede {

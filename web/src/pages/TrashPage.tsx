@@ -9,6 +9,7 @@ import { BTN, BTN_PRIMARY, WriteError } from '../components/edit';
 import { AuthorLine, ErrorView, Spinner } from '../components/ui';
 import { asConflict, invalidateSpace, pathProblem, requestIdFor } from '../lib/edit';
 import { formatSize, formatTime } from '../lib/format';
+import { useSpaceNames } from '../lib/names';
 import { routes } from '../lib/routes';
 import { tx } from '../i18n';
 import './read/read.css';
@@ -41,13 +42,14 @@ export async function loadTrash(space: string): Promise<DocInfo[]> {
 
 export function TrashPage() {
   const { space = '' } = useParams();
+  const spaceName = useSpaceNames();
   const q = useQuery({ queryKey: ['trash', space], queryFn: () => loadTrash(space) });
   return (
     <div className="lpage">
       <header className="space-y-1">
         <nav className="text-sm text-text-3">
           <Link to={routes.space(space)} className="hover:underline">
-            ← {space}
+            ← {spaceName(space)}
           </Link>
         </nav>
         <h1 className="display">{tx.trashPage.title}</h1>

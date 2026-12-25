@@ -9,7 +9,7 @@ import { today } from './en/today';
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 export const en = {
-  locale: 'en-US',
+  locale: 'en-GB',
 
   common: {
     loading: 'Loading…',
@@ -68,6 +68,13 @@ export const en = {
     suggestions: 'Suggested answers',
     diffLabel: 'Proposed change',
     diffTooLong: (n: number) => `${n} changed lines: too long to show here.`,
+    diffGap: (n: number) => `… ${plural(n, 'line', 'lines')}`,
+    diffGapTitle: 'Unchanged lines, not shown',
+    diffNoEol: ' (no line break at the end)',
+    diffCreated: 'There was no text before: everything below is new.',
+    diffEmptied: 'All text was removed.',
+    diffFrontmatter: 'Only the properties at the top of the document (frontmatter) changed; its text is the same.',
+    diffShowAll: (n: number) => `Show all ${n} lines`,
     openDocument: 'Open document',
     open: 'Open',
     routine: (n: number) => `${n} routine events`,
@@ -157,6 +164,10 @@ export const en = {
     accountMenu: 'Account menu',
     account: 'Account',
     logout: 'Log out',
+    stay: 'Stay',
+    logoutUnsaved: 'Log out and delete unsaved text?',
+    logoutUnsavedText: (n: number) => (n === 1 ? 'This browser keeps an unsaved text of yours. Logging out deletes it.' : `This browser keeps ${n} unsaved texts of yours. Logging out deletes them.`),
+    logoutAnyway: 'Log out and delete',
     back: 'Back',
     conversation: 'Conversation',
     conversations: 'Conversations',
@@ -194,6 +205,7 @@ export const en = {
     custom: 'Review: custom',
     ttl: (days: number) => `TTL: ${plural(days, 'day', 'days')}`,
     protected: (paths: string) => `protected paths: ${paths}`,
+    short: { review: 'Review', ttl: (days: number) => `TTL ${days} d`, protected: 'Protected' },
   },
 
   tree: {
@@ -308,7 +320,7 @@ export const en = {
     takeCurrent: 'Take the current version',
     openCurrent: 'Open the current one',
     keepEditingHint: (rev: number) =>
-      `“Keep editing” keeps your text in the editor and treats the edit as started from revision ${rev}. Check the difference above and save again — then your version replaces the current one.`,
+      `“Keep editing” keeps your text in the editor and treats the edit as started from revision ${rev}. Check the difference below and save again — then your version replaces the current one.`,
   },
 
   grants: {
@@ -425,7 +437,19 @@ export const en = {
     newDocument: 'New document',
     edit: 'Edit',
     fromRevision: (rev: number) => `· from revision ${rev}`,
-    unsaved: '· unsaved',
+    unsaved: 'Unsaved changes',
+    savedState: 'Saved',
+    saveKeys: (apple: boolean) => (apple ? '⌘S' : 'Ctrl+S'),
+    leaveTitle: 'Leave without saving?',
+    leaveKept: 'Your text is not saved yet. This browser keeps it for 14 days and offers it when you open the editor here again. Logging out deletes it.',
+    leaveLost: 'Your text is not saved, and this browser could not keep a copy. If you leave, it is lost.',
+    stay: 'Stay',
+    saveAndLeave: 'Save and leave',
+    leave: 'Leave without saving',
+    restoreText: (when: string) => `Restore your unsaved text from ${when}?`,
+    restorePathText: (path: string, when: string) => `Restore your unsaved text for ${path} from ${when}?`,
+    draftBehind: (from: number, now: number) => `The document has changed since: that text started from revision ${from}, now it is revision ${now}. Saving it will show the difference first.`,
+    restore: 'Restore',
     pathIn: (space: string) => `Path in space ${space}`,
     pathPlaceholder: 'folder/name.md',
     notSecret: 'This is not a secret — save it (superadmin)',
@@ -550,6 +574,12 @@ export const en = {
     more: 'More results',
     nothing: 'Nothing found.',
     results: 'Search results',
+    /** Where an entry matched (`matched_in`): a document's fields, and a message's. */
+    fields: { title: 'title', headings: 'headings', body: 'text', tags: 'tags', path: 'path' } as Record<string, string>,
+    mailFields: { title: 'subject', headings: 'text', body: 'text', tags: 'tags' } as Record<string, string>,
+    foundIn: (fields: string[]) => `Found in ${fields.length > 1 ? `${fields.slice(0, -1).join(', ')} and ${fields.at(-1)}` : fields[0]}`,
+    messagesFound: (n: number) => `${n} messages`,
+    partial: (missing: string[]) => `Only some of the words matched${missing.length > 0 ? ` (not ${missing.map((w) => `‘${w}’`).join(', ')})` : ''}`,
   },
 
   inboxPage: {
@@ -560,7 +590,6 @@ export const en = {
     empty: { inbox: 'Nothing waiting for you.', sent: 'Nothing waiting on others.', done: 'No finished conversations.' } as Record<'inbox' | 'sent' | 'done', string>,
     spaceEmpty: 'No messages in this space.',
     unread: 'unread',
-    pick: 'Pick a conversation on the left.',
     newMessage: 'New message',
     reply: 'Reply',
     done: 'Done',
@@ -719,7 +748,7 @@ export const en = {
     all: 'All spaces',
     none: 'No spaces yet.',
     showArchived: (n: number) => `Show archived${n ? ` (${n})` : ''}`,
-    created: (slug: string) => `Space ${slug} created. Add members: for now only you can see it.`,
+    created: (name: string) => `Space ${name} created. Add members: for now only you can see it.`,
     create: 'Create a space',
     newSpace: 'New space',
     spaceTitle: (name: string) => `Space ${name}`,

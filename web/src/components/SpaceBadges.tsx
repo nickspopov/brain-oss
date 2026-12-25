@@ -18,20 +18,23 @@ export function hasRules(space: SpaceRulesInput): boolean {
   return space.review_mode !== 'off' || space.executable || (space.ttl_days ?? null) !== null || space.protected_paths.length > 0 || !!space.archived;
 }
 
-/** The tags, as a fragment: the caller places them (a row's meta line, a header's tag row). */
-export function SpaceBadges({ space }: { space: SpaceRulesInput }) {
+/** The tags, as a fragment: the caller places them. `short`: one word each, the full rule as the tooltip (a list's row). */
+export function SpaceBadges({ space, short = false }: { space: SpaceRulesInput; short?: boolean }) {
   const ttl = space.ttl_days ?? null;
   if (!hasRules(space)) return null;
+  const t = tx.spaceBadges;
+  const review = space.executable ? (space.review_mode === 'off' ? t.notify : t.custom) : REVIEW_LABEL[space.review_mode];
   return (
     <>
-      {space.review_mode !== 'off' && !space.executable && <Tag tone="warn">{REVIEW_LABEL[space.review_mode]}</Tag>}
-      {space.executable && (
-        <Tag title={tx.spaceBadges.notifyTitle} tone="warn">
-          {space.review_mode === 'off' ? tx.spaceBadges.notify : tx.spaceBadges.custom}
+      {(space.review_mode !== 'off' || space.executable) && (
+        <Tag title={[short && review, space.executable && t.notifyTitle].filter(Boolean).join('; ') || undefined} tone="warn">
+          {short ? t.short.review : review}
         </Tag>
       )}
-      {ttl !== null && <Tag>{tx.spaceBadges.ttl(ttl)}</Tag>}
-      {space.protected_paths.length > 0 && <Tag title={space.protected_paths.join(', ')}>{tx.spaceBadges.protected(space.protected_paths.join(', '))}</Tag>}
+      {ttl !== null && <Tag title={short ? t.ttl(ttl) : undefined}>{short ? t.short.ttl(ttl) : t.ttl(ttl)}</Tag>}
+      {space.protected_paths.length > 0 && (
+        <Tag title={short ? t.protected(space.protected_paths.join(', ')) : space.protected_paths.join(', ')}>{short ? t.short.protected : t.protected(space.protected_paths.join(', '))}</Tag>
+      )}
       {space.archived && <Tag tone="err">{tx.common.inArchive}</Tag>}
     </>
   );

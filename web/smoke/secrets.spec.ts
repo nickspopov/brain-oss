@@ -235,11 +235,19 @@ test('a used or expired link and an unknown id show the same "ask for a new one"
   const { id } = await openChannel(request);
   await agent(request, 'secret_cancel', { channel_id: id });
   await login(page, 'alice', ALICE_PASSWORD);
-  const GONE = 'This request has expired or was already used. Ask the receiver for a new one.';
+  const GONE = 'This link does not work any more: it expired, was used, or is wrong. Ask the agent for a new one.';
   await page.goto(`/secrets/${id}`);
   await expect(page.locator('body')).toContainText(GONE);
   const used = await page.locator('body').innerHTML();
   await page.goto(`/secrets/${'A'.repeat(22)}`);
   await expect(page.locator('body')).toContainText(GONE);
   expect(await page.locator('body').innerHTML()).toBe(used);
+  // A mangled link: the same page (status 404), not raw JSON, still under the strict CSP.
+  const violations = await watchCsp(page);
+  const mangled = await page.goto('/secrets/not-a-real-link');
+  expect(mangled!.status()).toBe(404);
+  expect(mangled!.headers()['content-security-policy']).toContain("default-src 'none'");
+  await expect(page.locator('body')).toContainText(GONE);
+  expect(await page.locator('body').innerHTML()).toBe(used);
+  expect(await violations()).toEqual([]);
 });

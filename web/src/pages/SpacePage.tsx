@@ -8,10 +8,12 @@ import { useHomes, usePinsAvailable } from '../api/library';
 import { Notice } from '../components/DocActions';
 import { tx } from '../i18n';
 import { routes } from '../lib/routes';
+import { useMailAddress } from '../lib/mailAddress';
 import { useSession } from '../session';
 import { InlineError, NotFound } from '../ui/InlineError';
 import { Skeleton } from '../ui/Skeleton';
 import { useTopBar } from '../ui/TopBar';
+import { PHONE_QUERY, useMedia } from '../ui/useMedia';
 import { ThreadView } from './InboxPage';
 import { LibraryPage } from './library/LibraryPage';
 import { SpaceHead } from './library/SpaceHead';
@@ -40,15 +42,19 @@ function SpaceSection({ space, tab }: { space: string; tab: Exclude<SpaceTab, 'd
   const q = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
   const homes = useHomes(isAdmin, q.data?.spaces);
   const pinsAvailable = usePinsAvailable();
+  const mail = useMailAddress(space);
+  // On a phone an open conversation is the only pane.
+  const phone = useMedia(PHONE_QUERY);
+  const alone = phone && mail.open;
   const info = q.data?.spaces.find((s) => s.slug === space);
   const home = homes.get(space);
   const name = home ? tx.library.list.homeOf(home.name) : info?.name;
   useTopBar(
     {
       crumbs: [{ label: tx.shell.library, to: routes.library() }, ...(name ? [{ label: name, to: routes.space(space) }] : []), { label: LABEL[tab] }],
-      back: routes.space(space),
+      back: mail.open ? mail.back : routes.space(space),
     },
-    [space, name, tab],
+    [space, name, tab, mail.key],
   );
   if (q.isPending) return <Skeleton rows={4} label={tx.library.space.loading} />;
   if (q.isError) return <InlineError message={tx.library.space.loadFailed} onRetry={() => void q.refetch()} />;
@@ -56,7 +62,7 @@ function SpaceSection({ space, tab }: { space: string; tab: Exclude<SpaceTab, 'd
   return (
     <div className="sframe">
       <Notice />
-      <SpaceHead info={info} home={home} isAdmin={isAdmin} pinsAvailable={pinsAvailable} />
+      {alone ? <h1 className="sr-only">{name}</h1> : <SpaceHead info={info} home={home} isAdmin={isAdmin} pinsAvailable={pinsAvailable} />}
       <div className="body">
         {tab === 'messages' && info.inbox ? (
           <ThreadView key={space} space={space} />

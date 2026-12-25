@@ -62,7 +62,7 @@ export function WaitingRow({
             {age}
           </span>
         </div>
-        {actions}
+        {actions && <div className="w-act">{actions}</div>}
       </li>
     );
   }

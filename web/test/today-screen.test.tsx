@@ -363,7 +363,7 @@ describe('Today on the 1.20 ops (fallback)', () => {
     press('k');
     await waitFor(() => expect(rows(l)[current()]?.textContent).toContain('First'));
     press('Enter');
-    await waitFor(() => expect(where()).toBe('/inbox?message=A'));
+    await waitFor(() => expect(where()).toBe('/inbox/A'));
   });
 
   it('folds: at most 20 rows of buckets 1–3 (“Show n more”), at most 5 old rows (“n more getting old”)', async () => {
@@ -380,9 +380,10 @@ describe('Today on the 1.20 ops (fallback)', () => {
     await waitFor(() => expect(rows(l)).toHaveLength(28));
     fireEvent.click(within(l).getByRole('button', { name: '2 more getting old' }));
     await waitFor(() => expect(rows(l)).toHaveLength(30));
-    // An old row is one line with Reply only; it opens to its full form while you reply.
+    // An old row is one line with Reply and Done; it opens to its full form while you reply.
     const old = rowOf(l, 'Old 0');
     expect(old.className).toContain('compact');
+    expect(within(old).getByRole('button', { name: 'Done' })).toBeTruthy();
     fireEvent.click(within(old).getByRole('button', { name: 'Reply' }));
     expect(await within(l).findByLabelText('Reply to ops')).toBeTruthy();
   });
@@ -551,6 +552,32 @@ describe('“Since your last visit” notes', () => {
   });
 });
 
+describe('a conversation in “Since your last visit”', () => {
+  it('names its title once, without “Re:”, linked to the newest message; the note counts the messages', async () => {
+    const at = NOW - H;
+    const o = (id: string, title: string) => ({ kind: 'message', id, title, space: 'proj-hive' });
+    server({
+      contract: '1.22',
+      ops: {
+        today: () => ({ now: NOW, visit: { visit_at: NOW, prev_visit_at: null }, counts: { messages: 0, proposals: 0, unsorted: 0, total: 0, new_since_visit: 0 }, items: [], handled_week: { messages: 0, proposals: 0 } }),
+        digest: (i) =>
+          i.per_actor
+            ? { days: [] }
+            : { days: [{ date: new Date(at).toISOString().slice(0, 10), events: [{ id: 'e1', actor: { name: 'ops' }, verb: 'mail.thread', objects: [o('M3', 'Re: Design round 2?'), o('M2', 'RE: re: Design round 2?'), o('M1', 'Design round 2?'), o('M0', 'Budget')], objects_more: 3, space: 'proj-hive', count: 7, first_at: at, last_at: at, routine: false, flagged: false, note: { code: 'mail.thread', args: ['7', '0', String(at)] } }] }] },
+        recents: () => ({ items: [] }),
+        conversations: () => ({ threads: [] }),
+      },
+    });
+    renderAt('/');
+    const since = await screen.findByRole('region', { name: 'In the last 7 days' });
+    const link = await within(since).findByRole('link', { name: 'Design round 2?' });
+    const row = link.closest('li')!;
+    expect(row.querySelector('p')!.textContent).toBe('ops wrote in Design round 2?, Budget.');
+    expect(link.getAttribute('href')).toContain('M3');
+    expect(row.querySelector('.note')!.textContent).toMatch(/^7 messages sent/);
+  });
+});
+
 describe('previews are plain text', () => {
   it('a waiting message shows its snippet without markdown, compact and full rows alike', async () => {
     server({
@@ -592,7 +619,7 @@ describe('names in prose', () => {
       contract: '1.22',
       ops: {
         admin_principal_list: () => ({ principals }),
-        today: () => ({ now: NOW, visit: { visit_at: NOW, prev_visit_at: null }, counts: { messages: 1, proposals: 0, unsorted: 0, total: 1, new_since_visit: 1 }, items: [item('M1', { title: 'Ready?', from: 'ops' })], handled_week: { messages: 0, proposals: 0 } }),
+        today: () => ({ now: NOW, visit: { visit_at: NOW, prev_visit_at: null }, counts: { messages: 1, proposals: 0, unsorted: 0, total: 1, new_since_visit: 1 }, items: [item('M1', { title: 'Ready?', from: 'ops' }), item('unsorted', { kind: 'unsorted', bucket: 'unsorted', unsorted: { count: 2, oldest_days: 20, spaces: [{ slug: 'agent-coder', name: 'agent-coder', home_of: 'team-coder' }], spaces_more: 0 } })], handled_week: { messages: 0, proposals: 0 } }),
         digest: (i) => (i.per_actor ? { days: [{ date: new Date(at).toISOString().slice(0, 10), events: [edit] }] } : { days: [{ date: new Date(at).toISOString().slice(0, 10), events: [mail] }] }),
         recents: () => ({ items: [] }),
         conversations: () => ({ threads: [] }),
@@ -606,6 +633,7 @@ describe('names in prose', () => {
     const l = await list();
     await waitFor(() => expect(rowOf(l, 'Ready?').textContent).toContain('Ops bot asks you'));
     expect(within(rowOf(l, 'Ready?')).getByText('Ops bot').getAttribute('title')).toBe('ops');
+    expect(l.textContent).toContain('in Coder’s home');
     const agents = within(screen.getByRole('region', { name: 'Agent activity' }));
     await waitFor(() => expect(agents.getByText('Coder').getAttribute('title')).toBe('team-coder'));
     expect(screen.getByRole('region', { name: 'Agent activity' }).textContent).not.toContain('team-coder');

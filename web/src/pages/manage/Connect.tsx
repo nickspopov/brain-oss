@@ -13,7 +13,7 @@ import { useNavigate } from 'react-router';
 import { admin, ApiError } from '../../api/client';
 import type { AdminPrincipal, AdminSpace, AgentConnectOut, ConnectHarness, Ladder, Role, Trust } from '../../api/types';
 import { CONNECT_HARNESSES } from '../../api/types';
-import { AdminFrame, CARD, CopyButton, Field, INPUT } from '../../components/admin';
+import { AdminFrame, CARD, CopyButton, Field, INPUT, useAdminNames } from '../../components/admin';
 import { Select } from '../../components/controls';
 import { BTN, BTN_PRIMARY, WriteError } from '../../components/edit';
 import { ErrorView, Spinner } from '../../components/ui';
@@ -105,11 +105,12 @@ function ConnectForm({ onCreated }: { onCreated: (r: AgentConnectOut) => void })
   const transports = TRANSPORTS[f.harness];
   const transport = transports.includes(f.transport) ? f.transport : transports[0]!;
   const humans = (people.data?.principals ?? []).filter((p: AdminPrincipal) => p.kind === 'human' && !p.disabled);
+  const names = useAdminNames();
   const active = (spaces.data?.spaces ?? []).filter((s) => !s.archived);
   const errorField = error !== null ? refusedField(error) : null;
   const display = f.display.trim() || handle;
   const managerLabel = external ? f.outside.trim() : managerName === me?.name ? m.connect.you : (humans.find((h) => h.name === managerName)?.display_name ?? managerName);
-  const granted = active.flatMap((s) => (picked[s.slug] ? [{ slug: s.slug, name: s.name || s.slug, role: picked[s.slug]! }] : []));
+  const granted = active.flatMap((s) => (picked[s.slug] ? [{ slug: s.slug, name: names.space(s.slug), role: picked[s.slug]! }] : []));
 
   /** Step 1 is complete: name, handle, manager. */
   const check1 = (): boolean => {
@@ -300,7 +301,7 @@ function ConnectForm({ onCreated }: { onCreated: (r: AgentConnectOut) => void })
             {spaces.data && active.length === 0 && <p className="text-sm text-text-3">{t.noSpaces}</p>}
             <ul className="adm-list" aria-label={t.step2}>
               {active.map((s) => (
-                <SpaceRow key={s.slug} s={s} role={picked[s.slug]} onChange={(role) => setPicked((p) => ({ ...p, [s.slug]: role }))} />
+                <SpaceRow key={s.slug} s={s} name={names.space(s.slug)} role={picked[s.slug]} onChange={(role) => setPicked((p) => ({ ...p, [s.slug]: role }))} />
               ))}
             </ul>
             {fieldError('spaces')}
@@ -381,7 +382,7 @@ export function GrantSummary({ name, granted, external }: { name: string; grante
   );
 }
 
-function SpaceRow({ s, role, onChange }: { s: AdminSpace; role: Exclude<Ladder, 'none'> | undefined; onChange: (r: Exclude<Ladder, 'none'> | undefined) => void }) {
+function SpaceRow({ s, name, role, onChange }: { s: AdminSpace; name: string; role: Exclude<Ladder, 'none'> | undefined; onChange: (r: Exclude<Ladder, 'none'> | undefined) => void }) {
   const options = ladderOptions({ messages: s.inbox, approval: requiresApproval(s) });
   const fallback: Exclude<Ladder, 'none'> = s.inbox && options.includes('guest') ? 'guest' : 'viewer';
   const id = `ca-space-${s.slug}`;
@@ -389,10 +390,12 @@ function SpaceRow({ s, role, onChange }: { s: AdminSpace; role: Exclude<Ladder, 
     <li className="flex flex-wrap items-center gap-3 text-sm">
       <label className="flex min-w-0 flex-1 items-center gap-2">
         <input type="checkbox" checked={role !== undefined} onChange={(e) => onChange(e.target.checked ? fallback : undefined)} />
-        <span className="font-medium t1">{s.name || s.slug}</span>
+        <span className="font-medium t1" title={s.slug}>
+          {name}
+        </span>
         {s.inbox && <span className="text-xs text-text-3">{t.messagesOn}</span>}
       </label>
-      <Select id={id} aria-label={`${t.role}: ${s.name || s.slug}`} value={role ?? ''} disabled={role === undefined} onChange={(e) => onChange(e.target.value as Exclude<Ladder, 'none'>)}>
+      <Select id={id} aria-label={`${t.role}: ${name}`} value={role ?? ''} disabled={role === undefined} onChange={(e) => onChange(e.target.value as Exclude<Ladder, 'none'>)}>
         {role === undefined && <option value="">—</option>}
         {options.map((o) => (
           <option key={o} value={o}>
@@ -485,6 +488,7 @@ const POLL_FOR_MS = 15 * 60 * 1000;
 export function LiveCheck({ name, display, tokenId }: { name: string; display: string; tokenId: string }) {
   const [started] = useState(() => Date.now());
   const [stopped, setStopped] = useState(false);
+  const names = useAdminNames();
   const q = useQuery({
     queryKey: ['admin', 'connection', name, tokenId],
     queryFn: () => admin.agentConnection({ name, token_id: tokenId }),
@@ -535,7 +539,7 @@ export function LiveCheck({ name, display, tokenId }: { name: string; display: s
               <ul className="text-sm" aria-label={t.sees}>
                 {s.sees.map((x) => (
                   <li key={x.space}>
-                    {x.name || x.space} — {LADDER_LABEL[x.role]}
+                    {x.name && x.name !== x.space ? x.name : names.space(x.space)} — {LADDER_LABEL[x.role]}
                     {x.messages_only && <span className="text-text-3">: {t.messagesOnly}</span>}
                     {x.via.length > 0 && <span className="text-text-3"> ({t.via(x.via.join(', '))})</span>}
                   </li>
@@ -550,7 +554,7 @@ export function LiveCheck({ name, display, tokenId }: { name: string; display: s
               <ul className="text-sm" aria-label={t.notSees(s.not_sees.count)}>
                 {s.not_sees.probes.map((p) => (
                   <li key={p.space}>
-                    {p.name || p.space} —{' '}
+                    {p.name && p.name !== p.space ? p.name : names.space(p.space)} —{' '}
                     {p.confirmed ? <span className="text-ok">{t.probeOk}</span> : <span className="text-err">{t.probeBad(p.list, p.read)}</span>}
                   </li>
                 ))}
@@ -574,8 +578,7 @@ export function LiveCheck({ name, display, tokenId }: { name: string; display: s
  */
 function CanSee({ name, display }: { name: string; display: string }) {
   const q = useQuery({ queryKey: ['admin', 'explain', name, '', ''], queryFn: () => admin.accessExplain({ principal: name }) });
-  const spaces = useQuery({ queryKey: ['admin', 'spaces'], queryFn: () => admin.spaceList(true) });
-  const names = new Map((spaces.data?.spaces ?? []).map((s) => [s.slug, s.name]));
+  const names = useAdminNames();
   const seen = (q.data?.spaces ?? []).filter((s) => !s.archived && (s.member ? s.member.member : s.visible));
   return (
     <section aria-labelledby="ca-cansee" className={`${CARD} sumcard`}>
@@ -595,7 +598,7 @@ function CanSee({ name, display }: { name: string; display: string }) {
           {seen.map((s) => (
             <li key={s.space} className="yes">
               <Icon name="check" size="sm" />
-              <span>{s.member ? accessLine(names.get(s.space) ?? s.space, s.member) : `${names.get(s.space) ?? s.space} — ${ROLE_LABEL[s.role]}`}</span>
+              <span>{s.member ? accessLine(names.space(s.space), s.member) : `${names.space(s.space)} — ${ROLE_LABEL[s.role]}`}</span>
             </li>
           ))}
         </ul>

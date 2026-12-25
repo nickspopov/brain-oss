@@ -7,7 +7,7 @@ import { Link } from 'react-router';
 import { admin } from '../../api/client';
 import { routes } from '../../lib/routes';
 import type { AdminSettings } from '../../api/types';
-import { AdminFrame, Field, INPUT, useAdminMutation } from '../../components/admin';
+import { AdminFrame, Field, INPUT, useAdminMutation, useAdminNames } from '../../components/admin';
 import { BTN, BTN_PRIMARY } from '../../components/edit';
 import { ErrorView, Spinner } from '../../components/ui';
 import { tx } from '../../i18n';
@@ -29,6 +29,7 @@ export function SettingsAdminPage() {
 /** Archived spaces: hidden everywhere else; each opens its Settings (restore from the archive there). */
 function ArchivedSpaces() {
   const q = useQuery({ queryKey: ['admin', 'spaces'], queryFn: () => admin.spaceList(true) });
+  const names = useAdminNames();
   const archived = (q.data?.spaces ?? []).filter((s) => s.archived);
   return (
     <section aria-labelledby="settings-archived" className="space-y-2">
@@ -42,7 +43,7 @@ function ArchivedSpaces() {
           {archived.map((s) => (
             <li key={s.id} className="px-1 py-2 text-sm">
               <Link to={routes.spaceSettings(s.slug)} className="font-medium text-accent hover:underline">
-                {s.name}
+                {names.space(s.slug)}
               </Link>
               {s.description && <span className="ml-2 text-text-3">{s.description}</span>}
             </li>

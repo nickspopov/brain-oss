@@ -1,10 +1,13 @@
 // Shared administration elements: form fields, a copy button, mutations with a
 // per-intent `request_id` and cache reset, role selection.
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
-import type { Role } from '../api/types';
+import { admin } from '../api/client';
+import type { AdminPrincipalRow } from '../api/people';
+import type { Role, Subject } from '../api/types';
 import { GRANT_ROLE_LABEL, invalidateAdmin, ROLES } from '../lib/admin';
 import { newRequestId, requestIdFor } from '../lib/edit';
+import { displayOf, spaceNameOf, type DisplayOf } from '../lib/names';
 import { Select } from './controls';
 import { tx } from '../i18n';
 import { PageHead } from '../ui/PageHead';
@@ -25,6 +28,18 @@ export function Field({ label, hint, children, id }: { label: string; hint?: Rea
       {hint && <p className="text-xs text-text-3">{hint}</p>}
     </div>
   );
+}
+
+/** Names on administration screens, from the lists they load anyway (archived spaces and disabled agents included). */
+export function useAdminNames(): { person: DisplayOf; space: (slug: string) => string; subject: (s: Subject) => string } {
+  const principals = useQuery({ queryKey: ['admin', 'principals'], queryFn: () => admin.principalList(true) }).data?.principals as AdminPrincipalRow[] | undefined;
+  const spaces = useQuery({ queryKey: ['admin', 'spaces'], queryFn: () => admin.spaceList(true) }).data?.spaces;
+  return useMemo(() => {
+    const person = displayOf(principals);
+    const homes = new Map((principals ?? []).flatMap((p) => (p.home_space ? [[p.home_space, p.display_name || p.name]] : [])));
+    const names = new Map((spaces ?? []).map((s) => [s.slug, spaceNameOf(s, homes.get(s.slug))]));
+    return { person, space: (slug) => names.get(slug) ?? slug, subject: (s) => (s.type === 'group' ? tx.grants.group(s.name) : person(s.name)) };
+  }, [principals, spaces]);
 }
 
 /**

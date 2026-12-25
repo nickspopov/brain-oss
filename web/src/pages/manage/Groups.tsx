@@ -8,6 +8,7 @@ import { AdminFrame, CARD, Field, INPUT, useAdminMutation } from '../../componen
 import { PeopleTabs } from './AgentsAdmin';
 import { BTN, BTN_DANGER, BTN_PRIMARY, WriteError } from '../../components/edit';
 import { Badge, ErrorView, Spinner } from '../../components/ui';
+import { displayOf } from '../../lib/names';
 import { tx } from '../../i18n';
 
 // ---------------------------------------------------------------- groups
@@ -88,6 +89,7 @@ function GroupCard({ g, principals }: { g: AdminGroup; principals: AdminPrincipa
   const disabled = new Set(principals.filter((p) => p.disabled).map((p) => p.name));
   // Only active people and agents can be added (owner pain 1b.2); disabled members stay listed, greyed, to remove.
   const active = principals.filter((p) => !p.disabled);
+  const display = displayOf(principals);
   const save = () => {
     const changedMeta = description !== g.description || newName.trim() !== g.name;
     if (changedMeta) update.mutate({ name: g.name, ...(newName.trim() !== g.name ? { new_name: newName.trim() } : {}), ...(description !== g.description ? { description } : {}) });
@@ -116,7 +118,7 @@ function GroupCard({ g, principals }: { g: AdminGroup; principals: AdminPrincipa
           : g.members.map((n, i) => (
               <span key={n}>
                 {i > 0 && ', '}
-                {disabled.has(n) ? <span className="text-text-3 line-through" title={tx.access.disabledMember}>{n}</span> : n}
+                {disabled.has(n) ? <span className="text-text-3 line-through" title={`${n} · ${tx.access.disabledMember}`}>{display(n)}</span> : <span title={n}>{display(n)}</span>}
               </span>
             ))}
       </p>
@@ -151,11 +153,11 @@ function GroupCard({ g, principals }: { g: AdminGroup; principals: AdminPrincipa
               <legend className="text-sm font-medium">{tx.access.membersOf(title)}</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-1">
                 {[...list]
-                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .sort((a, b) => display(a.name).localeCompare(display(b.name)))
                   .map((p) => (
-                    <label key={p.id} className="flex items-center gap-1.5 text-sm">
+                    <label key={p.id} className="flex items-center gap-1.5 text-sm" title={p.name}>
                       <input type="checkbox" checked={members.includes(p.name)} onChange={(e) => toggle(p.name, e.target.checked)} />
-                      {p.name}
+                      {display(p.name)}
                     </label>
                   ))}
                 {list.length === 0 && <span className="text-sm text-text-3">{tx.common.none}</span>}
@@ -166,8 +168,8 @@ function GroupCard({ g, principals }: { g: AdminGroup; principals: AdminPrincipa
             <ul className="space-y-1" aria-label={tx.access.disabledMembers}>
               {disabledMembers.map((n) => (
                 <li key={n} className="flex items-center gap-2 text-sm text-text-3">
-                  <span>{n}</span>
-                  <button type="button" className="text-xs hover:underline" onClick={() => toggle(n, false)} aria-label={tx.access.removeDisabled(n)}>
+                  <span title={n}>{display(n)}</span>
+                  <button type="button" className="text-xs hover:underline" onClick={() => toggle(n, false)} aria-label={tx.access.removeDisabled(display(n))}>
                     {tx.access.disabledRemove}
                   </button>
                 </li>

@@ -58,6 +58,28 @@ describe('renderMarkdown (html:false + DOMPurify)', () => {
     expect(el.querySelector('a')?.getAttribute('data-internal')).toBe('1');
   });
 
+  const links = (src: string) => dom(renderMarkdown(src, env));
+  it('a relative link into a neighbouring space gets that space’s address', () => {
+    const el = links(
+      '[a](../../proj-atlas/specs/api%20v2.md#h-auth) [b](../../proj-atlas/) [c](../../proj-atlas) [d](../../proj-atlas/specs/../README.md)',
+    );
+    expect([...el.querySelectorAll('a')].map((a) => [a.getAttribute('href'), a.getAttribute('data-internal')])).toEqual([
+      ['/s/proj-atlas/d/specs/api%20v2.md#h-auth', '1'],
+      ['/s/proj-atlas', '1'],
+      ['/s/proj-atlas', '1'],
+      ['/s/proj-atlas/d/README.md', '1'],
+    ]);
+  });
+
+  it('a link without an address is its text alone, not a dead link; the links around it stay', () => {
+    for (const href of ['../../../etc/x.md', '../..', '/../x.md', '../../Not_A_Slug/x.md', 'ftp://host/x', 'vscode://file/x', '%E0%A4%A']) {
+      const el = links(`See [the **plan**](${href}) and [next](next.md).`);
+      expect(el.textContent!.trim(), href).toBe('See the plan and next.');
+      expect(el.querySelector('strong')?.textContent, href).toBe('plan');
+      expect([...el.querySelectorAll('a')].map((a) => a.getAttribute('href')), href).toEqual(['/s/proj-alpha/d/notes/next.md']);
+    }
+  });
+
   it('external links open in a new tab without referrer', () => {
     const el = dom(renderMarkdown('[x](https://example.com) and https://auto.example', env));
     const links = [...el.querySelectorAll('a')];

@@ -5,6 +5,7 @@ import type { SpaceInfo } from '../../api/types';
 import type { Home, UnsortedOut } from '../../api/library';
 import { SpaceBadges } from '../../components/SpaceBadges';
 import { tx } from '../../i18n';
+import { useAvatarOf } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
 import { ButtonLink } from '../../ui/Button';
@@ -45,6 +46,7 @@ function matches(s: SpaceInfo, home: Home | undefined, q: string): boolean {
 
 export function SpaceList(p: SpaceListProps) {
   const [q, setQ] = useState('');
+  const avatarOf = useAvatarOf();
   const sortCount = new Map((p.unsorted?.spaces ?? []).map((s) => [s.space, s]));
   const label = (s: SpaceInfo) => p.homes.get(s.slug)?.name ?? s.name;
   const visible = p.spaces.filter((s) => matches(s, p.homes.get(s.slug), q.trim())).sort((a, b) => label(a).localeCompare(label(b), tx.locale));
@@ -66,16 +68,15 @@ export function SpaceList(p: SpaceListProps) {
       <SpaceRow
         key={s.slug}
         to={routes.space(s.slug)}
-        lead={home ? <Avatar id={home.of} name={home.of} /> : <SpaceGlyph name={s.name} />}
+        lead={home ? <Avatar {...avatarOf(home.of)} /> : <SpaceGlyph name={s.name} />}
         name={home ? home.name : s.name}
         selected={s.slug === p.selected}
         muted={!!s.archived}
         warn={!!home && !!sort && sort.oldest.age_days > 14}
         description={
-          // One flex line: the rule tags shrink (each ellipsizes) and the description keeps its share, so a row with
-          // several tags (Shared: Review: custom + protected paths) still shows its description.
+          // One flex line: one-word tags, never cut (the full rule is their tooltip), then the description.
           <span className="lib-ds">
-            <SpaceBadges space={s} />
+            <SpaceBadges space={s} short />
             {description && <span className="t1">{description}</span>}
           </span>
         }

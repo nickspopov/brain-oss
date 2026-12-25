@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
+import { initialsOf } from './Avatar';
 import { cx } from './cx';
 
 /** SpaceRow (`.sp`): glyph or the home owner's avatar · name · description (1 line) · last change. */
@@ -24,7 +25,7 @@ export function SpaceRow({ to, lead, name, description, last, selected, muted, w
 export function SpaceGlyph({ name }: { name: string }) {
   return (
     <span className="glyph" aria-hidden="true">
-      {name.trim().slice(0, 2).toUpperCase()}
+      {initialsOf(name)}
     </span>
   );
 }

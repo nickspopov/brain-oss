@@ -2,11 +2,13 @@
 // new document, history with diff and revert, move, delete, trash, file upload.
 // CodeMirror is replaced by a textarea (the real one is tested in codemirror.test.tsx).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import { setFetch } from '../src/api/client';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { setFetch, setUnauthenticatedHandler } from '../src/api/client';
 import { App } from '../src/App';
+import { draftsOf, dropDraftsOf, keepDraft, newDraftKey } from '../src/lib/drafts';
+import { endSession } from '../src/session';
 
 vi.mock('../src/components/CodeEditor', () => ({
   default: ({ value, onChange, label }: { value: string; onChange: (v: string) => void; label: string }) => (
@@ -70,10 +72,11 @@ function fakeServer(ops: Record<string, Handler>, opts: { put?: (url: string, bo
     ...ops,
   };
   const f = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === '/api/v1/auth/logout') return ok({ logged_out: true });
     if (url === '/api/v1/auth/session') return ok({ principal: { name: 'alice', kind: 'human', trust: 'admin', role: 'superadmin', admin: true } });
-    const run = (h: () => unknown) => {
+    const run = async (h: () => unknown) => {
       try {
-        return ok(h());
+        return ok(await h());
       } catch (e) {
         if (e instanceof Fail) return fail(e);
         throw e;
@@ -94,22 +97,43 @@ function fakeServer(ops: Record<string, Handler>, opts: { put?: (url: string, bo
   return { calls, of: (op: string) => calls.filter((c) => c.op === op) };
 }
 
-function renderAt(path: string) {
+function renderAt(...paths: string[]) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: paths });
+  render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return { qc, router, at: () => router.state.location.pathname };
 }
 
-afterEach(() => cleanup());
+beforeAll(() => {
+  // jsdom has <dialog> without the modal API.
+  const proto = HTMLDialogElement.prototype;
+  proto.showModal = function (this: HTMLDialogElement) {
+    this.setAttribute('open', '');
+  };
+  proto.close = function (this: HTMLDialogElement) {
+    this.removeAttribute('open');
+    this.dispatchEvent(new Event('close'));
+  };
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  for (const who of ['alice', 'sam']) dropDraftsOf(who);
+  localStorage.clear();
+});
 
 async function editorText(): Promise<HTMLTextAreaElement> {
   return (await screen.findByLabelText('Document text')) as HTMLTextAreaElement;
 }
+
+/** The save state in the action bar. */
+const barState = () => within(screen.getByRole('button', { name: 'Save' }).closest('form')!).getByRole('status').textContent;
+/** The sidebar's link (the breadcrumb has one too). */
+const libraryLink = () => screen.getAllByRole('link', { name: 'Library' })[0]!;
 
 describe('editor', () => {
   it('opens the head, previews markdown, saves with expected_rev, message and request_id, then shows the document', async () => {
@@ -124,9 +148,10 @@ describe('editor', () => {
     renderAt('/s/handoff/edit/notes/plan.md');
     const ta = await editorText();
     expect(ta.value).toBe('# Plan\n\nline\n');
+    expect(barState()).toBe('Saved');
     expect(screen.getByText('· from revision 2')).toBeTruthy();
     fireEvent.change(ta, { target: { value: '# Plan\n\nnew line\n' } });
-    expect(screen.getByText('· unsaved')).toBeTruthy();
+    expect(barState()).toBe('Unsaved changes');
     // The preview is markdown, with no HTML from the text.
     const preview = within(screen.getByRole('region', { name: 'Preview' }));
     expect(preview.getByRole('heading', { name: 'Plan' })).toBeTruthy();
@@ -159,8 +184,11 @@ describe('editor', () => {
     expect(box.getByLabelText('My version').textContent).toBe('# Plan\n\nmine\n');
     expect(box.getByLabelText('Current version').textContent).toBe(current.content);
     const diff = box.getByLabelText('Difference between the current version and mine');
-    expect(within(diff).getByText('+mine')).toBeTruthy();
-    expect(within(diff).getByText('-theirs')).toBeTruthy();
+    expect(within(diff).getByText('mine').className).toBe('add');
+    expect(within(diff).getByText('theirs').className).toBe('del');
+    // The buttons come before the long texts.
+    const keep = box.getByRole('button', { name: 'Keep editing on top of revision 3' });
+    expect(keep.compareDocumentPosition(diff) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(box.getByLabelText('Changes since the edit started')).toBeTruthy();
     // While the conflict is open, saving is not possible.
     expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
@@ -188,7 +216,7 @@ describe('editor', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Take the current version' }));
     expect((await editorText()).value).toBe('current\n');
     expect(screen.getByText('· from revision 5')).toBeTruthy();
-    expect(screen.queryByText('· unsaved')).toBeNull();
+    expect(barState()).toBe('Saved');
   });
 
   it('a write that became a proposal says so and leaves the document unchanged', async () => {
@@ -241,7 +269,7 @@ describe('editor', () => {
       },
     });
     renderAt('/s/handoff/new?folder=notes');
-    const path = (await screen.findByLabelText('Path in space handoff')) as HTMLInputElement;
+    const path = (await screen.findByLabelText('Path in space Handoff')) as HTMLInputElement;
     expect(path.value).toBe('notes/');
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('The path must not start or end with “/”.')).toBeTruthy();
@@ -259,6 +287,254 @@ describe('editor', () => {
       ['notes/new.md', 0, 'Create notes/new.md'],
       ['notes/new2.md', 0, 'Create notes/new2.md'],
     ]);
+  });
+});
+
+const EDIT = '/s/handoff/edit/notes/plan.md';
+const type = async (text: string) => fireEvent.change(await editorText(), { target: { value: text } });
+const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+const leaveDialog = () => screen.queryByRole('dialog', { name: 'Leave without saving?' });
+
+describe('leaving the editor with unsaved text', () => {
+  it('a link asks; Stay keeps the text, Leave goes on and the text is offered (not applied) on return', async () => {
+    const s = fakeServer({ write: () => ({ status: 'committed', doc: doc({ rev: 3 }) }) });
+    const { router, at } = renderAt(EDIT);
+    await type('mine\n');
+    fireEvent.click(libraryLink());
+    expect(await screen.findByRole('dialog', { name: 'Leave without saving?' })).toBeTruthy();
+    expect(screen.getByText(/This browser keeps it for 14 days/)).toBeTruthy();
+    click('Stay');
+    await waitFor(() => expect(leaveDialog()).toBeNull());
+    expect(at()).toBe(EDIT);
+    expect((await editorText()).value).toBe('mine\n');
+
+    fireEvent.click(screen.getByRole('link', { name: 'Close' }));
+    await screen.findByRole('dialog', { name: 'Leave without saving?' });
+    click('Leave without saving');
+    await waitFor(() => expect(at()).toBe('/s/handoff/d/notes/plan.md'));
+
+    await act(() => router.navigate(EDIT));
+    expect((await editorText()).value).toBe('# Plan\n\nline\n');
+    expect(screen.getByText(/^Restore your unsaved text from \d\d:\d\d\?$/)).toBeTruthy();
+    click('Restore');
+    expect((await editorText()).value).toBe('mine\n');
+    expect(screen.queryByText(/^Restore your unsaved text/)).toBeNull();
+    click('Save');
+    await screen.findByText('Saved: revision 3.');
+    expect(s.of('write')[0]!.input).toMatchObject({ content: 'mine\n', expected_rev: 2 });
+    expect(draftsOf('alice')).toEqual([]);
+  });
+
+  it('Back is guarded; unchanged text, a changed-back text and a jump inside the page are not', async () => {
+    fakeServer({});
+    const { router, at } = renderAt('/library', EDIT);
+    await type('mine\n');
+    await act(() => router.navigate(-1));
+    expect(leaveDialog()).toBeTruthy();
+    expect(at()).toBe(EDIT);
+    click('Stay');
+    await waitFor(() => expect(leaveDialog()).toBeNull());
+    await act(() => router.navigate(`${EDIT}#part`));
+    expect(leaveDialog()).toBeNull();
+    await type('# Plan\n\nline\n');
+    expect(draftsOf('alice')).toEqual([]);
+    await act(() => router.navigate('/library'));
+    expect(leaveDialog()).toBeNull();
+    expect(at()).toBe('/library');
+  });
+
+  it('Save and leave saves and goes where the link led; on a conflict it stays with the text', async () => {
+    let n = 0;
+    fakeServer({
+      write: () => {
+        if (n++ === 0) throw new Fail(409, 'conflict', { reason: 'stale', current: { rev: 3, content_hash: 'h', author: AGENT, updated_at: 't', content: 'theirs\n' } });
+        return { status: 'committed', doc: doc({ rev: 4 }) };
+      },
+    });
+    const { at } = renderAt(EDIT);
+    await type('mine\n');
+    fireEvent.click(libraryLink());
+    fireEvent.click(await screen.findByRole('button', { name: 'Save and leave' }));
+    await screen.findByRole('region', { name: 'Conflict: nothing was saved' });
+    await waitFor(() => expect(leaveDialog()).toBeNull());
+    expect(at()).toBe(EDIT);
+    click('Keep editing on top of revision 3');
+    expect((await editorText()).value).toBe('mine\n');
+    fireEvent.click(libraryLink());
+    fireEvent.click(await screen.findByRole('button', { name: 'Save and leave' }));
+    await waitFor(() => expect(at()).toBe('/library'));
+    expect(draftsOf('alice')).toEqual([]);
+  });
+
+  it('text typed while a save is running stays in the editor, on top of the saved revision', async () => {
+    const s = fakeServer({ write: (i) => ({ status: 'committed', doc: doc({ rev: Number(i.expected_rev) + 1 }) }) });
+    const { at } = renderAt(EDIT);
+    await type('one\n');
+    const ta = await editorText();
+    click('Save');
+    fireEvent.change(ta, { target: { value: 'one\ntwo\n' } });
+    expect(await screen.findByText('· from revision 3')).toBeTruthy();
+    expect(at()).toBe(EDIT);
+    expect((await editorText()).value).toBe('one\ntwo\n');
+    await waitFor(() => expect(barState()).toBe('Unsaved changes'));
+    click('Save');
+    await screen.findByText('Saved: revision 4.');
+    expect(s.of('write').map((c) => [c.input.content, c.input.expected_rev])).toEqual([['one\n', 2], ['one\ntwo\n', 3]]);
+  });
+
+  it('left while the save was running: its answer does not pull the user back', async () => {
+    let answer = () => {};
+    fakeServer({ write: () => new Promise((r) => (answer = () => r({ status: 'committed', doc: doc({ rev: 3 }) }))) });
+    const { router, at } = renderAt(EDIT);
+    await type('one\n');
+    click('Save');
+    fireEvent.click(libraryLink());
+    click('Leave without saving');
+    await waitFor(() => expect(at()).toBe('/library'));
+    await act(() => router.navigate('/people'));
+    answer();
+    await waitFor(() => expect(draftsOf('alice')).toEqual([]));
+    await act(() => new Promise((r) => setTimeout(r, 100)));
+    expect(at()).toBe('/people');
+  });
+
+  it('with the on-screen keyboard open the shell is as tall as what is visible; closing it or leaving undoes that', async () => {
+    const vv = Object.assign(new EventTarget(), { scale: 1, height: 800 });
+    vi.stubGlobal('visualViewport', vv);
+    vi.stubGlobal('scrollTo', vi.fn());
+    vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800);
+    const root = document.documentElement;
+    fakeServer({});
+    renderAt(EDIT);
+    await editorText();
+    expect(root.hasAttribute('data-kb')).toBe(false);
+    vv.height = 460;
+    vv.dispatchEvent(new Event('resize'));
+    expect(root.hasAttribute('data-kb')).toBe(true);
+    expect(root.style.getPropertyValue('--kb-visible')).toBe('460px');
+    cleanup();
+    expect(root.hasAttribute('data-kb')).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('Ctrl+S saves from anywhere on the page', async () => {
+    const s = fakeServer({ write: () => ({ status: 'committed', doc: doc({ rev: 3 }) }) });
+    renderAt(EDIT);
+    await type('mine\n');
+    fireEvent.keyDown(screen.getByLabelText('Revision message'), { key: 's', ctrlKey: true });
+    await screen.findByText('Saved: revision 3.');
+    expect(s.of('write')).toHaveLength(1);
+  });
+});
+
+describe('kept drafts', () => {
+  const at = Date.now() - 60_000;
+
+  it('the document moved on: the offer says so and saving goes through the conflict screen', async () => {
+    keepDraft(newDraftKey('alice', '01DOC'), { text: 'mine\n', baseRev: 1, path: 'notes/plan.md', at });
+    const s = fakeServer({
+      write: () => {
+        throw new Fail(409, 'conflict', { reason: 'stale', current: { rev: 2, content_hash: 'h', author: AGENT, updated_at: 't', content: 'theirs\n' } });
+      },
+    });
+    renderAt(EDIT);
+    expect(await screen.findByText(/that text started from revision 1, now it is revision 2/)).toBeTruthy();
+    click('Restore');
+    click('Save');
+    expect(await screen.findByRole('region', { name: 'Conflict: nothing was saved' })).toBeTruthy();
+    expect(s.of('write')[0]!.input).toMatchObject({ content: 'mine\n', expected_rev: 1 });
+  });
+
+  it('Discard removes the draft; text typed beside an undecided offer does not overwrite it', async () => {
+    keepDraft(newDraftKey('alice', '01DOC'), { text: 'older\n', baseRev: 2, path: 'notes/plan.md', at });
+    fakeServer({});
+    renderAt(EDIT);
+    await type('newer\n');
+    expect(draftsOf('alice').map((d) => d.text)).toEqual(['newer\n', 'older\n']);
+    click('Restore');
+    expect((await editorText()).value).toBe('older\n');
+    click('Restore');
+    expect((await editorText()).value).toBe('newer\n');
+    click('Discard');
+    expect(screen.queryByText(/^Restore your unsaved text/)).toBeNull();
+    expect(draftsOf('alice').map((d) => d.text)).toEqual(['newer\n']);
+  });
+
+  it('a new document: the draft comes back with its path; a ready path is only offered its own', async () => {
+    keepDraft(newDraftKey('alice', 'new:handoff'), { text: 'idea\n', baseRev: 0, path: 'notes/idea.md', at });
+    fakeServer({});
+    renderAt('/s/handoff/new?folder=notes');
+    expect(await screen.findByText(/^Restore your unsaved text for notes\/idea\.md from/)).toBeTruthy();
+    click('Restore');
+    expect((await editorText()).value).toBe('idea\n');
+    expect((screen.getByLabelText('Path in space Handoff') as HTMLInputElement).value).toBe('notes/idea.md');
+    cleanup();
+    renderAt('/s/handoff/new?path=AGENTS.md');
+    await editorText();
+    expect(screen.queryByText(/^Restore your unsaved text/)).toBeNull();
+  });
+
+  it('another principal’s draft of the same document is neither offered nor counted', async () => {
+    keepDraft(newDraftKey('sam', '01DOC'), { text: 'sam’s text\n', baseRev: 2, path: 'notes/plan.md', at });
+    fakeServer({});
+    const { at: where } = renderAt(EDIT);
+    await editorText();
+    expect(screen.queryByText(/^Restore your unsaved text/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Account menu/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Log out' }));
+    await waitFor(() => expect(where()).toBe('/login'));
+    expect(draftsOf('sam')).toHaveLength(1);
+  });
+
+  it('logging out asks when it would delete unsaved text, then deletes it without the leave question', async () => {
+    fakeServer({});
+    const { at: where } = renderAt(EDIT);
+    await type('mine\n');
+    const logout = () => {
+      fireEvent.click(screen.getByRole('button', { name: /Account menu/ }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Log out' }));
+    };
+    logout();
+    expect(await screen.findByRole('dialog', { name: 'Log out and delete unsaved text?' })).toBeTruthy();
+    click('Stay');
+    expect((await editorText()).value).toBe('mine\n');
+    expect(draftsOf('alice')).toHaveLength(1);
+    logout();
+    click('Log out and delete');
+    await waitFor(() => expect(where()).toBe('/login'));
+    expect(leaveDialog()).toBeNull();
+    expect(draftsOf('alice')).toEqual([]);
+    expect(JSON.stringify(localStorage)).not.toContain('mine');
+  });
+
+  it('an expired session goes to the login page without a question and keeps the draft', async () => {
+    fakeServer({
+      write: () => {
+        throw new Fail(401, 'unauthenticated');
+      },
+    });
+    const { qc, at: where } = renderAt(EDIT);
+    setUnauthenticatedHandler(() => endSession(qc));
+    await type('mine\n');
+    click('Save');
+    await waitFor(() => expect(where()).toBe('/login'));
+    setUnauthenticatedHandler(() => {});
+    expect(leaveDialog()).toBeNull();
+    expect(draftsOf('alice').map((d) => d.text)).toEqual(['mine\n']);
+  });
+
+  it('a full or disabled storage does not break editing, and the leave question tells the truth', async () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    fakeServer({ write: () => ({ status: 'committed', doc: doc({ rev: 3 }) }) });
+    renderAt(EDIT);
+    await type('mine\n');
+    fireEvent.click(libraryLink());
+    expect(await screen.findByText(/could not keep a copy\. If you leave, it is lost\./)).toBeTruthy();
+    click('Stay');
+    click('Save');
+    expect(await screen.findByText('Saved: revision 3.')).toBeTruthy();
   });
 });
 
@@ -282,14 +558,14 @@ describe('history', () => {
     expect(list.getByText('→ to revision 1')).toBeTruthy();
     expect(list.getByText('revert')).toBeTruthy();
     // By default, the latest edit (2 → 3).
-    expect(await screen.findByText('+after 3')).toBeTruthy();
+    expect((await screen.findByText('after 3')).className).toBe('add');
     expect(s.of('diff')[0]!.input).toMatchObject({ space: 'handoff', path: 'notes/plan.md', from: 2, to: 3 });
 
     fireEvent.change(screen.getByLabelText('Revision A'), { target: { value: '1' } });
-    expect(await screen.findByText('-before 1')).toBeTruthy();
+    expect((await screen.findByText('before 1')).className).toBe('del');
     // Selecting a revision shows what it changed (was: its “What changed” button).
     fireEvent.click(list.getByRole('button', { name: /Revision 2\b/ }));
-    expect(await screen.findByText('+after 2')).toBeTruthy();
+    expect((await screen.findByText('after 2')).className).toBe('add');
 
     // The head has no restore; another revision restores after a confirmation (Restore it… → Revert to rev n).
     fireEvent.click(list.getByRole('button', { name: /Revision 3\b/ }));

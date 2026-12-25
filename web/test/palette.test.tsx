@@ -146,6 +146,34 @@ describe('⌘K palette', () => {
     expect(docRow.textContent).not.toMatch(/\*\*|\]\(/);
   });
 
+  it('a message found by its text is its conversation’s row, named by display names; an agent home is named by its agent', async () => {
+    server({
+      spaces: () => ({ spaces: [...SPACES, { slug: 'agent-ops', name: 'agent-ops', description: '', role: 'write', review_mode: 'off', executable: false, protected_paths: [], kind: 'home', home_of: 'ops' }] }),
+      admin_principal_list: () => ({ principals: [{ id: '1', name: 'coder', display_name: 'Coder' }, { id: '2', name: 'ops', display_name: 'Ops' }] }),
+      jump: () => ({
+        docs: [
+          { ...JUMP.docs[0]!, id: 'T1', title: 'Payout questions', snippet: '# Payout is **late**' },
+          { ...JUMP.docs[0]!, id: 'M5', title: 'Re: Payout hold', thread_id: 'T5', snippet: 'hold it' },
+          { ...JUMP.docs[0]!, id: 'M6', title: 'Re: Re: Payout hold', thread_id: 'T5', snippet: 'no' },
+          { ...JUMP.docs[0]!, id: 'D7', space: 'agent-ops', path: 'payout.md', title: 'Payout notes' },
+        ],
+        conversations: [JUMP.conversations[0]!],
+        people: [],
+        spaces: [{ slug: 'agent-ops', name: 'agent-ops', kind: 'home' }],
+      }),
+    });
+    renderAt('/account');
+    await screen.findByRole('heading', { level: 1, name: 'Account' });
+    await press('k', { ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Search or jump to' });
+    fireEvent.change(within(dialog).getByRole('combobox'), { target: { value: 'payout' } });
+    const convs = within(await within(dialog).findByRole('group', { name: 'Conversations' }));
+    await waitFor(() => expect(convs.getAllByRole('option').map((o) => o.textContent)).toEqual(['Payout questionsCoder ↔ Ops · HivePayout is late', 'Payout holdHivehold it']));
+    expect(convs.getAllByRole('option').map((o) => o.getAttribute('href'))).toEqual(['/c/T1', '/c/T5']);
+    expect(within(within(dialog).getByRole('group', { name: 'Documents' })).getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringMatching(/^Payout notesOps’s home/)]);
+    expect(within(within(dialog).getByRole('group', { name: 'People, agents and spaces' })).getByText('Ops’s home')).toBeTruthy();
+  });
+
   it('actions come from catalog: only the ops this caller has; no results says so and offers the document text', async () => {
     server();
     renderAt('/account');
@@ -194,7 +222,7 @@ describe('Search tab', () => {
     fireEvent.change(box, { target: { value: 'payout' } });
     await screen.findByRole('group', { name: 'Documents' });
     const list = within(screen.getByRole('listbox', { name: 'Results' }));
-    expect(list.getByRole('option', { name: /Payout plan/ })).toBeTruthy();
+    expect(within(list.getByRole('option', { name: /Payout plan/ })).getByText('Payout').tagName).toBe('MARK');
     expect(list.queryByText(/Guest space/)).toBeNull();
     fireEvent.submit(box.closest('form')!);
     await waitFor(() => expect(where()).toBe('/search?q=payout'));
@@ -202,6 +230,45 @@ describe('Search tab', () => {
     expect(results.getByText('payout').tagName).toBe('MARK');
     expect(results.queryByText('Guest hit')).toBeNull();
     expect(s.of('search').at(-1)).toMatchObject({ query: 'payout' });
-    expect(within(screen.getByRole('option', { name: /Payout plan/ })).getByText('Payout').tagName).toBe('MARK');
+  });
+
+  it('a submitted query lists each document and each conversation once, with where it matched and clean text', async () => {
+    const author = (name: string) => ({ name, kind: 'agent', trust: 'trusted' });
+    const doc = (id: string, path: string, title: string, by = 'coder') => ({ id, space: 'proj-hive', path, title, updated_at: new Date(NOW).toISOString(), author: author(by) });
+    server({
+      admin_principal_list: () => ({ principals: [{ id: '1', name: 'coder', display_name: 'Coder' }, { id: '2', name: 'ops', display_name: 'Ops (resident)' }] }),
+      jump: () => ({ ...JUMP, docs: [JUMP.docs[0]!, { ...JUMP.docs[0]!, id: 'M2', title: 'Re: Payout questions', thread_id: 'T1' }], conversations: [JUMP.conversations[0]!, { thread_id: 'T9', title: 'Payout by subject only', participants: ['ops', 'coder'], space: 'proj-hive' }] }),
+      search: () => ({
+        results: [
+          { doc: doc('D1', 'notes/payout/plan.md', 'Payout plan'), snippet: { text: '| | `weekly` | payout | | ## Next ```ts', highlights: [[15, 21]] }, matched_in: ['title', 'body'], match: 'all' },
+          { doc: doc('M2', 'ops/2026-12-01-re-payout-questions.md', 'Re: Payout questions'), snippet: { text: 'the **payout**', highlights: [[6, 12]] }, matched_in: ['title', 'path'], thread_id: 'T1', match: 'all' },
+          { doc: doc('T1', 'coder/2026-12-01-payout-questions.md', 'Payout questions', 'ops'), snippet: { text: 'payout?', highlights: [[0, 6]] }, matched_in: ['body'], match: 'all' },
+          { doc: doc('D3', 'notes/other.md', 'Other'), snippet: { text: 'a payout', highlights: [[2, 8]] }, matched_in: ['body'], match: 'partial', missing_words: ['weekly'] },
+        ],
+      }),
+    });
+    renderAt('/search?q=payout');
+    const list = within(await screen.findByRole('list', { name: 'Search results' }));
+    await list.findByText('Payout by subject only');
+    const rows = list.getAllByRole('listitem').map((li) => li.textContent!.replace(/\d+ \w+ \d{4}, \d\d:\d\d$/, ''));
+    await waitFor(() => expect(list.getAllByRole('listitem')[1]!.textContent).toContain('Coder ↔ Ops (resident) · Hive'));
+    expect(rows[0]).toMatch(/^Payout planHive · notes \/ payoutweekly · payout · NextFound in title and text/);
+    expect(list.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Payout plan', '/s/proj-hive/d/notes/payout/plan.md'],
+      ['Payout questions', '/c/T1'],
+      ['Other', '/s/proj-hive/d/notes/other.md'],
+      ['Payout by subject only', '/c/T9'],
+    ]);
+    const [, mail, other, bySubject] = list.getAllByRole('listitem');
+    expect(within(mail!).getByText('Found in subject and text')).toBeTruthy();
+    expect(within(mail!).getByText('2 messages')).toBeTruthy();
+    expect(within(mail!).getByText('payout').tagName).toBe('MARK');
+    expect(within(other!).getByText('Only some of the words matched (not ‘weekly’)')).toBeTruthy();
+    expect(within(bySubject!).getByText('Found in subject')).toBeTruthy();
+    // The list above holds only what the results do not: people, spaces and actions.
+    const above = within(screen.getByRole('listbox', { name: 'Results' }));
+    expect(above.queryByRole('group', { name: 'Documents' })).toBeNull();
+    expect(above.queryByRole('group', { name: 'Conversations' })).toBeNull();
+    expect(above.getByRole('group', { name: 'People, agents and spaces' })).toBeTruthy();
   });
 });

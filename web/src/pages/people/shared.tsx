@@ -1,14 +1,13 @@
 // Shared pieces of the people area (People & agents, the agent page, the thread, All activity): time words, who is who,
 // digest event sentences and their days, conversation rows. Built only from web/src/ui components and the tokens.
-import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { api } from '../../api/client';
 import { toMs, type ConversationThread, type DigestDayOut, type DigestEvent, type Person } from '../../api/people';
 import { tx } from '../../i18n';
 import { noteText } from '../../lib/events';
 import { displayOf, PersonName } from '../../lib/names';
 import { plainText } from '../../lib/plaintext';
+import { clock, longDay, shortDate, weekday, weekdayShort } from '../../lib/time';
 import { routes } from '../../lib/routes';
 import { Avatar, AvatarPair } from '../../ui/Avatar';
 import { ConversationRow } from '../../ui/ConversationRow';
@@ -20,17 +19,8 @@ const t = tx.people;
 
 // ---------------------------------------------------------------- time words (browser-local; ISO UTC in the tooltip)
 
-// Day-first dates and a 24-hour clock, as the spec words them ("Tuesday, 1 December", "28 Nov", "17:10").
-const L = t.dateLocale;
-const clockFmt = new Intl.DateTimeFormat(L, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const weekdayFmt = new Intl.DateTimeFormat(L, { weekday: 'short' });
-const weekdayLong = new Intl.DateTimeFormat(L, { weekday: 'long' });
-const dayMonth = new Intl.DateTimeFormat(L, { day: 'numeric', month: 'short' });
-const dayLong = new Intl.DateTimeFormat(L, { weekday: 'long', day: 'numeric', month: 'long' });
-const dateLong = new Intl.DateTimeFormat(L, { day: 'numeric', month: 'long', year: 'numeric' });
-
+export { clock, shortDate, fullDate as longDate } from '../../lib/time';
 export const iso = (ms: number | undefined): string | undefined => (ms === undefined ? undefined : new Date(ms).toISOString());
-export const clock = (ms: number): string => clockFmt.format(new Date(ms));
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
 /** "now", "2 min ago", "3 h ago", "09:15" (earlier today), "Tue" (this week), "22 d ago". */
@@ -41,7 +31,7 @@ export function ago(ms: number | undefined, now = Date.now()): string {
   if (d < 3_600_000) return `${Math.floor(d / 60_000)} min ago`;
   if (d < 12 * 3_600_000) return `${Math.floor(d / 3_600_000)} h ago`;
   if (sameDay(ms, now)) return clock(ms);
-  if (d < 6 * 86_400_000) return weekdayFmt.format(new Date(ms));
+  if (d < 6 * 86_400_000) return weekdayShort(ms);
   return `${Math.floor(d / 86_400_000)} d ago`;
 }
 
@@ -58,22 +48,18 @@ export function age(ms: number | undefined, now = Date.now()): string {
 export function when(ms: number | undefined, now = Date.now()): string {
   if (ms === undefined) return '—';
   if (sameDay(ms, now)) return clock(ms);
-  if (now - ms < 6 * 86_400_000) return `${weekdayFmt.format(new Date(ms))} ${clock(ms)}`;
-  return dayMonth.format(new Date(ms));
+  if (now - ms < 6 * 86_400_000) return `${weekdayShort(ms)} ${clock(ms)}`;
+  return shortDate(ms, now);
 }
 
-/** A short date: "28 Nov". */
-export const shortDate = (ms: number): string => dayMonth.format(new Date(ms));
-export const longDate = (ms: number): string => dateLong.format(new Date(ms));
-
-/** "Today", "Yesterday, Wednesday", "Tuesday, 1 December" for a local day "YYYY-MM-DD". */
+/** "Today", "Yesterday, Wednesday", "Tuesday 1 December" for a local day "YYYY-MM-DD". */
 export function dayLabel(date: string, now = Date.now()): string {
   const [y, m, d] = date.split('-').map(Number);
   if (!y || !m || !d) return date;
   const at = new Date(y, m - 1, d, 12).getTime();
   if (sameDay(at, now)) return t.activity.today;
-  if (sameDay(at, now - 86_400_000)) return t.activity.yesterday(weekdayLong.format(new Date(at)));
-  return dayLong.format(new Date(at));
+  if (sameDay(at, now - 86_400_000)) return t.activity.yesterday(weekday(at));
+  return longDay(at);
 }
 
 // ---------------------------------------------------------------- who is who
@@ -97,21 +83,14 @@ export function whoFrom(people: Person[] | undefined, me?: string): WhoOf {
   };
 }
 
-/** The name an avatar takes its initials from: without a parenthetical ("Ops (resident)" → OP, not O(). */
-export const avatarName = (display: string): string => display.replace(/\s*\([^)]*\)/g, '').trim() || display;
-
 export function WhoAvatar({ who, size }: { who: Who; size?: 's' | 'm' | 'l' | 'xl' }) {
-  return <Avatar id={who.name} name={avatarName(who.display)} size={size} person={who.person} ext={who.ext} off={who.off} />;
+  return <Avatar id={who.name} name={who.display} size={size} person={who.person} ext={who.ext} off={who.off} />;
 }
 
-/** Space slug → name, from `spaces` (the slug while it loads or for a space not listed). */
-export function useSpaceNames(): (slug: string) => string {
-  const q = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
-  return useMemo(() => {
-    const m = new Map((q.data?.spaces ?? []).map((s) => [s.slug, s.name]));
-    return (slug: string) => m.get(slug) ?? slug;
-  }, [q.data]);
-}
+/** One side of an AvatarPair, with the same marks as WhoAvatar. */
+export const pairSide = (w: Who) => ({ id: w.name, name: w.display, person: w.person, ext: w.ext, off: w.off });
+
+export { useSpaceNames } from '../../lib/names';
 
 // ---------------------------------------------------------------- event sentences (spec §6.5: words from structured events)
 
@@ -338,7 +317,7 @@ export function ConvRow({ th, who, me, subject, spaceName, now = Date.now() }: {
   return (
     <ConversationRow
       to={routes.thread(th.thread_id)}
-      pair={<AvatarPair a={{ id: pa.name, name: avatarName(pa.display), person: pa.person }} b={{ id: pb.name, name: avatarName(pb.display), person: pb.person }} />}
+      pair={<AvatarPair a={{ id: pa.name, name: pa.display, person: pa.person }} b={{ id: pb.name, name: pb.display, person: pb.person }} />}
       title={th.title}
       state={<span title={iso(since)}>{state}</span>}
       waiting={th.state !== 'closed'}

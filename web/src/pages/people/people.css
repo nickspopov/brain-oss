@@ -26,7 +26,7 @@
 .sheet{margin-top:var(--s5);padding:var(--s4);border-radius:var(--r-lg);background:var(--bg-raised);box-shadow:var(--shadow-card);display:flex;flex-direction:column;gap:var(--s3);max-width:var(--measure)}
 .sheet h2{font:var(--t-title)}
 .sheet label{display:flex;flex-direction:column;gap:var(--s1);font:var(--t-small);color:var(--text-2);min-width:0}
-.sheet textarea{display:block;width:100%;min-height:calc(4*var(--reply-min) / 2);padding:var(--gap-row) var(--s3);border-radius:var(--r-md);background:var(--bg-raised);box-shadow:var(--shadow-card);font:var(--t-body);color:var(--text);border:0;outline:none;resize:vertical}
+.sheet textarea{display:block;width:100%;min-height:calc(4*var(--reply-min) / 2);padding:var(--gap-row) var(--s3);border-radius:var(--r-md);background:var(--bg-raised);box-shadow:var(--shadow-field);font:var(--t-body);color:var(--text);border:0;outline:none;resize:vertical}
 .sheet textarea:focus-visible{box-shadow:0 0 0 var(--s0) var(--accent)}
 .sheet .bar{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
 .sheet .bar .hint{margin-right:auto;font:var(--t-small);color:var(--text-3);min-width:0}
