@@ -158,6 +158,59 @@ md.renderer.rules.task_checkbox = (tokens, idx) => {
   return `<input type="checkbox" class="task-check" data-task="${index}"${checked ? ' checked' : ''} disabled aria-label="${escapeHtml(label)}">`;
 };
 
+// `~text~` (GitHub's single tilde), only at word borders, like `_`: `a~b~c` and `~5` stay text, and so does a tilde
+// beside a slash on its opening side (`~/notes`, `/~alex`). Its delimiters carry a marker of their own, so `~` never
+// pairs with `~~`; markdown-it's balance_pairs does the pairing.
+const TILDE = 0x7e;
+const SINGLE_TILDE = -TILDE;
+md.inline.ruler.before('strikethrough', 'single_strike', (state, silent) => {
+  const at = state.pos;
+  if (silent || state.src.charCodeAt(at) !== TILDE) return false;
+  const run = state.scanDelims(at, false);
+  if (run.length !== 1) return false;
+  const open = run.can_open && state.src[at - 1] !== '/' && state.src[at + 1] !== '/';
+  if (!open && !run.can_close) return false;
+  state.push('text', '', 0).content = '~';
+  state.delimiters.push({ marker: SINGLE_TILDE, length: 0, token: state.tokens.length - 1, end: -1, open, close: run.can_close });
+  state.pos++;
+  return true;
+});
+md.inline.ruler2.after('balance_pairs', 'single_strike', (state) => {
+  for (const delimiters of [state.delimiters, ...state.tokens_meta.map((m) => m?.delimiters ?? [])]) {
+    for (const d of delimiters) {
+      if (d.marker !== SINGLE_TILDE || d.end === -1) continue;
+      for (const [i, type, nesting] of [[d.token, 's_open', 1], [delimiters[d.end]!.token, 's_close', -1]] as const) {
+        Object.assign(state.tokens[i]!, { type, tag: 's', nesting, markup: '~', content: '' });
+      }
+    }
+  }
+  return false;
+});
+
+// Callouts (GitHub): a quote whose first line is `[!NOTE]` (or another type below) alone. Class, icon (CSS) and title
+// come from the type; an unknown type stays a plain quote. The marker's line is a block of its own, so what follows it
+// is parsed like the start of any quote.
+const CALLOUT_RE = /^\[!(note|tip|important|warning|caution)\][ \t]*$/i;
+md.block.ruler.before('table', 'callout', (state, line) => {
+  const quote = state.tokens.at(-1);
+  if (quote?.type !== 'blockquote_open' || quote.map?.[0] !== line || state.sCount[line]! - state.blkIndent >= 4) return false;
+  const m = CALLOUT_RE.exec(state.src.slice(state.bMarks[line]! + state.tShift[line]!, state.eMarks[line]));
+  if (!m) return false;
+  const type = m[1]!.toLowerCase() as keyof typeof tx.markdown.callout;
+  quote.attrs = [['class', `callout callout-${type}`], ['role', 'note']];
+  state.push('callout_title', 'p', 0).content = tx.markdown.callout[type];
+  state.line = line + 1;
+  return true;
+});
+md.renderer.rules.callout_title = (tokens, idx) => `<p class="callout-title">${escapeHtml(tokens[idx]!.content)}</p>\n`;
+
+// Column alignment as a class: markdown-it writes an inline style, which the sanitiser and the page's CSP drop.
+md.renderer.rules.th_open = md.renderer.rules.td_open = (tokens, idx) => {
+  const token = tokens[idx]!;
+  const align = /^text-align:(center|right)$/.exec(String(token.attrGet('style') ?? ''))?.[1];
+  return align ? `<${token.tag} class="col-${align}">` : `<${token.tag}>`;
+};
+
 // Tables and code scroll inside a frame (spec §5: `.scroller`, a declared scroller for the overflow probe); the
 // fade on the cut edge and the phone caption are added by components/Markdown.
 md.renderer.rules.table_open = () => '<div class="scroller wide"><div class="in" data-scroll="">\n<table>\n';

@@ -282,6 +282,10 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .prose>*+*{margin-top:var(--s4)}
 .prose h1,.prose h2{font:var(--t-h2);margin-top:var(--s6);letter-spacing:-.005em}
 .prose h3{font:var(--t-title);margin-top:var(--s5)}
+.prose :is(h4,h5,h6){margin-top:var(--s4)}
+:is(.prose,.md) :is(h4,h5,h6){font:var(--t-body);font-weight:600;color:var(--text-2)}
+:is(.prose,.md) h5{font:var(--t-head)}
+:is(.prose,.md) h6{font:var(--t-small);font-weight:600}
 .prose ul,.prose ol{padding-left:var(--s5)}
 .prose ul{list-style:disc}.prose ol{list-style:decimal}
 .prose li+li{margin-top:var(--s2)}
@@ -302,10 +306,24 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .prose code{font:var(--t-code);background:var(--bg-sunken);padding:1px var(--s1);border-radius:var(--r-xs);overflow-wrap:anywhere}
 .prose pre{padding:var(--s3) var(--s4);font:var(--t-code);white-space:pre;background:var(--bg-sunken);border-radius:var(--r-md);overflow-x:auto}
 .prose pre code{background:none;padding:0;overflow-wrap:normal}
-.prose blockquote{border-left:var(--s1) solid var(--line-strong);padding-left:var(--s4);color:var(--text-2)}
+:is(.prose,.md) blockquote{border-left:var(--s1) solid var(--line-strong);padding-left:var(--s4);color:var(--text-2)}
+/* callouts (`> [!NOTE]`): `--co` colours the edge, the icon and the title; the text keeps the page's colours */
+:is(.prose,.md) .callout{border-left-color:var(--co);color:var(--text)}
+:is(.prose,.md) .callout>*+*{margin-top:var(--s2)}
+:is(.prose,.md) .callout>:last-child{margin-bottom:0}
+.callout-title{display:flex;align-items:center;gap:var(--gap-inline);font:var(--t-title);color:var(--co)}
+.callout-title::before{content:"";flex:none;width:var(--icon);height:var(--icon);background:currentColor;mask:var(--co-icon) center/contain no-repeat}
+.callout-note{--co:var(--text-2);--co-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 11.2V7.5M8 5v-.2'/%3E%3C/svg%3E")}
+.callout-tip{--co:var(--ok);--co-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 11.5c0-1.5-2-2.3-2-5a4 4 0 0 1 8 0c0 2.7-2 3.5-2 5zM6.5 14.2h3'/%3E%3C/svg%3E")}
+.callout-important{--co:var(--accent);--co-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 2.5h12v8.5H8l-3 2.8V11H2zM8 4.8v2M8 8.9v.1'/%3E%3C/svg%3E")}
+.callout-warning{--co:var(--warn);--co-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2 14.5 13.5h-13zM8 6.3v3.2M8 11.5v.1'/%3E%3C/svg%3E")}
+.callout-caution{--co:var(--err);--co-icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.4 1.8h5.2l3.6 3.6v5.2l-3.6 3.6H5.4l-3.6-3.6V5.4zM8 4.8v3.7M8 11v.1'/%3E%3C/svg%3E")}
 .prose strong{font-weight:600}
 .prose table{border-collapse:collapse;width:100%;font:var(--t-body)}
-.prose th{font:var(--t-head);text-align:left;color:var(--text-2);background:var(--bg-sunken);white-space:nowrap}
+:is(.prose,.md) th{text-align:left}
+:is(.prose,.md) .col-center{text-align:center}
+:is(.prose,.md) .col-right{text-align:right}
+.prose th{font:var(--t-head);color:var(--text-2);background:var(--bg-sunken);white-space:nowrap}
 .prose th,.prose td{padding:var(--s2) var(--s3);border-bottom:1px solid var(--line);vertical-align:top}
 .scroller{position:relative;margin:0 0 var(--s5);border-radius:var(--r-md);box-shadow:var(--shadow-card);background:var(--bg-raised)}
 .scroller>.in{overflow-x:auto;border-radius:var(--r-md)}
@@ -531,6 +549,7 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
   .ev{grid-template-columns:var(--av-m) minmax(0,1fr)}
   .ev time{display:none}
   .scroller{margin-left:calc(-1*var(--s4));margin-right:calc(-1*var(--s4));border-radius:0}
+  :is(.prose,.md) .callout .scroller{margin-left:0}
   .scroller>.in,.scroller.cut::after{border-radius:0}
   .scroller .hint{display:block}
   .hero{display:block}

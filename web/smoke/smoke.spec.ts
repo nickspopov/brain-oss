@@ -271,6 +271,46 @@ test('task-list checkboxes: click and Space flip that item in the source, a stal
   for (let i = 0; i < 3; i++) await expect(boxes.nth(i)).toBeDisabled();
 });
 
+test('markdown extras: alignment, h4, strike and callouts look the same in the reader and in the editor preview', async ({ page }, info) => {
+  const path = `extras-${info.project.name}.md`;
+  const s = state();
+  const content = '# Extras\n\n### Third\n\n#### Fourth\n\nBody ~old~ text.\n\n| Name | Mid | Count |\n| --- | :-: | --: |\n| ferry | a | 12 |\n\n> [!WARNING]\n> Mind the [gap](gap.md).\n\n> [!NOTE]\n> Noted.\n\n> plain quote\n';
+  const created = await page.request.post(`${s.origin}/api/v1/ops/write`, { headers: { Authorization: `Bearer ${s.tokens['alice-assistant']}` }, data: { space: 'shared', path, content, message: 'seed' } });
+  expect(created.status()).toBe(200);
+  const check = async (root: string) => {
+    const at = page.locator(root);
+    await expect(at.locator('td').nth(0)).toHaveCSS('text-align', /^(left|start)$/);
+    for (const cell of ['th', 'td']) {
+      await expect(at.locator(cell).nth(1)).toHaveCSS('text-align', 'center');
+      await expect(at.locator(cell).nth(2)).toHaveCSS('text-align', 'right');
+    }
+    await expect(at.locator('s')).toHaveCSS('text-decoration-line', 'line-through');
+    const callouts = at.getByRole('note');
+    await expect(callouts.locator('.callout-title')).toHaveText(['Warning', 'Note']);
+    const looks = await at.evaluate((el) => {
+      const head = (sel: string) => {
+        const { fontSize, fontWeight, color } = getComputedStyle(el.querySelector(sel)!);
+        return { size: parseFloat(fontSize), fontWeight, color };
+      };
+      const [h3, h4, p] = [head('h3'), head('h4'), head('p')];
+      return {
+        heads: h3.size > h4.size && h3.color !== h4.color && h4.fontWeight === '600' && p.fontWeight === '400',
+        edges: Array.from(el.querySelectorAll('blockquote'), (q) => getComputedStyle(q).borderLeftColor),
+        icons: Array.from(el.querySelectorAll('.callout-title'), (t) => getComputedStyle(t, '::before').maskImage.startsWith('url("data:image/svg+xml,')),
+      };
+    });
+    expect(looks.heads).toBe(true);
+    expect(new Set(looks.edges).size).toBe(3);
+    expect(looks.icons).toEqual([true, true]);
+  };
+  await login(page, `/s/shared/d/${path}`);
+  await check('.prose');
+  await a11y(page, 'markdown extras');
+  await page.goto(`/s/shared/edit/${path}`);
+  if (info.project.name === 'phone') await page.getByRole('tab', { name: 'Preview' }).click();
+  await check('.pane.pv .md');
+});
+
 test('issue a token shown once', async ({ page }, info) => {
   await login(page, '/admin/agents/alice-helper/connection');
   await page.getByLabel('Label').fill(`smoke ${info.project.name}`);
