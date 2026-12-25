@@ -129,9 +129,11 @@ export function registerUi(app: FastifyInstance, dir: string | null, origin: str
     // The sender page: only under its own URL and headers, never as a plain file under the app's CSP.
     if (urlPath === '/secrets.html') return sendCode(reply, 'not_found');
     if (urlPath.startsWith('/secrets/')) {
-      if (!secretPage || !SECRET_PAGE_RE.test(urlPath)) return sendCode(reply, 'not_found');
+      // A malformed link gets the same page (it finds no channel id and says the link does not work); API clients get JSON.
+      const known = SECRET_PAGE_RE.test(urlPath);
+      if (!secretPage || !(known || /\btext\/html\b/i.test(req.headers.accept ?? ''))) return sendCode(reply, 'not_found');
       return reply
-        .code(200)
+        .code(known ? 200 : 404)
         .header('content-type', TYPES['.html']!)
         .header('content-security-policy', secretPage.csp)
         .header('x-content-type-options', 'nosniff')

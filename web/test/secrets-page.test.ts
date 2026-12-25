@@ -9,7 +9,7 @@ import { looksLikeEnv, parseEnv } from '../src/secrets/env';
 import { buttonLabel, changed, channelIdFrom, mount, type ChannelView, type Party } from '../src/secrets/page';
 
 /** The one page for every not_found (design §6 addendum, v0.6.1). */
-const GONE = 'This request has expired or was already used. Ask the receiver for a new one.';
+const GONE = 'This link does not work any more: it expired, was used, or is wrong. Ask the agent for a new one.' + 'Open Brain';
 
 const ID = 'AAAAAAAAAAAAAAAAAAAAAA';
 const AGENT: Party = { name: 'test-agent', display_name: 'Test Agent', kind: 'agent', external: false, manager: 'alice', owner_label: null };

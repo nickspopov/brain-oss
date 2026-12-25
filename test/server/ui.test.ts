@@ -188,6 +188,21 @@ describe('the secret sender page /secrets/:id', () => {
     }
   });
 
+  it('a malformed link opened in a browser is the same page with status 404; a client that wants JSON gets JSON', async () => {
+    const browser = { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' };
+    const good = await get(`/secrets/${CHANNEL}`, browser);
+    expect(good.status).toBe(200);
+    for (const p of ['/secrets/', '/secrets/short', `/secrets/${CHANNEL}A`, `/secrets/${CHANNEL}/x`]) {
+      const r = await get(p, browser);
+      expect(r.status, p).toBe(404);
+      expect(r.text, p).toBe(good.text);
+      for (const k of ['content-type', 'content-security-policy', 'cache-control', 'x-content-type-options', 'x-frame-options', 'referrer-policy']) expect(r.headers.get(k), `${p} ${k}`).toBe(good.headers.get(k));
+      const json = await get(p, { accept: 'application/json' });
+      expect(json.status, p).toBe(404);
+      expect(JSON.parse(json.text), p).toMatchObject({ ok: false, error: { code: 'not_found' } });
+    }
+  });
+
   it('finds the bundle from the built secrets.html and refuses any other shape', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'brain-secrets-page-'));
     try {
