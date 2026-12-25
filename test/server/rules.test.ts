@@ -792,6 +792,27 @@ describe('attached rules come before the result (1.28)', () => {
     expect(await list()).toContain('\nSECOND\n');
   });
 
+  it('rules that come back into force without room are not called out of date', async () => {
+    w.grant('shared', { principal: 'alice-helper' }, 'admin');
+    await put('alice', 'proj-alpha', 'SMALL\n', 0);
+    for (const space of ['proj-alpha', 'shared'] as const) await put('alice', space, 'zebra\n', 0, 'z.md');
+    await put('alice', 'shared', 'first line.\n'.repeat(900), 0);
+    await put('alice-helper', 'shared', 'second line.\n'.repeat(900), 1);
+    const executable = (on: boolean) => w.client('alice').call('admin_space_update', { slug: 'shared', executable: on });
+    const c = await session('alphabot');
+    const search = async () => attachedTo(await call(c, 'search', { query: 'zebra' }));
+    await call(c, 'read', { space: 'shared', path: 'AGENTS.md' });
+    await executable(true);
+    expect(await search()).toContain('rev 2, which you got earlier, no longer applies.');
+    await executable(false);
+    await put('alice', 'proj-alpha', 'SMALL AGAIN\n', 1);
+    const again = await search();
+    expect(again).toContain('shared/AGENTS.md: rev 2 applies again. Before you act in shared, read it: ');
+    expect(again).not.toContain('no longer applies');
+    const cut = attachedTo(await call(c, 'list', { space: 'shared' }));
+    expect(cut).toMatch(/^PARTIAL: [\s\S]*shared\/AGENTS\.md, rev 2 \(attached once per session\)/);
+  });
+
   it('a cut replacement is corrected when the text before it is back in force', async () => {
     const one = await put('alice', 'proj-alpha', 'ONE\n', 0);
     const c = await session('alphabot');

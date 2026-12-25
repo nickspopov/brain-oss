@@ -182,6 +182,17 @@ describe('editor', () => {
     }
   });
 
+  it('the rules of a space: Preview shows the source, frontmatter included; another document is rendered', async () => {
+    fakeServer({ read: (i) => ({ doc: doc({ path: i.path }), revision: rev(2), content: '---\nnote: folded away\n---\n# Plan\n', encoding: 'utf8', truncated: false }) });
+    for (const [path, shown] of [['AGENTS.md', true], ['notes/plan.md', false]] as const) {
+      renderAt(`/s/handoff/edit/${path}`);
+      await editorText();
+      fireEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+      expect(screen.getByRole('region', { name: 'Preview' }).textContent!.includes('note: folded away')).toBe(shown);
+      cleanup();
+    }
+  });
+
   it('conflict: shows my version, the current one and the diff; nothing auto-merges; «keep mine» saves over the current rev', async () => {
     const current = { rev: 3, content_hash: 'h3', author: AGENT, updated_at: '2026-11-14T01:00:00.000Z', content: '# Plan\n\nline\ntheirs\n' };
     let attempt = 0;

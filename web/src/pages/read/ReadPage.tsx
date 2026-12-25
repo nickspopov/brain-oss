@@ -100,10 +100,10 @@ function DocumentPage({ space, path, rev }: { space: string; path: string; rev: 
     queryFn: () => readDoc({ ...ref, format: 'full', max_bytes: UI_MAX_BYTES }),
     enabled: isText,
   });
-  const hist = useHistoryAll(space, path, meta.data?.doc.id);
   const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
   const spaceName = spaces.data?.spaces.find((s) => s.slug === space)?.name;
   const doc = (body.data ?? meta.data)?.doc;
+  const hist = useHistoryAll(space, path, doc?.id);
   const old = rev !== undefined && doc !== undefined && rev !== doc.rev;
 
   useTopBar(

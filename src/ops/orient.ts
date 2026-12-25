@@ -238,7 +238,9 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
       continue;
     }
     const old = seen ?? had ?? st.rulesOwed.get(s.id);
-    const block = rulesBlock(ctx, s, known, old, line);
+    // Announced as out of date before it was replaced, and in force again.
+    const back = isAt(old, inForce);
+    const block = rulesBlock(ctx, s, known, back ? undefined : old, line);
     if (!block) continue;
     // No room for it now. What this session follows meanwhile is out of date, and that is said until the new text is here.
     const later = () => {
@@ -247,7 +249,8 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
       st.rulesOwed.set(s.id, old);
       st.rulesDelivered.delete(s.id);
       st.rulesPartial.delete(s.id);
-      lines.push(`${s.slug}/AGENTS.md changed: rev ${old.rev}, which you got earlier, no longer applies. Before you act in ${s.slug}, read it: ${readWhole(s.slug, known)}.${line ? ` ${line}` : ''}`);
+      const what = back ? `${s.slug}/AGENTS.md: rev ${old.rev} applies again.` : `${s.slug}/AGENTS.md changed: rev ${old.rev}, which you got earlier, no longer applies.`;
+      lines.push(`${what} Before you act in ${s.slug}, read it: ${readWhole(s.slug, known)}.${line ? ` ${line}` : ''}`);
     };
     if (block.partial) {
       if (cut) later();

@@ -380,7 +380,8 @@ function EditorScreen({
           <Editor value={draft.text} onChange={(text) => setDraft((d) => ({ ...d, text }))} label={tx.editPage.docText} onSave={() => submit()} onFiles={files.onFiles} />
         </div>
         <section aria-label={tx.editPage.preview} className={tab === 'preview' ? 'pane pv' : 'pane pv off'}>
-          {isMarkdown ? <Markdown source={body} env={{ space, docPath: path }} /> : <pre className="mono">{body}</pre>}
+          {/* Rendered, the frontmatter would be missing from what saving puts in force. */}
+          {isMarkdown && !rules ? <Markdown source={body} env={{ space, docPath: path }} /> : <pre className="mono">{rules ? draft.text : body}</pre>}
         </section>
       </div>
 
