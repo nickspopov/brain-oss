@@ -22,7 +22,6 @@ import { resolvedExpiry } from '../inbox.js';
 import { normalizePath, pathKey } from '../paths.js';
 import { createPrincipal, findPrincipal, setDisabled } from '../principals.js';
 import { checkQuota } from '../quota.js';
-import { fillRules } from '../rules.js';
 import { indexDocument } from '../search/index.js';
 import { fileAsText, scanWrite, secretDetected, type SecretFinding } from '../secrets/scan.js';
 import { createSpace, findSpace } from '../spaces.js';
@@ -359,7 +358,6 @@ export function importArchive(ctx: AccessContext, input: ImportInput): ImportOut
         }
       }
       restoreMessages(core, space, docs, author);
-      fillRules(core, space);
       addBytesUsed(core.db, space.id, liveBytes);
       return {
         space: space.slug,

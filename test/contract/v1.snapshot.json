@@ -15446,10 +15446,10 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
-          "space": {
+          "id": {
             "type": "string",
             "minLength": 1,
-            "maxLength": 63
+            "maxLength": 64
           },
           "rev": {
             "type": "integer",
@@ -15463,7 +15463,7 @@
           }
         },
         "required": [
-          "space",
+          "id",
           "rev"
         ],
         "additionalProperties": false
@@ -15472,6 +15472,9 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string"
+          },
           "space": {
             "type": "string"
           },
@@ -15486,6 +15489,7 @@
           }
         },
         "required": [
+          "id",
           "space",
           "rev"
         ],
@@ -15723,6 +15727,11 @@
                     "string",
                     "null"
                   ]
+                },
+                "instructions_rev": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
                 },
                 "agents_md": {
                   "type": "object",

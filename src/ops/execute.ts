@@ -221,7 +221,7 @@ export function createExecutor(core: Core): Executor {
         op: op.name,
         ...(notes.length ? { notes } : {}),
         ...(attach.before.length ? { before: attach.before } : {}),
-        ...(attach.attached.length ? { attached: attach.attached } : {}),
+        attached: attach.attached,
         ...(attach.blocks.length ? { blocks: attach.blocks } : {}),
         ...(handoff ? { handoff } : {}),
       };

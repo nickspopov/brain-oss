@@ -471,6 +471,17 @@ describe('across the migration', () => {
     );
   });
 
+  it('approvals of the inbox space do not make rules of the project', async () => {
+    const s = await setup();
+    const made = await s.alice.call<{ doc: { id: string } }>('write', { space: 'proj-alpha-inbox', path: 'AGENTS.md', content: 'INBOX RULE\n', expected_rev: 0, message: 'm' });
+    await s.alice.call('delete', { id: made.doc.id, message: 'm' });
+    applySpacesMigration(h.core, [PAIR], { acceptOversight: true, actorId: w.principals.alice.id, via: 'cli' });
+    await s.alice.call('restore', { id: made.doc.id, message: 'm' });
+    const { spaces } = await s.alice.call<{ spaces: { slug: string; agents_md?: unknown }[] }>('spaces');
+    expect(spaces.find((x) => x.slug === 'proj-alpha')!.agents_md).toBeUndefined();
+    expect(await s.alice.call('read', { id: made.doc.id })).toMatchObject({ rules_pending: { in_force_rev: null, rev: 3 } });
+  });
+
   it('“Done” acks a snapshot of message ids: a concurrent reply stays pending', async () => {
     const s = await setup();
     applySpacesMigration(h.core, [PAIR], { acceptOversight: true, actorId: w.principals.alice.id, via: 'cli' });

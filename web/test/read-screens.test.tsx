@@ -116,46 +116,79 @@ describe('read', () => {
     expect(screen.queryByText(/revisions/)).toBeNull();
   });
 
-  it('AGENTS.md that waits for approval (contract 1.28): what agents follow, the change, Approve only for who can', async () => {
-    let pending: Record<string, unknown> | undefined = { in_force_rev: 1, rev: 3, author: AGENT, can_approve: true };
-    const read = (i: Record<string, unknown>) => ({
+  describe('AGENTS.md that waits for approval (contract 1.28)', () => {
+    const SOURCE = '---\nnote: folded away\n---\n# Rules\n\n- [ ] Task\n';
+    const page = (pending: Record<string, unknown> | undefined, over: Record<string, unknown> = {}) => (i: Record<string, unknown>) => ({
       doc: doc({ path: 'AGENTS.md' }),
       revision: rev(3),
       encoding: 'utf8',
       truncated: false,
-      ...(pending ? { rules_pending: pending } : {}),
-      ...(i.format === 'full' ? { content: TEXT } : {}),
+      write_route: 'commit',
+      ...(pending ? { rules_pending: { rev: 3, author: AGENT, ...pending } } : {}),
+      ...(i.format === 'full' ? { content: SOURCE, ...over } : {}),
     });
-    const s = fakeServer({ read, space_rules_approve: (i) => ((pending = undefined), { space: i.space, rev: i.rev }) });
-    renderAt('/s/hive/d/AGENTS.md');
-    const text = 'Revision 3 by coder is not in force: no space admin has approved it. Agents follow revision 1.';
-    expect(await screen.findByText(text)).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Show what changed' }).getAttribute('href')).toBe('/s/hive/history/AGENTS.md?since=1');
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    await waitFor(() => expect(screen.queryByText(text)).toBeNull());
-    expect(s.of('space_rules_approve')).toEqual([{ space: 'hive', rev: 3, request_id: expect.any(String) }]);
-    cleanup();
+    const PATCH = '--- a\n+++ b\n@@ -1 +1,2 @@\n-old line\n+new line\n+note: folded away\n';
+    const open = async () => {
+      renderAt('/s/hive/d/AGENTS.md');
+      await screen.findByRole('heading', { level: 1, name: 'Backlog' });
+    };
+    const approveButton = () => screen.queryByRole('button', { name: 'Approve' });
 
-    pending = { in_force_rev: null, rev: 3, author: AGENT };
-    fakeServer({ read });
-    renderAt('/s/hive/d/AGENTS.md');
-    expect(await screen.findByText(/Agents get no rules from this file\.$/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
-    cleanup();
-
-    pending = { in_force_rev: 3, rev: 3, author: AGENT, can_approve: true };
-    fakeServer({
-      read,
-      space_rules_approve: () => {
-        throw new Error('forbidden');
-      },
+    it('shows what approving changes, then approves exactly that document and revision', async () => {
+      let read = page({ in_force_rev: 1, can_approve: true });
+      const s = fakeServer({ read: (i) => read(i), diff: () => ({ from: 1, to: 3, added: 2, removed: 1, truncated: false, diff: PATCH }), space_rules_approve: (i) => ((read = page(undefined)), i) });
+      await open();
+      const text = 'Revision 3 by coder is not in force: no space admin has approved it. Agents follow revision 1.';
+      expect(await screen.findByText(text)).toBeTruthy();
+      const diff = await screen.findByRole('region', { name: 'What approving changes for agents' });
+      expect(diff.textContent).toContain('note: folded away');
+      expect(s.of('diff')).toEqual([{ id: '01DOC', from: 1, to: 3 }]);
+      // A tick would write, and so approve, the whole text.
+      expect(document.querySelector<HTMLInputElement>('input.task-check')!.disabled).toBe(true);
+      fireEvent.click(approveButton()!);
+      await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+      expect(s.of('space_rules_approve')).toEqual([{ id: '01DOC', rev: 3, request_id: expect.any(String) }]);
+      await waitFor(() => expect(document.querySelector<HTMLInputElement>('input.task-check')!.disabled).toBe(false));
     });
-    renderAt('/s/hive/d/AGENTS.md');
-    expect(await screen.findByText('Agents follow this text, but no space admin has approved it.')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Show what changed' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
-    expect(await screen.findByText(/^Could not approve: /)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Approve' })).toBeTruthy();
+
+    it('without a revision to compare with: the whole source, frontmatter included; a failure is said', async () => {
+      fakeServer({
+        read: page({ in_force_rev: 3, can_approve: true }),
+        space_rules_approve: () => {
+          throw new Error('forbidden');
+        },
+      });
+      await open();
+      expect(await screen.findByText('Agents follow this text, but no space admin has approved it.')).toBeTruthy();
+      expect((await screen.findByRole('region', { name: 'The whole text, as agents get it' })).textContent).toContain('note: folded away');
+      fireEvent.click(approveButton()!);
+      expect(await screen.findByText(/^Could not approve: /)).toBeTruthy();
+      expect(approveButton()).toBeTruthy();
+    });
+
+    it('no Approve while the text is not there whole, nor for who cannot approve', async () => {
+      fakeServer({ read: page({ in_force_rev: null, can_approve: true }, { truncated: true }) });
+      await open();
+      expect(await screen.findByText(/too long to show whole here/)).toBeTruthy();
+      expect(approveButton()).toBeNull();
+      cleanup();
+      const full = page({ in_force_rev: null, can_approve: true });
+      fakeServer({
+        read: (i) => {
+          if (i.format === 'full') throw new Error('internal');
+          return full(i);
+        },
+      });
+      await open();
+      await screen.findByText(/Agents get no rules from this file\.$/);
+      expect(approveButton()).toBeNull();
+      cleanup();
+      const s = fakeServer({ read: page({ in_force_rev: 1 }) });
+      await open();
+      await screen.findByText(/^Revision 3 by coder is not in force/);
+      expect(approveButton()).toBeNull();
+      expect(s.of('diff')).toEqual([]);
+    });
   });
 
   it('the read mark (contract 1.21): new revisions since you read it → a banner to the changes; absent fields → no banner', async () => {
@@ -240,7 +273,7 @@ describe('history', () => {
     expect(panel.getByRole('button', { name: /Revision 1\b/ })).toBeTruthy();
     expect(panel.getByText('Created by ops')).toBeTruthy();
     // ?since=4: the banner and the diff 4 → 6.
-    expect(screen.getByText('Showing what changed since revision 4: 2 revisions.')).toBeTruthy();
+    expect(screen.getByText('Showing what changed since you last read it: 2 revisions.')).toBeTruthy();
     expect((await screen.findByText('r6')).className).toBe('add');
     expect(s.of('diff')[0]).toMatchObject({ from: 4, to: 6 });
     expect(screen.getByRole('link', { name: 'Show current text' }).getAttribute('href')).toBe('/s/hive/d/notes/backlog.md');

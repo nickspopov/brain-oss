@@ -398,10 +398,10 @@ export function filterRevisions(ctx: AccessContext, rows: readonly RevisionView[
   });
 }
 
-/** `AGENTS.md` at the root of the space, if it is text and the caller has `read` on it. */
+/** `AGENTS.md` at the root of the space, if it is text, not a message, and the caller has `read` on it. */
 export function readableAgentsMd(ctx: AccessContext, space: SpaceRow): DocumentView | undefined {
   const doc = getLiveDocViewByPathKey(ctx.core.db, space.id, 'agents.md');
-  if (doc?.kind !== 'text') return undefined;
+  if (doc?.kind !== 'text' || envelopeOf(ctx, doc.id)) return undefined;
   return atLeast(roleAt(ctx, space, doc.path_key, doc.id), 'read') ? doc : undefined;
 }
 

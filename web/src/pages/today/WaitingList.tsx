@@ -174,7 +174,8 @@ export function WaitingList({
       if (decision === 'accept') after(it, receiptText(t.receipt.accepted, it.title, t.receipt.revision(out.doc?.rev ?? out.proposal.result_rev ?? '', it.title)));
       else after(it, receiptText(t.receipt.rejected, it.title, t.receipt.authorSees(display(it.from ?? ''))));
     } catch (err) {
-      const stale = err instanceof ApiError && err.code === 'conflict';
+      // The rules of a space: another revision has to be decided first, and the server says which.
+      const stale = err instanceof ApiError && err.code === 'conflict' && err.details?.reason !== 'rules_pending';
       patch(it.id, {
         busy: undefined,
         open: decision === 'reject' ? 'reject' : undefined,
@@ -187,7 +188,7 @@ export function WaitingList({
   const approve = async (it: TodayItem) => {
     if (!it.rules || !showsRulesChange(it) || states[it.id]?.busy) return;
     patch(it.id, { busy: 'accept', error: undefined });
-    const input = { space: it.space, rev: it.rules.rev };
+    const input = { id: it.id, rev: it.rules.rev };
     try {
       await rid(`approve:${it.id}`).run(input, (request_id) => api.rulesApprove({ ...input, request_id }));
       after(it, receiptText(t.receipt.approved, it.title, t.receipt.rulesInForce(it.rules.rev)));

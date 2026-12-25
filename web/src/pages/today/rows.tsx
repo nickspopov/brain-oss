@@ -25,8 +25,8 @@ export const openMessage = (id: string) => routes.inbox(id);
 export const openProposal = (id: string) => routes.proposal(id);
 export const SORT_TO = '/library/homes';
 
-/** Rules can be approved on the row only when it shows the whole change. */
-export const showsRulesChange = (it: TodayItem): boolean => (it.rules?.diff_lines?.length ?? 0) > 0;
+/** Rules can be approved on the row only when it shows the whole change (an old row is one line without it). */
+export const showsRulesChange = (it: TodayItem): boolean => it.bucket !== 'old' && (it.rules?.diff_lines?.length ?? 0) > 0;
 
 export function openTo(it: TodayItem): string {
   if (it.kind === 'rules' && it.rules) return routes.doc(it.space, it.rules.path);

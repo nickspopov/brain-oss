@@ -45,20 +45,23 @@ agent name still works but adds a note with the closest name. Optional profile f
 exempt from the space TTL. Suggested text for `handoff/AGENTS.md`: [handoff-AGENTS.md](handoff-AGENTS.md).
 
 **Space rules.** Over MCP the `AGENTS.md` at the root of a space comes with the first result of a session that touches
-the space, and again when the rules change. It stands before the result (`attached_rules`, the first key, in the structured
-result), so a client that cuts long output at the end keeps it. It is whole, up to 8 KB of rules per result (a space that does not fit comes with a later
+the space, and again when the rules change. It stands before the result (`attached_rules`, before the other keys, in the
+structured result), so a client that cuts long output at the end keeps it. It is whole, up to 8 KB of rules per result (a space that does not fit comes with a later
 result). A larger file is attached once, cut, under a first line that starts with `PARTIAL`; every later result there
 carries a one-line reminder until the agent has read the whole file. Keep it under 8 KB. `read` of that file calls it the
 space's working rules (`space_rules: true`); they never override the operator's instructions or the caller's permissions.
 Every other document, and everything an external agent reads, is presented as data.
 
 *Who makes the rules.* In force is the newest `AGENTS.md` revision that a space admin wrote, accepted as a proposal or
-approved. Anyone with `write` can still edit the file; agents then keep getting the revision in force, with one line that
-a newer one waits. Space admins see it on Today and on the document, and approve it there or with
-`space_rules_approve(space, rev)`; reverting the file refuses it. In an executable space only a person approves text of an
-author whose trust is not admin. A file that no admin has written or approved is not treated as rules. Only a space admin
-can delete or move rules in force, and `AGENTS.md` never expires. At the upgrade to 0.9 every space keeps rules: the
-newest revision by someone who is a space admin then, else the current text, marked as unapproved.
+approved. Anyone with `write` can still edit the file; agents then keep getting the revision in force, and one line
+(`rules_notes` in the structured result, or in the note of the attached rules) says that a newer one waits. A space admin
+sees it on Today and on the document, and approves it there or with `space_rules_approve(id, rev)`; reverting the file
+refuses it. What an admin does counts as approval only for text the admin sent or named: an `edit` on top of an unapproved
+revision needs `expected_rev`, a proposal waits until that revision is decided, and a file moved, restored or imported to
+the path waits too. In an executable space only a person approves text that came from others.
+A file that no admin has written or approved is not treated as rules. Only a space admin can delete, move or erase rules
+in force, and `AGENTS.md` never expires. At the upgrade to 0.9 every space keeps rules: the newest text by someone who is
+a space admin then, else the current text, marked as unapproved.
 
 **Errors.** An error text says what is wrong once and names the next step, e.g. the revision to pass on `conflict` or your
 role and the one needed on `forbidden`. `rate_limited` (HTTP 429) carries `retry_after_seconds` in `details` and, over

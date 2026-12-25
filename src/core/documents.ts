@@ -37,7 +37,7 @@ import { newId } from './ids.js';
 import { normalizePath, pathKey, shownPath } from './paths.js';
 import { proposalOut, type ProposalOut } from './proposalview.js';
 import { checkQuota } from './quota.js';
-import { approveUnchanged, isRulesPath, pendingRules, requireRulesRemovable, rulesWarnings, trackRules } from './rules.js';
+import { approveUnchanged, isRulesPath, requireRulesRemovable, requireRulesSettled, rulesWarnings, trackRules } from './rules.js';
 import { needsAttention, requireDirectWrite, reviewRequired, routeWrite } from './review.js';
 import { indexDocument } from './search/index.js';
 import { fileAsText, scanWrite, secretDetected, type ScanInput } from './secrets/scan.js';
@@ -150,8 +150,8 @@ interface Intent {
   auditDetail?: Record<string, unknown>;
   /** Revision author, if not the caller: an accepted proposal. */
   author?: RevisionAuthor;
-  /** The body is an edit of the previous one, not a whole text the author sent. */
-  partial?: boolean;
+  /** The body is an edit of the previous one, not a whole text the author sent; `reviewed`: made with `expected_rev`. */
+  edit?: { reviewed: boolean };
   /** Who accepted the proposal. */
   approvedBy?: string;
   proposalId?: string;
@@ -318,7 +318,7 @@ function applyRevision(ctx: WriteContext, it: Intent): DocumentView {
 
   // 10. Search index: only the head of a live document, in the same transaction.
   const after = reloadDoc(ctx, id);
-  trackRules(ctx, it.space, prev, after, it.partial === true);
+  trackRules(ctx, it.space, prev, after, { kind: it.kind, authorTrust: trust, edit: it.edit, refRev: it.refRev });
   const live = after.deleted_at === null;
   const wasLive = prev !== undefined && prev.deleted_at === null;
   if (it.body || live !== wasLive || (prev !== undefined && prev.path !== after.path)) {
@@ -584,7 +584,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
       expiresAt: existing && input.ttlDays === undefined ? renewedExpiry(ctx, target.space, existing) : expiresFor(ctx, target.space, input.ttlDays),
       ...(override ? { auditDetail: override } : {}),
     });
-    warnings.push(...rulesWarnings(ctx.core, target.space, doc));
+    warnings.push(...rulesWarnings(ctx, target.space, doc));
     return { status: 'committed', doc: docInfo(ctx, doc), ...(warnings.length ? { warnings } : {}) };
   });
 }
@@ -673,19 +673,18 @@ export function editDocument(ctx: WriteContext, input: EditInput): CommitResult 
         ...(override ? { auditDetail: override } : {}),
       });
     }
-    const kept = pendingRules(ctx.core, access.doc);
     const doc = applyRevision(ctx, {
       space: access.space,
       existing: access.doc,
       kind: 'update',
       path: access.doc.path,
       body,
-      partial: true,
+      edit: { reviewed: input.expectedRev !== undefined },
       message: input.message,
       expiresAt: renewedExpiry(ctx, access.space, access.doc),
       ...(override ? { auditDetail: override } : {}),
     });
-    warnings.push(...rulesWarnings(ctx.core, access.space, doc, kept));
+    warnings.push(...rulesWarnings(ctx, access.space, doc));
     return { status: 'committed', doc: docInfo(ctx, doc), ...(warnings.length ? { warnings } : {}) };
   });
 }
@@ -858,7 +857,7 @@ export function revertDocument(
       // A new body means a new lifetime, as for a write, of the same length.
       expiresAt: renewedExpiry(ctx, access.space, access.doc),
     });
-    const warnings = rulesWarnings(ctx.core, access.space, doc);
+    const warnings = rulesWarnings(ctx, access.space, doc);
     return { status: 'committed', doc: docInfo(ctx, doc), ...(warnings.length ? { warnings } : {}) };
   });
 }
@@ -997,8 +996,8 @@ export function acceptProposalInTx(ctx: WriteContext, a: ProposalAccess, expecte
     const access: DocAccess = { space: a.space, doc: a.doc, role: a.role };
     if (expectedRev !== undefined) checkExpected(ctx, access, expectedRev);
     else if (a.doc.head_rev !== p.base_rev) throw conflictAt(ctx, access, 'stale_proposal', p.base_rev);
+    requireRulesSettled(ctx, a.space, a.doc);
     if (a.doc.content_hash === body.hash) {
-      approveUnchanged(ctx, a.space, a.doc);
       audit(ctx, { space_id: a.space.id, doc_id: a.doc.id, rev: a.doc.head_rev }, { ...detail, unchanged: true });
       return undefined;
     }

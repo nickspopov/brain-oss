@@ -429,20 +429,21 @@ describe('Today on the `today` op (contract ≥ 1.21)', () => {
       ops: {
         today: () =>
           page({
-            counts: { messages: 0, proposals: 0, rules: 3, unsorted: 0, total: 3, new_since_visit: 0 },
+            counts: { messages: 0, proposals: 0, rules: 4, unsorted: 0, total: 4, new_since_visit: 0 },
             items: [
               item('R1', { kind: 'rules', bucket: 'proposals', title: 'Hive rules', from: 'ferry-bot', space: 'proj-hive', rules: { path: 'AGENTS.md', rev: 5, in_force_rev: 3, diff_lines: ['-old', '+new'] } }),
               item('R2', { kind: 'rules', bucket: 'proposals', title: 'Long change', from: 'ferry-bot', space: 'proj-hive', rules: { path: 'AGENTS.md', rev: 9, in_force_rev: 9 } }),
               item('R3', { kind: 'rules', bucket: 'proposals', title: 'New file', from: 'ferry-bot', space: 'proj-hive', rules: { path: 'AGENTS.md', rev: 1, in_force_rev: null } }),
+              item('R4', { kind: 'rules', bucket: 'old', old: true, title: 'Old change', from: 'ferry-bot', space: 'proj-hive', rules: { path: 'AGENTS.md', rev: 2, in_force_rev: 1, diff_lines: ['+unseen'] } }),
             ],
           }),
-        space_rules_approve: (i) => ({ space: i.space, rev: i.rev }),
+        space_rules_approve: (i) => ({ id: i.id, space: 'proj-hive', rev: i.rev }),
       },
     });
     renderAt('/');
     const l = await list();
-    await waitFor(() => expect(rows(l)).toHaveLength(3));
-    expect(screen.getByText('3 to approve')).toBeTruthy();
+    await waitFor(() => expect(rows(l)).toHaveLength(4));
+    expect(screen.getByText('4 to approve')).toBeTruthy();
     expect(within(rowOf(l, 'Hive rules')).getByText('Agents follow revision 3 until a space admin approves this one.')).toBeTruthy();
     for (const [title, note] of [
       ['Long change', 'Agents follow this text, but no space admin has approved it.'],
@@ -453,9 +454,14 @@ describe('Today on the `today` op (contract ≥ 1.21)', () => {
       expect(row.queryByRole('button', { name: 'Approve' })).toBeNull();
       expect(row.getByRole('link', { name: 'Open document' }).getAttribute('href')).toBe('/s/proj-hive/d/AGENTS.md');
     }
+    // An old row is one line without the change: the key does not approve what the row does not show.
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(document.body, { key: 'j' });
+    expect(rowOf(l, 'Old change').getAttribute('aria-current')).toBe('true');
+    fireEvent.keyDown(document.body, { key: 'a' });
+    expect(s.of('space_rules_approve')).toEqual([]);
     fireEvent.click(within(rowOf(l, 'Hive rules')).getByRole('button', { name: 'Approve' }));
     expect(await within(l).findByText(/agents now follow revision 5/)).toBeTruthy();
-    expect(s.of('space_rules_approve')).toEqual([{ space: 'proj-hive', rev: 5, request_id: expect.any(String) }]);
+    expect(s.of('space_rules_approve')).toEqual([{ id: 'R1', rev: 5, request_id: expect.any(String) }]);
   });
 
   it('“Show more” fetches the next page with the cursor; an unknown `today` falls back to the 1.20 ops', async () => {

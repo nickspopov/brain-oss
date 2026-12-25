@@ -11,6 +11,7 @@ import { canApproveRules, isInForce, pendingLine, spaceRules, type SpaceRules } 
 import type { SpaceRow } from '../core/types.js';
 import { orientationText, RULES_MAX, rulesBlock, rulesReminder, type AttachedRules, type RulesBlock } from './orientation.js';
 import { authorText } from './agent/llmtext.js';
+import { DEFAULT_MAX, MAX_READ_BYTES } from './agent/read.js';
 
 export const NOT_ORIENTED_NOTE = 'Not oriented yet: call start_here once.';
 export const agentsMdNote = (slug: string) => `Note: read ${slug}/AGENTS.md before working here.`;
@@ -135,24 +136,24 @@ export interface Attachments {
    * that cuts a long result at its end does not cut the rules.
    */
   before: string[];
-  /** The same rules for the structured result. */
-  attached: AttachedRules[];
+  /** The same for the structured result: the rules, and the lines that go with none of them. */
+  attached: { rules_notes?: string[]; attached_rules?: AttachedRules[] };
   /** Extra MCP content blocks, after the payload and the notes. */
   blocks: string[];
   /** AGENTS.md revisions attached whole (audit `rules_rev_delivered`). */
   rules: { space: string; rev: number }[];
 }
 
-export const NO_ATTACHMENTS: Attachments = { before: [], attached: [], blocks: [], rules: [] };
+export const NO_ATTACHMENTS: Attachments = { before: [], attached: {}, blocks: [], rules: [] };
 
 const isAt = (got: DocAtRev | undefined, want: DocAtRev): boolean => got?.id === want.id && got.rev === want.rev;
 
-/** The line about a missing approval, with the call for a caller who can give it. */
+/** The line about a missing approval, with the calls for a caller who can give it. */
 function approvalLine(ctx: OpContext, space: SpaceRow, rules: SpaceRules): string | undefined {
   const line = pendingLine(space, rules, authorText);
   if (!line || !canApproveRules(ctx, space, rules) || !callerOps(ctx).some((o) => o.name === 'space_rules_approve')) return line;
-  const rev = rules.pending!.rev;
-  return `${line} You can: read(space="${space.slug}", path="AGENTS.md", rev=${rev}), then space_rules_approve(space="${space.slug}", rev=${rev}).`;
+  const { id, head_rev: rev, size } = rules.doc;
+  return `${line} You can: read(id="${id}", rev=${rev}${size > DEFAULT_MAX ? `, max_bytes=${MAX_READ_BYTES}` : ''}) to its end, then space_rules_approve(id="${id}", rev=${rev}).`;
 }
 
 /**
@@ -170,29 +171,44 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
   const key = orientKey(ctx);
   if (key === undefined) return NO_ATTACHMENTS;
   const st = ctx.core.orient.touch(key);
-  const out: Attachments = { before: [], attached: [], blocks: [], rules: [] };
+  const out: Attachments = { before: [], attached: {}, blocks: [], rules: [] };
   if (!st.orientationShown && !st.oriented) {
     st.orientationShown = true;
     out.blocks.push(orientationText(ctx, { owner: ctx.core.config.owner, firstResult: true }));
   }
   const { touched, agentsWhole } = slugsTouched(op, input, result);
   let left = RULES_MAX;
-  let cut: { space: SpaceRow; block: RulesBlock } | undefined;
+  let cut: { space: SpaceRow; block: RulesBlock; noted: () => void } | undefined;
+  const attached: AttachedRules[] = [];
   const lines: string[] = [];
   const attach = (block: RulesBlock) => {
     out.before.push(block.text);
-    out.attached.push(block.structured);
+    attached.push(block.structured);
   };
   for (const slug of touched) {
     const s = ctx.snapshot.spaceBySlug.get(slug);
-    const rules = s && spaceRules(ctx, s);
-    if (!s || !rules) continue;
-    const { inForce } = rules;
+    if (!s) continue;
+    const rules = spaceRules(ctx, s);
+    const inForce = rules?.inForce;
+    const had = st.rulesDelivered.get(s.id);
+    const seen = st.rulesPartial.get(s.id);
+    if (!inForce && (had || seen)) {
+      // Deleted or no longer readable: the same words for both.
+      lines.push(`The rules of ${s.slug} that you got earlier in this session (AGENTS.md rev ${(seen ?? had)!.rev}) no longer apply.`);
+      st.rulesDelivered.delete(s.id);
+      st.rulesPartial.delete(s.id);
+    }
+    if (!rules) continue;
+    // A missing approval is told once per state, with the rules or on its own.
+    const waits = rules.pending ? `${rules.doc.id} ${rules.pending.rev} ${inForce?.rev ?? 0}` : '';
+    const line = st.rulesPendingShown.get(s.id) === waits ? undefined : approvalLine(ctx, s, rules);
+    const noted = () => void st.rulesPendingShown.set(s.id, waits);
+    const alone = () => {
+      if (line) lines.push(line);
+      noted();
+    };
     if (!inForce) {
-      const doc = { id: rules.doc.id, rev: rules.doc.head_rev };
-      if (isAt(st.rulesUnapproved.get(s.id), doc)) continue;
-      st.rulesUnapproved.set(s.id, doc);
-      lines.push(approvalLine(ctx, s, rules)!);
+      alone();
       continue;
     }
     // The rules read whole in this very payload count as delivered.
@@ -200,33 +216,42 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
     if (got?.id === inForce.id && isInForce(rules, got.rev)) {
       st.rulesDelivered.set(s.id, { id: inForce.id, rev: inForce.rev });
       st.rulesPartial.delete(s.id);
+      alone();
+      continue;
     }
-    const had = st.rulesDelivered.get(s.id);
-    const seen = st.rulesPartial.get(s.id);
-    if (isAt(had, inForce)) continue;
     const known = { ...rules, inForce };
     if (isAt(seen, inForce)) {
       lines.push(rulesReminder(s, known));
+      alone();
       continue;
     }
-    const block = rulesBlock(ctx, s, known, seen ?? had, approvalLine(ctx, s, rules));
+    if (isAt(had, inForce)) {
+      alone();
+      continue;
+    }
+    const block = rulesBlock(ctx, s, known, seen ?? had, line);
     if (!block) continue;
     if (block.partial) {
-      cut ??= { space: s, block };
+      cut ??= { space: s, block, noted };
       continue;
     }
     if (block.bytes > left) continue;
     st.rulesDelivered.set(s.id, block.doc);
     st.rulesPartial.delete(s.id);
+    noted();
     attach(block);
     out.rules.push({ space: s.slug, rev: block.doc.rev });
     left -= block.bytes;
   }
   if (cut && out.rules.length === 0) {
+    // It replaces what this session had before.
+    st.rulesDelivered.delete(cut.space.id);
     st.rulesPartial.set(cut.space.id, cut.block.doc);
+    cut.noted();
     attach(cut.block);
   }
   out.before.push(...lines);
+  out.attached = { ...(lines.length ? { rules_notes: lines } : {}), ...(attached.length ? { attached_rules: attached } : {}) };
   const next = nextLine(op, result);
   if (next) out.blocks.push(next);
   return out;

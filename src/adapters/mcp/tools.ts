@@ -28,7 +28,7 @@ export function toolsFor(ops: AnyOp[], owner: string | null): Tool[] {
 
 /**
   * tools/call result: success — `content` with `render(output)` and `structuredContent: output`; the rules of the spaces
-  * touched come before both (1.28; `attached_rules` is the first key), so a client that cuts long output keeps them;
+  * touched come before both (1.28; `rules_notes` and `attached_rules` are the first keys), so a client that cuts long output keeps them;
   * operation error — `isError: true`, text of errortext.ts and `structuredContent: {error}`.
  */
 export function toolResult(res: ExecResult): CallToolResult {
@@ -40,7 +40,7 @@ export function toolResult(res: ExecResult): CallToolResult {
     if (res.notes?.length) content.push({ type: 'text', text: res.notes.join('\n') });
     // 1.14: orientation and Next, each its own block after the existing ones.
     for (const b of res.blocks ?? []) content.push({ type: 'text', text: b });
-    return { content, structuredContent: { ...(res.attached ? { attached_rules: res.attached } : {}), ...(res.result as Record<string, unknown>) } };
+    return { content, structuredContent: { ...res.attached, ...(res.result as Record<string, unknown>) } };
   }
   const e = res.error;
   return { content: [{ type: 'text', text: errorText(e) }], structuredContent: { error: e }, isError: true };

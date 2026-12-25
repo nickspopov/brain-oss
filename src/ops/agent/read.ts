@@ -223,7 +223,7 @@ function renderRead(o: z.output<typeof ReadOutput>): string {
         (p.in_force_rev === null ? 'The space has no rules in force from this file.' : `In force is rev ${p.in_force_rev}: read(space="${d.space}", path="AGENTS.md", rev=${p.in_force_rev}).`),
     );
   } else if (p && o.space_rules) {
-    lines.push(p.rev === r.rev ? 'No space admin has approved these rules yet; a space admin can approve them.' : `A newer, unapproved revision of these rules exists (rev ${p.rev} by ${p.author.name}); a space admin can approve it.`);
+    lines.push(p.rev === p.in_force_rev ? 'No space admin has approved these rules yet; a space admin can approve them.' : `A newer, unapproved revision of these rules exists (rev ${p.rev} by ${p.author.name}); a space admin can approve it.`);
   }
   lines.push(
     o.space_rules

@@ -50,8 +50,8 @@ export interface OrientState {
   rulesDelivered: Map<string, DocAtRev>;
   /** Space id → the AGENTS.md of which only the first part was attached (over the budget). */
   rulesPartial: Map<string, DocAtRev>;
-  /** Space id → the AGENTS.md this session was told is not approved, in a space without rules in force. */
-  rulesUnapproved: Map<string, DocAtRev>;
+  /** Space id → the missing approval this session was told about: document, revision that waits, revision in force. */
+  rulesPendingShown: Map<string, string>;
   /** The outbox state (newest answer and count) whose hint line was already shown. */
   outboxShown?: string;
   expiresAt: number;
@@ -84,7 +84,7 @@ export function createOrientTracker(now: () => number, ttlMs = ORIENT_TTL_MS): O
       if (s) {
         map.delete(key);
       } else {
-        s = { oriented: false, gateShown: false, agentsRead: new Set(), agentsHinted: new Set(), orientationShown: false, rulesDelivered: new Map(), rulesPartial: new Map(), rulesUnapproved: new Map(), expiresAt: 0 };
+        s = { oriented: false, gateShown: false, agentsRead: new Set(), agentsHinted: new Set(), orientationShown: false, rulesDelivered: new Map(), rulesPartial: new Map(), rulesPendingShown: new Map(), expiresAt: 0 };
         // Oldest first in insertion order: drop it when the map is full.
         if (map.size >= MAX_KEYS) {
           const first = map.keys().next();

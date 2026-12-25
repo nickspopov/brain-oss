@@ -142,6 +142,8 @@ export interface AttachedRules {
   partial?: { total_bytes: number };
   /** A newer revision (or this one) that no space admin has approved. */
   pending_rev?: number;
+  /** No space admin has approved this text either: it stands so that the space is not without rules. */
+  unapproved?: true;
 }
 
 export interface RulesBlock {
@@ -191,6 +193,7 @@ export function rulesBlock(ctx: AccessContext, space: SpaceRow, rules: SpaceRule
       content: body,
       ...(partial ? { partial: { total_bytes: f.size } } : {}),
       ...(rules.pending ? { pending_rev: rules.pending.rev } : {}),
+      ...(f.unapproved ? { unapproved: true as const } : {}),
     },
     doc: { id: f.id, rev: f.rev },
     bytes: bytes(body),

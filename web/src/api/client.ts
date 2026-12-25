@@ -170,7 +170,7 @@ export const api = {
   proposalDecide: (input: { id: string; decision: 'accept' | 'reject'; note?: string; expected_rev?: number; request_id?: string }) =>
     call<{ proposal: Proposal; doc?: DocInfo }>('proposal_decide', input),
   /** Approve the AGENTS.md revision on screen as the rules of the space (1.28). */
-  rulesApprove: (input: { space: string; rev: number; request_id?: string }) => call<{ space: string; rev: number }>('space_rules_approve', input),
+  rulesApprove: (input: { id: string; rev: number; request_id?: string }) => call<{ id: string; space: string; rev: number }>('space_rules_approve', input),
   proposalWithdraw: (input: { id: string; request_id?: string }) => call<{ proposal: Proposal }>('proposal_withdraw', input),
   export: (input: { space: string; mode?: 'head' | 'full' }) => call<ExportOut>('export', input),
 
