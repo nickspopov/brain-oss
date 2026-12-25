@@ -10,6 +10,7 @@ import { waitForEvents, waitForMail } from '../core/watch.js';
 import { headCursor, levelMatches, pollSince, type EventsFilter } from '../core/mailevents.js';
 import { findSpace } from '../core/spaces.js';
 import type { RateClass } from '../core/ratelimit.js';
+import { canonicalInput } from './aliases.js';
 import type { AnyOp, Caller, OpContext } from './define.js';
 import { errorBody, ERROR_HTTP, invalidFields, OpError, type ErrorBody } from './errors.js';
 import { handoffNotes, handoffSummary, inboxNotes, type HandoffSummary } from './handoff.js';
@@ -117,10 +118,18 @@ export function createExecutor(core: Core): Executor {
       audit(caller, op.name, 'gone');
       return fail(op.name, new OpError('gone'));
     }
-    // 3. Input validation.
-    const parsed = op.input.safeParse(rawInput ?? {});
+    // 3. Input validation, on the canonical input: aliases are resolved first.
+    let input: unknown = rawInput ?? {};
+    try {
+      input = canonicalInput(op.aliases, input);
+    } catch (err) {
+      if (!(err instanceof OpError)) throw err;
+      audit(caller, op.name, err.code, { fields: invalidFields(err.details) });
+      return fail(op.name, err);
+    }
+    const parsed = op.input.safeParse(input);
     if (!parsed.success) {
-      const raw = validationIssues(op.input, parsed.error, rawInput ?? {});
+      const raw = validationIssues(op.input, parsed.error, input);
       // Ephemeral (secret channel) ops never echo or audit caller-supplied key names: only schema-owned fields.
       const issues = op.ephemeral ? schemaOwnedIssues(op.input, raw) : raw;
       const err = new OpError('invalid_input', { issues });
