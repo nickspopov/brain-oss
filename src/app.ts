@@ -109,6 +109,7 @@ export function createApp(config: Config, opts: AppOptions = {}): App {
     },
     origin: config.origin,
     isReady: () => hasSuperadmin(core),
+    checkDb: () => void core.db.prepare('SELECT id FROM tenants LIMIT 1').get(),
     logger: core.log,
     maxRequestBytes: config.limits.maxRequestBytes,
     maxFileBytes: config.limits.maxFileBytes,

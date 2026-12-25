@@ -9,8 +9,8 @@ export function sendOk(reply: FastifyReply, result: unknown, handoff?: unknown):
 
 export function sendError(reply: FastifyReply, status: number, error: ErrorBody): FastifyReply {
   if (error.code === 'unauthenticated') reply.header('WWW-Authenticate', 'Bearer');
-  if (error.code === 'rate_limited' && typeof error.details?.retry_after_ms === 'number') {
-    reply.header('Retry-After', String(Math.ceil(error.details.retry_after_ms / 1000)));
+  if (error.code === 'rate_limited' && typeof error.details?.retry_after_seconds === 'number') {
+    reply.header('Retry-After', String(error.details.retry_after_seconds));
   }
   return reply.code(status).send({ ok: false, error });
 }

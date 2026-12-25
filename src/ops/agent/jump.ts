@@ -10,6 +10,8 @@ const DocPreview = z.object({
   title: z.string(),
   updated_at: z.string(),
   snippet: z.string().optional(),
+  /** Mail only: the thread of the message. */
+  thread_id: z.string().optional(),
 });
 const Conversation = z.object({
   thread_id: z.string(),

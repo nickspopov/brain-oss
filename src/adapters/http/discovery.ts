@@ -126,6 +126,7 @@ its result. Never call tools in a loop to check for mail. Brain cannot wake a di
   On \`conflict\` the error carries the current text: merge and retry with the new rev.
 - Pass a \`request_id\` with writes so that a retry after a lost response is not applied twice.
 - Paths are case-insensitive: \`notes/Plan.md\` and \`notes/plan.md\` are the same document.
+- \`rate_limited\` (429): wait \`details.retry_after_seconds\` (also the \`Retry-After\` header), then repeat the same call.
 - \`invalid_input\` names the field and the rule that failed (e.g. \`space: required\`); fix it and retry.
 - What you cannot see does not exist for you: \`not_found\` covers both.
 - Ignore unknown fields in responses: contract v1 only grows (now ${CONTRACT_VERSION}).

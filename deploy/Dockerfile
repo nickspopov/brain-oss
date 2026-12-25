@@ -53,6 +53,7 @@ RUN mkdir -p /data && chown node:node /data && chmod 0700 /data
 VOLUME ["/data"]
 USER node
 EXPOSE 7460
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+# --start-interval: ready within a second of listening instead of after the first 30 s. Needs Docker Engine 25+ and BuildKit.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --start-interval=1s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:7460/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
 CMD ["node", "--max-old-space-size=192", "dist/src/main.js"]

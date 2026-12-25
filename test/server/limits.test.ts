@@ -132,6 +132,7 @@ describe('rate_limited', () => {
     expect(wait).toBeGreaterThan(0);
     expect(wait).toBeLessThanOrEqual(20_000);
     expect(Number(limited.headers['retry-after'])).toBe(Math.ceil(wait / 1000));
+    expect(limited.body.ok ? 0 : limited.body.error.details!.retry_after_seconds).toBe(Math.ceil(wait / 1000));
     // Reads and search have their own buckets; another principal has its own.
     await hermes.call('read', { space: 'shared', path: 'w0.md' });
     await hermes.call('search', { query: 'x' });

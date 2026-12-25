@@ -15,10 +15,11 @@ import { putFileBlob, putTextBlob, readBlob, readTextBlob, type Body } from './b
 import { byteLength, checkSize, decodeBase64, normalizeText, sha256, textMime } from './content.js';
 import { classify } from './media.js';
 import { docInfo, iso, type DocInfoOut } from './docview.js';
-import { conflict, forbidden, invalidInput, notFound, OpError } from './errors.js';
+import { conflict, invalidInput, notFound, OpError } from './errors.js';
 import { fileTitle, parseText } from './frontmatter.js';
 import {
   atLeast,
+  forbiddenAt,
   reloadDoc,
   requireDoc,
   requirePathIn,
@@ -33,7 +34,7 @@ import {
 import { isAgentCard, isInboxSpace } from './handoff.js';
 import { applyMessagePlan, getMessage, isResolved, planMessage, statusOf } from './inbox.js';
 import { newId } from './ids.js';
-import { normalizePath, pathKey } from './paths.js';
+import { normalizePath, pathKey, shownPath } from './paths.js';
 import { proposalOut, type ProposalOut } from './proposalview.js';
 import { checkQuota } from './quota.js';
 import { needsAttention, requireDirectWrite, reviewRequired, routeWrite } from './review.js';
@@ -131,6 +132,8 @@ const BODY_KINDS: ReadonlySet<RevisionKind> = new Set(['create', 'update', 'reve
 interface Intent {
   space: SpaceRow;
   existing: DocumentView | undefined;
+  /** See WriteTarget. */
+  occupied?: boolean;
   kind: RevisionKind;
   path: string;
   body?: NewBody;
@@ -182,6 +185,7 @@ function applyRevision(ctx: WriteContext, it: Intent): DocumentView {
     newBodyBytes: it.body && it.body.hash !== prev?.content_hash ? it.body.size : 0,
     showUsed: seesSpaceUsage(ctx, it.space),
   });
+  if (it.occupied) throw notFound();
 
   // 7. Body and Yjs.
   let hash = prev?.content_hash ?? '';
@@ -410,9 +414,21 @@ function currentOf(ctx: AccessContext, doc: DocumentView): Record<string, unknow
   return cur;
 }
 
+/** What to pass next; the caller can read the document (DocAccess), so its path and revision are not a leak. */
+function conflictStep(access: DocAccess, reason: string, expectedRev: number | undefined, param: string): string {
+  const at = shownPath(`${access.space.slug}/${access.doc.path}`);
+  const head = access.doc.head_rev;
+  if (reason === 'stale') return `${at} is at rev ${head}, you passed ${expectedRev}; read it again, then pass ${param}=${head}.`;
+  if (reason === 'stale_proposal') {
+    return `${at} is at rev ${head}, the proposal was made on rev ${expectedRev}; read it again, then pass ${param}=${head} to put the proposal on top.`;
+  }
+  return `${at} exists at rev ${head}; pass ${param}=${head} to replace it.`;
+}
+
 /** `conflict` with the current version and a diff from `expected_rev` to the head (if it exists and is not purged). */
-function conflictAt(ctx: AccessContext, access: DocAccess, reason: string, expectedRev?: number, requested?: string): OpError {
+function conflictAt(ctx: AccessContext, access: DocAccess, reason: string, expectedRev?: number, requested?: string, param = 'expected_rev'): OpError {
   const doc = access.doc;
+  const step = conflictStep(access, reason, expectedRev, param);
   const note = requested === undefined ? undefined : caseNote(requested, doc);
   const extra: Record<string, unknown> = { ...(note?.extra ?? {}), current: currentOf(ctx, doc) };
   if (doc.kind === 'text' && expectedRev !== undefined && expectedRev >= 1 && expectedRev < doc.head_rev) {
@@ -426,7 +442,7 @@ function conflictAt(ctx: AccessContext, access: DocAccess, reason: string, expec
       else extra.diff_truncated = true;
     }
   }
-  return note ? new OpError('conflict', { reason, ...extra }, note.message) : conflict(reason, extra);
+  return new OpError('conflict', { reason, ...extra }, note ? `${note.message} ${step}` : step);
 }
 
 /**
@@ -437,19 +453,20 @@ function conflictAt(ctx: AccessContext, access: DocAccess, reason: string, expec
 function caseNote(requested: string, existing: { path: string }): { message: string; extra: Record<string, unknown> } | undefined {
   if (requested === existing.path) return undefined;
   return {
-    message: `Path conflicts with existing '${existing.path}' (paths are case-insensitive).`,
+    message: `Path conflicts with existing ${shownPath(existing.path)} (paths are case-insensitive).`,
     extra: { existing_path: existing.path, case_insensitive: true },
   };
 }
 
-/** `conflict` with reason, plus the case-insensitive note when the paths differ only by case. */
-function pathConflict(reason: string, requested: string, existing: { path: string }): OpError {
+/** The target path is taken by a document the caller can read; plus the case-insensitive note when the paths differ only by case. */
+function pathTaken(space: SpaceRow, requested: string, existing: { path: string }): OpError {
   const note = caseNote(requested, existing);
-  return note ? new OpError('conflict', { reason, ...note.extra }, note.message) : conflict(reason);
+  const step = `${shownPath(`${space.slug}/${existing.path}`)} already exists; choose another path.`;
+  return new OpError('conflict', { reason: 'path_taken', ...(note?.extra ?? {}) }, note ? `${note.message} ${step}` : step);
 }
 
-function checkExpected(ctx: AccessContext, access: DocAccess, expectedRev: number | undefined): void {
-  if (expectedRev !== undefined && expectedRev !== access.doc.head_rev) throw conflictAt(ctx, access, 'stale', expectedRev);
+function checkExpected(ctx: AccessContext, access: DocAccess, expectedRev: number | undefined, param?: string): void {
+  if (expectedRev !== undefined && expectedRev !== access.doc.head_rev) throw conflictAt(ctx, access, 'stale', expectedRev, undefined, param);
 }
 
 // --- write -------------------------------------------------------------------------------------
@@ -511,7 +528,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
     if (body.kind === 'text') checkSize(body.size, maxDocBytes(ctx, target.space));
     const route = routeWrite(target.space, target.path, target.role, ctx.principal.trust);
     // A proposal is the full text; files are never turned into proposals.
-    if (route === 'propose' && body.kind !== 'text') throw reviewRequired();
+    if (route === 'propose' && body.kind !== 'text') throw reviewRequired(target.space, target.role);
     const existing = target.existing;
     // 3. Secret scanner: path, message, lines added relative to the head.
     const content = scannable(body);
@@ -541,6 +558,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
         space: target.space,
         path: existing ? existing.path : target.path,
         existing,
+        occupied: target.occupied,
         body,
         message: input.message,
         warnings,
@@ -550,6 +568,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
     const doc = applyRevision(ctx, {
       space: target.space,
       existing,
+      occupied: target.occupied,
       kind: existing ? 'update' : 'create',
       // Only move changes the case of a path.
       path: existing ? existing.path : target.path,
@@ -692,7 +711,7 @@ function roleOnTarget(ctx: AccessContext, space: SpaceRow, path: string, doc: Do
   const key = pathKey(path);
   const role = key === doc.path_key ? roleAt(ctx, space, key, doc.id) : roleAt(ctx, space, key);
   if (!atLeast(role, 'read')) throw notFound();
-  if (!atLeast(role, min)) throw forbidden(min);
+  if (!atLeast(role, min)) throw forbiddenAt(ctx, space, role, min, path);
   return role;
 }
 
@@ -715,7 +734,7 @@ function restoreInTx(ctx: WriteContext, access: DocAccess, path: string, message
   requireDirectWrite(access.space, path, role, ctx.principal.trust);
   scanSecrets(ctx, { path, message });
   const taken = requirePathIn(ctx, access.space, path, 'none').existing;
-  if (taken) throw pathConflict('path_taken', normalizePath(path), taken);
+  if (taken) throw pathTaken(access.space, normalizePath(path), taken);
   return applyRevision(ctx, {
     space: access.space,
     existing: access.doc,
@@ -758,7 +777,7 @@ export function moveDocument(ctx: WriteContext, input: MoveInput): { doc: DocInf
       return { doc: docInfo(ctx, access.doc) };
     }
     const taken = requirePathIn(ctx, access.space, toPath, 'none').existing;
-    if (taken && taken.id !== access.doc.id) throw pathConflict('path_taken', toPath, taken);
+    if (taken && taken.id !== access.doc.id) throw pathTaken(access.space, toPath, taken);
     const doc = applyRevision(ctx, {
       space: access.space,
       existing: access.doc,
@@ -789,7 +808,7 @@ export function revertDocument(
     let access = requireDoc(ctx, ref, 'propose', { includeDeleted: true });
     const route = routeWrite(access.space, access.doc.path, access.role, ctx.principal.trust);
     // Restoring a deleted document and reverting a file are never turned into proposals.
-    if (route === 'propose' && (access.doc.deleted_at !== null || access.doc.kind !== 'text')) throw reviewRequired();
+    if (route === 'propose' && (access.doc.deleted_at !== null || access.doc.kind !== 'text')) throw reviewRequired(access.space, access.role);
     checkExpected(ctx, access, expectedRev);
     const target = revisionOf(ctx, access, toRev);
     if (target.purged_at !== null) throw new OpError('purged', { rev: toRev });
@@ -840,6 +859,8 @@ interface ProposeIntent {
   space: SpaceRow;
   path: string;
   existing: DocumentView | undefined;
+  /** See WriteTarget. */
+  occupied?: boolean;
   body: TextBody;
   message: string;
   warnings: string[];
@@ -857,6 +878,7 @@ function proposeInTx(ctx: WriteContext, it: ProposeIntent): CommitResult {
   const open = countOpenProposals(core.db, ctx.principal.id);
   if (open >= limit) throw new OpError('quota_exceeded', { limit, used: open, scope: 'open_proposals' });
   checkQuota(core, { space: it.space, liveDelta: 0, newBodyBytes: it.body.size, showUsed: seesSpaceUsage(ctx, it.space) });
+  if (it.occupied) throw notFound();
   const stored = putTextBlob(core, it.body.text);
   const now = core.now();
   const id = newId(now);
@@ -919,14 +941,15 @@ export function proposeDocument(ctx: WriteContext, input: ProposeInput): { propo
       if (input.baseRev !== undefined && input.baseRev > 0) throw conflict('not_found_at_rev');
     } else {
       const access: DocAccess = { space: target.space, doc: existing, role: target.role };
-      if (input.baseRev === 0) throw conflictAt(ctx, access, 'already_exists', undefined, path);
-      checkExpected(ctx, access, input.baseRev);
+      if (input.baseRev === 0) throw conflictAt(ctx, access, 'already_exists', undefined, path, 'base_rev');
+      checkExpected(ctx, access, input.baseRev, 'base_rev');
       if (existing.kind !== 'text') throw new OpError('unsupported', { reason: 'not_text' });
     }
     const r = proposeInTx(ctx, {
       space: target.space,
       path: existing ? existing.path : target.path,
       existing,
+      occupied: target.occupied,
       body,
       message: input.message,
       warnings: parseText(body.text, path).warnings,
@@ -953,7 +976,7 @@ export function acceptProposalInTx(ctx: WriteContext, a: ProposalAccess, expecte
   let existing: DocumentView | undefined;
   if (!a.doc) {
     const taken = requirePathIn(ctx, a.space, a.path, 'none').existing;
-    if (taken) throw pathConflict('path_taken', a.path, taken);
+    if (taken) throw pathTaken(a.space, a.path, taken);
   } else {
     if (a.doc.deleted_at !== null) throw conflict('deleted');
     const access: DocAccess = { space: a.space, doc: a.doc, role: a.role };

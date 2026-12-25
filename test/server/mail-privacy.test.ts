@@ -327,9 +327,11 @@ describe('mail read predicate: an unrelated member with write sees no one elseâ€
       ['revert', { id: s.m.id, to_rev: 1, expected_rev: 1, message: 'm' }, { id: RANDOM_ID, to_rev: 1, expected_rev: 1, message: 'm' }],
     ];
     for (const [op, hidden, missing] of cases) await sameAsMissing(s.betabot, op, hidden, missing);
-    // Overwriting it by path is not_found too (no "exists" leak), and the message is unchanged.
+    // Overwriting it by path answers like overwriting nothing (no "exists" leak), and the message is unchanged.
     const ow = await s.betabot.raw('write', { space: 'handoff', path: s.m.path, content: 'x', expected_rev: 1, message: 'm' });
-    expect(ow.status).toBe(404);
+    const nothing = await s.betabot.raw('write', { space: 'handoff', path: 'alphabot/no-such-message.md', content: 'x', expected_rev: 1, message: 'm' });
+    expect(ow.status).toBe(409);
+    expect(errShape(ow)).toBe(errShape(nothing));
     expect((await s.alphabot.call<{ content: string }>('read', { id: s.m.id })).content).toContain(s.word);
   });
 

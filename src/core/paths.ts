@@ -47,3 +47,12 @@ export function folderPrefixKey(raw: string, field = 'path_prefix'): string {
   const trimmed = raw.endsWith('/') ? raw.slice(0, -1) : raw;
   return pathKey(normalizePath(trimmed, field)) + '/';
 }
+
+/**
+ * A stored path inside a sentence of the server: plain when it is only letters, digits and `. _ - /`, else as a quoted
+ * string with line separators and invisible characters escaped, so that a file name cannot pass for text of the server.
+ */
+export function shownPath(path: string): string {
+  if (/^[\p{L}\p{N}._/-]+$/u.test(path)) return path;
+  return JSON.stringify(path).replace(/[\p{Zl}\p{Zp}\p{Cf}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`);
+}

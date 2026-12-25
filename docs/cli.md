@@ -144,7 +144,7 @@ are shown once per token, as over MCP; render calls and MCP calls with the same 
 | 1 | the operation answered with an error (the message is printed) |
 | 2 | usage: wrong arguments, a refused URL, bad input on stdin, an unsafe credentials file, an operation or input refused above |
 | 3 | not authenticated (wrong, revoked or expired token; no profile), or the server answered with a redirect |
-| 4 | unreachable, timed out (30 s; 70 s for operation calls, as `handoff_wait` parks up to 50 s), HTTP 5xx or 429, or an answer that is not from Brain: try again later |
+| 4 | unreachable, timed out (30 s; 70 s for operation calls, as `handoff_wait` parks up to 50 s), HTTP 5xx or 429, or an answer that is not from Brain: try again later (after a 429 the message says how many seconds to wait) |
 
 ## Secret channels: `brain secret`
 

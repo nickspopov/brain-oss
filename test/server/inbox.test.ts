@@ -221,8 +221,20 @@ describe('the Letta → bob-agent scenario', () => {
     expect(hintOf((await b.call('whoami')).text)).toBeUndefined();
     const ohint = 'Outbox: 1 answered — "Shop weekly numbers" done by bob-agent. Call handoff_inbox(box="out").';
     expect(outboxHintOf((await l.call('whoami')).text)).toBe(ohint);
-    // The hint rides on any other result too (spaces, used here before 1.20, is outside the agent core).
-    expect(outboxHintOf((await l.call('profile_get')).text)).toBe(ohint);
+    // Once per session: it returns only when the answers change. Another session gets its own; REST has no session.
+    expect(outboxHintOf((await l.call('profile_get')).text)).toBeUndefined();
+    const second = await send(letta.rest, 'bob-agent', 'Second', 'x');
+    expect(outboxHintOf((await l.call('whoami')).text)).toBeUndefined();
+    await bobAgent.rest.call('handoff_ack', { id: second.message.id, expected_rev: 1, status: 'done' });
+    const ohint2 = 'Outbox: 2 answered — newest "Second" done by bob-agent. Call handoff_inbox(box="out").';
+    expect(outboxHintOf((await l.call('whoami')).text)).toBe(ohint2);
+    expect(outboxHintOf((await l.call('whoami')).text)).toBeUndefined();
+    const other = issueToken(h.core, h.core.db.prepare("SELECT id FROM principals WHERE name = 'alice-coder'").pluck().get() as string, { label: 'second session', createdBy: w.principals.alice.id });
+    const l2 = await oriented(other.token);
+    expect(outboxHintOf((await l2.call('whoami')).text)).toBe(ohint2);
+    for (let i = 0; i < 2; i++) {
+      expect((JSON.parse((await letta.rest.raw('whoami')).text) as { handoff: { outbox_answered: number } }).handoff.outbox_answered).toBe(2);
+    }
     const out = await l.call('handoff_inbox', { box: 'out' });
     expect(out.text[0]).toContain('- DONE "Shop weekly numbers" to bob-agent, done by bob-agent: "Posted to the sheet."');
     expect(outboxHintOf((await l.call('whoami')).text)).toBeUndefined();
@@ -405,12 +417,12 @@ describe('recipient enumeration', () => {
     expect((await send(letta.rest, 'alice', 'Owner', 'hi')).message.to).toBe('alice');
   });
 
-  it('a plain write into the folder of an invalid recipient is kept but not registered; the note suggests only valid names', async () => {
+  it('a plain write into the folder of an invalid recipient is kept but not registered; no note, and no near-miss names it', async () => {
     agent('test-fz', 'none');
     const c = await oriented(letta.token);
     const r = await c.call('write', { space: 'handoff', path: 'test-fz/a.md', content: '# A\n', expected_rev: 0, message: 'm' });
     expect(r.r.isError).toBeFalsy();
-    expect(r.text.slice(1)).toContain("Note: 'test-fz' is not an agent name; recipients find documents only under their exact name.");
+    expect(r.text.join('\n')).not.toContain('is not an agent name');
     expect(r.text.join('\n')).not.toContain('Registered as a message');
     const id = (r.out.doc as { id: string }).id;
     expect(h.core.db.prepare('SELECT COUNT(*) FROM handoff_messages WHERE doc_id = ?').pluck().get(id)).toBe(0);

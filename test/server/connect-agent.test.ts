@@ -269,6 +269,16 @@ describe('admin_agent_connection: live check and negative probe', () => {
     }
   });
 
+  it('a hidden space whose name is part of the name of a visible one is still confirmed', async () => {
+    await world();
+    const alice = w.client('alice');
+    for (const slug of ['proj-hive', 'proj-hive-docs']) await alice.call('admin_space_create', { slug, name: slug === 'proj-hive' ? 'Hive' : 'Hive docs' });
+    const out = await connect(alice, { spaces: [{ space: 'proj-hive-docs', role: 'read' }] });
+    await makeClient('rest', h, out.token).call('start_here');
+    const s = await alice.call<Status>('admin_agent_connection', { name: 'alpha-helper', token_id: out.info.id });
+    expect(s.not_sees!.probes.find((p) => p.space === 'proj-hive')).toMatchObject({ list: 'not_found', read: 'not_found', confirmed: true });
+  });
+
   it('a probe that would see the space is not confirmed', async () => {
     await world();
     await seedBeta(w);

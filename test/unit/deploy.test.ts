@@ -80,6 +80,7 @@ describe('deploy/Dockerfile', () => {
     expect(df).toMatch(/npm ci --omit=dev/);
     expect(df).toMatch(/BRAIN_DATA_DIR=\/data/);
     expect(df).toMatch(/^HEALTHCHECK [\s\S]*\/healthz/m);
+    expect(df).toMatch(/^HEALTHCHECK --interval=30s .*--start-period=20s --start-interval=1s /m);
     expect(df).toMatch(/^CMD \["node", "--max-old-space-size=192", "dist\/src\/main\.js"\]$/m);
   });
 

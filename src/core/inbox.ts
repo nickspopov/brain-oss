@@ -129,29 +129,62 @@ export function recipientFor(core: Core, space: SpaceRow, path: string): Recipie
   return folder === undefined ? undefined : recipientNamed(core, space, folder);
 }
 
-function holdsDocuments(core: Core, space: SpaceRow, folder: string, path: string): boolean {
+/** Whether the caller can read another document (not a message) in that folder. */
+function holdsDocuments(ctx: AccessContext, space: SpaceRow, folder: string, path: string): boolean {
   const prefix = `${pathKey(folder)}/`;
-  const row = core.db
+  const readable = readableDocsFilter(ctx, [space.id]);
+  const row = ctx.core.db
     .prepare(
       `SELECT 1 FROM documents d WHERE d.space_id = ? AND d.deleted_at IS NULL AND substr(d.path_key, 1, ?) = ? AND d.path_key <> ?
-         AND NOT EXISTS (SELECT 1 FROM handoff_messages m WHERE m.doc_id = d.id) LIMIT 1`,
+         AND NOT EXISTS (SELECT 1 FROM handoff_messages m WHERE m.doc_id = d.id) AND (${readable.sql}) LIMIT 1`,
     )
-    .get(space.id, [...prefix].length, prefix, pathKey(path));
+    .get(space.id, [...prefix].length, prefix, pathKey(path), ...readable.params);
   return row !== undefined;
 }
 
+/** Damerau–Levenshtein distance (an adjacent swap is one edit). */
+function editDistance(a: string, b: string): number {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i]![j] = Math.min(d[i]![j]!, d[i - 2]![j - 2]! + 1);
+    }
+  }
+  return d[a.length]![b.length]!;
+}
+
+/** The name a folder misspells: the same letters with other punctuation, or one typo in a word of 4 letters or more. */
+function misspelt(names: readonly string[], folder: string): string | undefined {
+  const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const key = bare(folder);
+  return names
+    .map((name) => ({ name, bare: bare(name) }))
+    // One word that starts with the other is a different word (archive, archiver), not a typo.
+    .filter((n) => n.bare === key || (!n.bare.startsWith(key) && !key.startsWith(n.bare)))
+    .map((n) => ({ name: n.name, distance: editDistance(n.bare, key) }))
+    .filter((n) => n.distance <= (key.length >= 4 ? 1 : 0))
+    .sort((a, b) => a.distance - b.distance || a.name.localeCompare(b.name))[0]?.name;
+}
+
 /**
- * Note for a document created at `path` in the handoff space whose top-level folder is neither
- * `_agents` nor a valid recipient; undefined when the address is fine. Suggests only valid recipients.
+ * Note for a document created at `path` whose top-level folder looks like a mistyped recipient; undefined otherwise.
+ * An inbox space routes mail by that folder, but a project space has ordinary folders beside its mail (`design/`,
+ * `archive/`): only a misspelt name is a mistake. In the `handoff` space every folder is an address, so a shortened
+ * name is one too. Compares and suggests only recipients whose folder the caller can write.
  */
-export function recipientCheck(core: Core, space: SpaceRow, path: string): string | undefined {
+export function recipientCheck(ctx: AccessContext, space: SpaceRow, path: string): string | undefined {
   if (!isInboxSpace(space)) return undefined;
   const folder = folderOf(path);
-  if (folder === undefined || recipientNamed(core, space, folder)) return undefined;
-  // A project space with messages on has ordinary folders; one that already holds
-  // other documents (not messages) is not a mistyped address.
-  if (holdsDocuments(core, space, folder, path)) return undefined;
-  return recipientNote(folder, closestName(handoffRecipients(core, space).map((r) => r.name), folder));
+  if (folder === undefined || recipientNamed(ctx.core, space, folder)) return undefined;
+  const names = handoffRecipients(ctx.core, space)
+    .map((r) => r.name)
+    .filter((n) => atLeast(roleAt(ctx, space, `${n.toLowerCase()}/`), 'write'));
+  const match = misspelt(names, folder) ?? (space.slug === HANDOFF_SPACE ? closestName(names, folder) : undefined);
+  // A folder that already holds other documents (not messages) is not a mistyped address.
+  if (match === undefined || holdsDocuments(ctx, space, folder, path)) return undefined;
+  return recipientNote(folder, match);
 }
 
 // --- Commit hook -------------------------------------------------------------------------------------

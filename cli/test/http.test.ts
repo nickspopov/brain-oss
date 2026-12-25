@@ -38,6 +38,23 @@ describe('classify: HTTP answer → exit code', () => {
     expect((r as CliError).message).not.toContain('brn_dummy');
   });
 
+  it('429 says how long to wait: details first, then Retry-After, else the general text; nothing else of the server', () => {
+    const limited = (seconds?: unknown) => envelope({ ok: false, error: { code: 'rate_limited', message: 'm-server', retryable: true, details: { retry_after_seconds: seconds } } });
+    const says = (status: number, text: string, header: string | null = null) => {
+      const r = classify(status, text, header) as CliError;
+      expect(r.exitCode).toBe(4);
+      return r.message;
+    };
+    const wait = (s: number) => `Too many requests. Wait ${s} s, then run the command again.`;
+    expect(says(429, limited(12), '30')).toBe(wait(12));
+    expect(says(429, limited(), '30')).toBe(wait(30));
+    expect(says(429, '<html>slow down</html>', '30')).toBe(wait(30));
+    const general = 'The server is busy or failing (HTTP 429); try again later.';
+    for (const bad of [undefined, '12', 0, -1, 1.5]) expect(says(429, limited(bad)), String(bad)).toBe(general);
+    for (const bad of ['Fri, 25 Dec 2026 10:00:00 GMT', '0', 'soon', '-5']) expect(says(429, '', bad), bad).toBe(general);
+    expect(says(503, limited(12), '30')).toBe('The server is busy or failing (HTTP 503); try again later.');
+  });
+
   it('a redirect has the fixed message', () => {
     expect((classify(302, '') as CliError).message).toBe(REDIRECT_MESSAGE);
   });
@@ -89,6 +106,15 @@ describe('callOp', () => {
     expect((e as CliError).exitCode).toBe(3);
     expect((e as CliError).message).not.toContain(target);
     expect(reached).toBe(0);
+  });
+
+  it('reads Retry-After from the answer', async () => {
+    const origin = await serve((_req, res) => {
+      res.writeHead(429, { 'retry-after': '7' });
+      res.end('busy');
+    });
+    const e = await callOp({ origin, token: 'brn_dummy', headers: {} }, 'whoami', {}).catch((x: unknown) => x);
+    expect((e as CliError).message).toBe('Too many requests. Wait 7 s, then run the command again.');
   });
 
   it('times out with exit 4', async () => {
