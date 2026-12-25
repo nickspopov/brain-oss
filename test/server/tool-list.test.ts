@@ -94,7 +94,7 @@ describe('tool list from the role', () => {
   });
 
   it('people and admin-capable agents see everything their role allows', async () => {
-    expect(allMcp()).toHaveLength(62);
+    expect(allMcp()).toHaveLength(63);
     expect(await toolNames(w.tokens.alice)).toEqual(allMcp());
     h.core.db.prepare('UPDATE principals SET can_admin = 1 WHERE id = ?').run(w.principals.betabot.id);
     const betabot = await toolNames(w.tokens.betabot);

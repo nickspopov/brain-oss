@@ -42,8 +42,8 @@ export const today = {
   waiting: 'Waiting for you',
   waitingProposals: 'Proposals waiting for you',
   showEverything: 'Everything waiting',
-  breakdown: (m: number, p: number, u: number) =>
-    [m ? plural(m, 'message', 'messages') : '', p ? plural(p, 'proposal', 'proposals') : '', u ? `${u} to sort` : ''].filter(Boolean).join(' · '),
+  breakdown: (m: number, p: number, r: number, u: number) =>
+    [m ? plural(m, 'message', 'messages') : '', p ? plural(p, 'proposal', 'proposals') : '', r ? `${r} to approve` : '', u ? `${u} to sort` : ''].filter(Boolean).join(' · '),
   listLabel: 'Waiting for you',
   noProposals: 'No proposal waits for you.',
   railLabel: 'Changes and agent activity',
@@ -55,6 +55,16 @@ export const today = {
   wroteYou: ' wrote to you',
   proposes: ' proposes a change',
   proposesNew: ' proposes a new document',
+  changedRules: ' changed the rules for agents',
+  approve: 'Approve',
+  rulesNote: (rev: number, inForce: number | null) =>
+    inForce === null
+      ? 'Agents get no rules from this file until a space admin approves it.'
+      : inForce === rev
+        ? 'Agents follow this text, but no space admin has approved it.'
+        : `Agents follow revision ${inForce} until a space admin approves this one.`,
+  approveFailed: 'Could not approve',
+  rulesChanged: 'The rules changed since; review them again.',
   sortRow: (n: number) => `${plural(n, 'unsorted note', 'unsorted notes')} older than 14 days`,
   sortWhere: (names: string[], more: number) => {
     const all = more > 0 ? [...names, plural(more, 'other space', 'other spaces')] : names;
@@ -87,7 +97,7 @@ export const today = {
   ago: { now: 'now', min: (n: number) => `${n} min`, h: (n: number) => `${n} h`, yesterday: 'yesterday', d: (n: number) => `${n} d` },
   related: 'Related',
   rowLabel: (kind: string, title: string) => `${kind}: ${title}`,
-  kindName: { message: 'Message', proposal: 'Proposal', unsorted: 'Unsorted notes' } as Record<string, string>,
+  kindName: { message: 'Message', proposal: 'Proposal', rules: 'Rules', unsorted: 'Unsorted notes' } as Record<string, string>,
 
   // After an act in place (§6.4)
   receipt: {
@@ -95,6 +105,8 @@ export const today = {
     sentDone: 'Replied and done',
     accepted: 'Accepted',
     rejected: 'Rejected',
+    approved: 'Approved',
+    rulesInForce: (rev: number) => `agents now follow revision ${rev}`,
     seesDone: (who: string) => `${who} sees it in its outbox`,
     revision: (rev: number | string, title: string) => `written as revision ${rev} of ${title}`,
     authorSees: (who: string) => `${who} sees the decision`,
@@ -105,7 +117,7 @@ export const today = {
   decideFailed: 'Could not decide',
   markDone: 'Mark done',
   loadFailed: 'Could not load what waits for you',
-  keysHint: 'Keys: j/k move · Enter open · r reply · e done · a accept · x reject · Esc close',
+  keysHint: 'Keys: j/k move · Enter open · r reply · e done · a accept or approve · x reject · Esc close',
 
   // Since your last visit (§6.5)
   sinceHeading: (phrase: string) => cap(phrase),

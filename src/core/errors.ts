@@ -50,7 +50,7 @@ const REASON_MESSAGES: Record<string, string> = {
   'conflict:not_deleted': 'This document is not deleted; there is nothing to restore.',
   'conflict:not_open': 'This proposal is already closed.',
   'forbidden:own_proposal': 'You cannot accept your own proposal; ask another admin of the space.',
-  'forbidden:human_required': 'Only a person can accept this proposal: the space is executable and its author is not a trusted admin.',
+  'forbidden:human_required': 'Only a person can accept this: the space is executable and an author of the change is not a trusted admin.',
   'forbidden:not_author': 'Only its author can withdraw a proposal.',
 };
 

@@ -25,7 +25,11 @@ export const openMessage = (id: string) => routes.inbox(id);
 export const openProposal = (id: string) => routes.proposal(id);
 export const SORT_TO = '/library/homes';
 
+/** Rules can be approved on the row only when it shows the whole change. */
+export const showsRulesChange = (it: TodayItem): boolean => (it.rules?.diff_lines?.length ?? 0) > 0;
+
 export function openTo(it: TodayItem): string {
+  if (it.kind === 'rules' && it.rules) return routes.doc(it.space, it.rules.path);
   return it.kind === 'message' ? openMessage(it.id) : it.kind === 'proposal' ? openProposal(it.id) : SORT_TO;
 }
 
@@ -184,6 +188,44 @@ export function TodayRow({
           )
         }
         below={state.open === 'reject' ? <RejectNote title={it.title} busy={state.busy === 'reject'} onReject={acts.confirmReject} onCancel={acts.close} /> : undefined}
+      />
+    );
+  }
+  if (it.kind === 'rules' && it.rules) {
+    const kicker = (
+      <>
+        <Who name={from} />
+        {t.changedRules} · {where}
+      </>
+    );
+    const open = (
+      <ButtonLink to={openTo(it)} variant="quiet">
+        {t.openDocument}
+      </ButtonLink>
+    );
+    if (compact) return <WaitingRow {...common} compact avatar={<Avatar {...avatarOf(from)} size="m" />} title={it.title} kicker={kicker} actions={open} />;
+    return (
+      <WaitingRow
+        {...common}
+        avatar={avatar}
+        kicker={kicker}
+        title={it.title}
+        diff={
+          <>
+            {showsRulesChange(it) && <InlineDiff lines={diffOf(it.rules.diff_lines!)} openTo={openTo(it)} />}
+            <p className="w-note">{t.rulesNote(it.rules.rev, it.rules.in_force_rev)}</p>
+          </>
+        }
+        actions={
+          <>
+            {showsRulesChange(it) && (
+              <Button icon="check" busy={state.busy === 'accept'} disabled={!!state.busy} onClick={acts.accept}>
+                {t.approve}
+              </Button>
+            )}
+            {open}
+          </>
+        }
       />
     );
   }

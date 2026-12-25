@@ -18,6 +18,7 @@ import {
   requireDoc,
   revisionsOf,
   visibleProposals,
+  visibleSpaces,
   type AccessContext,
   type DocumentView,
   type ProposalAccess,
@@ -26,7 +27,9 @@ import { boxMessages, getMessage, isResolved, statusOf, visibleMessage, type Mes
 import { homeOwners } from './pins.js';
 import { getProposal } from './proposals.js';
 import { proposalOut } from './proposalview.js';
+import { canApproveRules, spaceRules, type SpaceRules } from './rules.js';
 import { relatedOut, resolveAll, type RelatedOut } from './related.js';
+import { boundedPatch } from './textdiff.js';
 import { unsortedRows } from './unsorted.js';
 import { todayVisit, type Visit } from './visits.js';
 
@@ -52,20 +55,20 @@ export const TODAY_LIMIT_DEFAULT = 50;
 
 // --- ranking (§6.2), pure -------------------------------------------------------------------------------------------
 
-export type ItemKind = 'message' | 'proposal' | 'unsorted';
+export type ItemKind = 'message' | 'proposal' | 'rules' | 'unsorted';
 export type Bucket = 'due' | 'messages' | 'proposals' | 'old' | 'unsorted';
 
 export interface Rankable {
   kind: ItemKind;
   id: string;
-  /** `changed_at` of a message, `created_at` of a proposal, the oldest note of the unsorted row. */
+  /** `changed_at` of a message, `created_at` of a proposal, the pending revision's time of a rules row, the oldest note of the unsorted row. */
   t: number;
   /** Only messages carry one (explicit `due_at`, never parsed from text). */
   due_at?: number | undefined;
 }
 
 const BUCKET_ORDER: readonly Bucket[] = ['due', 'messages', 'proposals', 'old', 'unsorted'];
-const KIND_ORDER: Record<ItemKind, number> = { message: 0, proposal: 1, unsorted: 2 };
+const KIND_ORDER: Record<ItemKind, number> = { message: 0, proposal: 1, rules: 2, unsorted: 3 };
 
 export const isOld = (t: number, now: number): boolean => now - t >= OLD_MS;
 
@@ -78,7 +81,7 @@ export function bucketOf(r: Rankable, now: number): Bucket {
 
 /**
  * §6.2: the concatenation of the five buckets; due soon by `due_at` ascending, the others by `t` descending; equal
- * keys → message before proposal → id ascending.
+ * keys → message, proposal, rules → id ascending. Rules that wait for approval rank among the proposals.
  */
 export function rankItems<T extends Rankable>(items: readonly T[], now: number): (T & { bucket: Bucket })[] {
   const tagged = items.map((r) => ({ ...r, bucket: bucketOf(r, now) }));
@@ -248,6 +251,22 @@ export function isDecidable(ctx: AccessContext, a: ProposalAccess): boolean {
   );
 }
 
+interface PendingRules {
+  space: SpaceRow;
+  rules: SpaceRules & { pending: NonNullable<SpaceRules['pending']> };
+}
+
+/** S4 (1.28): the spaces whose newest AGENTS.md revision waits for an approval the caller can give. */
+function approvableRules(ctx: AccessContext): PendingRules[] {
+  const out: PendingRules[] = [];
+  for (const { space } of visibleSpaces(ctx)) {
+    if (!spaceEligible(ctx, space)) continue;
+    const rules = spaceRules(ctx, space);
+    if (rules?.pending && canApproveRules(ctx, space, rules)) out.push({ space, rules: { ...rules, pending: rules.pending } });
+  }
+  return out;
+}
+
 function allVisibleProposals(ctx: AccessContext, status: 'open' | 'accepted' | 'rejected'): ProposalAccess[] {
   const spaceIds = candidateSpaceIds(ctx);
   const out: ProposalAccess[] = [];
@@ -302,6 +321,8 @@ export interface TodayItem {
   related?: RelatedOut[];
   proposal?: { doc_id?: string; path: string; human_required: boolean; stale: boolean; diff_lines?: string[] };
   unsorted?: { count: number; oldest_days: number; spaces: UnsortedSpaceOut[]; spaces_more: number };
+  /** `rev` waits for approval; agents follow `in_force_rev` (null: no rules; the same number: rules nobody has approved yet). */
+  rules?: { path: string; rev: number; in_force_rev: number | null; diff_lines?: string[] };
 }
 
 export interface HandledWeek {
@@ -313,7 +334,7 @@ export interface HandledWeek {
 export interface TodayOut {
   now: number;
   visit: Visit;
-  counts: { messages: number; proposals: number; unsorted: number; total: number; new_since_visit: number };
+  counts: { messages: number; proposals: number; rules: number; unsorted: number; total: number; new_since_visit: number };
   items: TodayItem[];
   next_cursor?: string;
   handled_week: HandledWeek;
@@ -329,7 +350,7 @@ export interface TodayInput {
 }
 
 type Candidate = Rankable &
-  ({ src: 'message'; m: WaitingMessage; meta: MessageMeta | undefined } | { src: 'proposal'; a: ProposalAccess } | { src: 'unsorted'; item: TodayItem });
+  ({ src: 'message'; m: WaitingMessage; meta: MessageMeta | undefined } | { src: 'proposal'; a: ProposalAccess } | { src: 'rules'; r: PendingRules } | { src: 'unsorted'; item: TodayItem });
 
 function unsortedCandidate(ctx: AccessContext, now: number): Candidate | undefined {
   const rows = unsortedRows(ctx, { olderThanDays: UNSORTED_DAYS, now });
@@ -448,6 +469,28 @@ function proposalItem(ctx: AccessContext, a: ProposalAccess, bucket: Bucket, now
   };
 }
 
+/** Rules waiting for approval on the page: who changed them and, when it is short, the diff from the revision in force. */
+function rulesItem(ctx: AccessContext, { space, rules }: PendingRules, bucket: Bucket, now: number): TodayItem {
+  const { doc, inForce, pending } = rules;
+  const diff =
+    inForce && inForce.rev !== pending.rev
+      ? boundedPatch(doc.path, inForce.rev, pending.rev, bodyText(ctx, inForce.content_hash) ?? '', bodyText(ctx, doc.content_hash) ?? '')
+      : undefined;
+  const lines = diff !== undefined ? diffLinesOf(diff) : undefined;
+  return {
+    kind: 'rules',
+    id: doc.id,
+    bucket,
+    t: doc.updated_at,
+    age_ms: now - doc.updated_at,
+    old: isOld(doc.updated_at, now),
+    title: doc.title,
+    space: space.slug,
+    from: pending.author.name,
+    rules: { path: doc.path, rev: pending.rev, in_force_rev: inForce?.rev ?? null, ...(lines !== undefined ? { diff_lines: lines } : {}) },
+  };
+}
+
 type Handled = NonNullable<HandledWeek['last']>;
 
 /**
@@ -522,6 +565,7 @@ export function today(ctx: AccessContext, input: TodayInput): TodayOut {
     messages.map((m) => m.row.doc_id),
   );
   const proposals = decidableProposals(ctx);
+  const rules = approvableRules(ctx);
   const unsorted = input.curator ? unsortedCandidate(ctx, now) : undefined;
   const candidates: Candidate[] = [
     ...messages.map((m): Candidate => {
@@ -529,6 +573,7 @@ export function today(ctx: AccessContext, input: TodayInput): TodayOut {
       return { kind: 'message', id: m.row.doc_id, t: m.row.changed_at, ...(mm?.due_at != null ? { due_at: mm.due_at } : {}), src: 'message', m, meta: mm };
     }),
     ...proposals.map((a): Candidate => ({ kind: 'proposal', id: a.proposal.id, t: a.proposal.created_at, src: 'proposal', a })),
+    ...rules.map((r): Candidate => ({ kind: 'rules', id: r.rules.doc.id, t: r.rules.doc.updated_at, src: 'rules', r })),
     ...(unsorted ? [unsorted] : []),
   ];
   const ranked = rankItems(candidates, now);
@@ -537,8 +582,9 @@ export function today(ctx: AccessContext, input: TodayInput): TodayOut {
   const counts = {
     messages: messages.length,
     proposals: proposals.length,
+    rules: rules.length,
     unsorted: unsorted ? 1 : 0,
-    total: messages.length + proposals.length + (unsorted ? 1 : 0),
+    total: messages.length + proposals.length + rules.length + (unsorted ? 1 : 0),
     new_since_visit: ranked.filter((c) => c.t > newAfter).length,
   };
   const handled_week = handledWeek(ctx, now);
@@ -550,7 +596,13 @@ export function today(ctx: AccessContext, input: TodayInput): TodayOut {
   for (let i = offset; i < ranked.length && items.length < input.limit; i++) {
     const c = ranked[i]!;
     const item =
-      c.src === 'message' ? messageItem(ctx, c, c.bucket, now) : c.src === 'proposal' ? proposalItem(ctx, c.a, c.bucket, now) : c.item;
+      c.src === 'message'
+        ? messageItem(ctx, c, c.bucket, now)
+        : c.src === 'proposal'
+          ? proposalItem(ctx, c.a, c.bucket, now)
+          : c.src === 'rules'
+            ? rulesItem(ctx, c.r, c.bucket, now)
+            : c.item;
     const size = jsonBytes(item) + 1;
     if (items.length > 0 && size > budget) break;
     items.push(item);

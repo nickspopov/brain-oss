@@ -37,6 +37,7 @@ import { newId } from './ids.js';
 import { normalizePath, pathKey, shownPath } from './paths.js';
 import { proposalOut, type ProposalOut } from './proposalview.js';
 import { checkQuota } from './quota.js';
+import { approveUnchanged, isRulesPath, pendingRules, requireRulesRemovable, rulesWarnings, trackRules } from './rules.js';
 import { needsAttention, requireDirectWrite, reviewRequired, routeWrite } from './review.js';
 import { indexDocument } from './search/index.js';
 import { fileAsText, scanWrite, secretDetected, type ScanInput } from './secrets/scan.js';
@@ -149,6 +150,8 @@ interface Intent {
   auditDetail?: Record<string, unknown>;
   /** Revision author, if not the caller: an accepted proposal. */
   author?: RevisionAuthor;
+  /** The body is an edit of the previous one, not a whole text the author sent. */
+  partial?: boolean;
   /** Who accepted the proposal. */
   approvedBy?: string;
   proposalId?: string;
@@ -207,10 +210,11 @@ function applyRevision(ctx: WriteContext, it: Intent): DocumentView {
   // 8. Trust level of the text (per revision, not per character).
   const floor = BODY_KINDS.has(it.kind) ? (prev ? minTrust(prev.trust_floor, trust) : trust) : (prev?.trust_floor ?? trust);
 
-  // Lifetime: agent cards handoff/_agents/ do not expire; a document moved out of there gets the space's lifetime.
+  // Lifetime: agent cards handoff/_agents/ and the space's AGENTS.md do not expire; a document moved away gets the space's lifetime.
+  const lasts = (path: string): boolean => isAgentCard(it.space, path) || isRulesPath(path);
   let expiresAt = it.expiresAt;
-  if (isAgentCard(it.space, it.path)) expiresAt = null;
-  else if (prev && expiresAt === undefined && isAgentCard(it.space, prev.path)) expiresAt = expiresFor(ctx, it.space, undefined);
+  if (lasts(it.path)) expiresAt = null;
+  else if (prev && expiresAt === undefined && lasts(prev.path)) expiresAt = expiresFor(ctx, it.space, undefined);
   // Handoff messages: a create under handoff/<name>/ registers one, a body change reopens
   // it; a message that is not done/declined never expires.
   const bodyChanged = it.body !== undefined && BODY_KINDS.has(it.kind) && (!prev || it.body.hash !== prev.content_hash);
@@ -314,6 +318,7 @@ function applyRevision(ctx: WriteContext, it: Intent): DocumentView {
 
   // 10. Search index: only the head of a live document, in the same transaction.
   const after = reloadDoc(ctx, id);
+  trackRules(ctx, it.space, prev, after, it.partial === true);
   const live = after.deleted_at === null;
   const wasLive = prev !== undefined && prev.deleted_at === null;
   if (it.body || live !== wasLive || (prev !== undefined && prev.path !== after.path)) {
@@ -549,6 +554,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
       if (input.expectedRev !== existing.head_rev) throw conflictAt(ctx, access, 'stale', input.expectedRev, path);
       if (existing.kind !== body.kind) throw new OpError('unsupported', { reason: 'kind_mismatch' });
       if (existing.content_hash === body.hash) {
+        approveUnchanged(ctx, target.space, existing);
         audit(ctx, { space_id: target.space.id, doc_id: existing.id, rev: existing.head_rev }, { unchanged: true });
         return { status: 'committed', doc: docInfo(ctx, existing), unchanged: true };
       }
@@ -578,6 +584,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
       expiresAt: existing && input.ttlDays === undefined ? renewedExpiry(ctx, target.space, existing) : expiresFor(ctx, target.space, input.ttlDays),
       ...(override ? { auditDetail: override } : {}),
     });
+    warnings.push(...rulesWarnings(ctx.core, target.space, doc));
     return { status: 'committed', doc: docInfo(ctx, doc), ...(warnings.length ? { warnings } : {}) };
   });
 }
@@ -666,16 +673,19 @@ export function editDocument(ctx: WriteContext, input: EditInput): CommitResult 
         ...(override ? { auditDetail: override } : {}),
       });
     }
+    const kept = pendingRules(ctx.core, access.doc);
     const doc = applyRevision(ctx, {
       space: access.space,
       existing: access.doc,
       kind: 'update',
       path: access.doc.path,
       body,
+      partial: true,
       message: input.message,
       expiresAt: renewedExpiry(ctx, access.space, access.doc),
       ...(override ? { auditDetail: override } : {}),
     });
+    warnings.push(...rulesWarnings(ctx.core, access.space, doc, kept));
     return { status: 'committed', doc: docInfo(ctx, doc), ...(warnings.length ? { warnings } : {}) };
   });
 }
@@ -687,6 +697,7 @@ export function deleteDocument(ctx: WriteContext, ref: DocRefInput, expectedRev:
   return tx(ctx, () => {
     const access = requireDoc(ctx, ref, 'write');
     requireDirectWrite(access.space, access.doc.path, access.role, ctx.principal.trust);
+    requireRulesRemovable(ctx, access.space, access.doc);
     scanSecrets(ctx, { message });
     checkExpected(ctx, access, expectedRev);
     const doc = applyRevision(ctx, {
@@ -769,6 +780,7 @@ export function moveDocument(ctx: WriteContext, input: MoveInput): { doc: DocInf
       throw invalidInput('to_space', 'Moving a document to another space is not supported.');
     }
     requireDirectWrite(access.space, access.doc.path, access.role, ctx.principal.trust);
+    if (!isRulesPath(toPath)) requireRulesRemovable(ctx, access.space, access.doc);
     const role = roleOnTarget(ctx, access.space, toPath, access.doc, 'write');
     requireDirectWrite(access.space, toPath, role, ctx.principal.trust);
     scanSecrets(ctx, { path: toPath, message: input.message });
@@ -827,6 +839,7 @@ export function revertDocument(
     if (unchangedBody) {
       // The body is already the same: no new revert revision; the restore, if any, is recorded.
       if (restored) return { status: 'committed', doc: docInfo(ctx, access.doc) };
+      approveUnchanged(ctx, access.space, access.doc);
       audit(ctx, { space_id: access.space.id, doc_id: access.doc.id, rev: access.doc.head_rev }, { unchanged: true });
       return { status: 'committed', doc: docInfo(ctx, access.doc), unchanged: true };
     }
@@ -845,7 +858,8 @@ export function revertDocument(
       // A new body means a new lifetime, as for a write, of the same length.
       expiresAt: renewedExpiry(ctx, access.space, access.doc),
     });
-    return { status: 'committed', doc: docInfo(ctx, doc) };
+    const warnings = rulesWarnings(ctx.core, access.space, doc);
+    return { status: 'committed', doc: docInfo(ctx, doc), ...(warnings.length ? { warnings } : {}) };
   });
 }
 
@@ -984,6 +998,7 @@ export function acceptProposalInTx(ctx: WriteContext, a: ProposalAccess, expecte
     if (expectedRev !== undefined) checkExpected(ctx, access, expectedRev);
     else if (a.doc.head_rev !== p.base_rev) throw conflictAt(ctx, access, 'stale_proposal', p.base_rev);
     if (a.doc.content_hash === body.hash) {
+      approveUnchanged(ctx, a.space, a.doc);
       audit(ctx, { space_id: a.space.id, doc_id: a.doc.id, rev: a.doc.head_rev }, { ...detail, unchanged: true });
       return undefined;
     }
@@ -1049,9 +1064,9 @@ export function expireDocument(ctx: WriteContext, docId: string): boolean {
     const space = ctx.snapshot.spaceById.get(doc.space_id);
     if (!space) return false;
     const msg = getMessage(ctx.core.db, doc.id);
-    if (isAgentCard(space, doc.path) || (msg && isInboxSpace(space) && !isResolved(statusOf(msg)))) {
+    if (isAgentCard(space, doc.path) || isRulesPath(doc.path) || (msg && isInboxSpace(space) && !isResolved(statusOf(msg)))) {
       // Pending handoff messages do not expire either.
-      // Agent cards do not expire: clear the lifetime so the janitor no longer selects them.
+      // Agent cards and the space's rules do not expire: clear the lifetime so the janitor no longer selects them.
       updateDocument(ctx.core.db, doc.id, { expires_at: null });
       return false;
     }

@@ -1,14 +1,16 @@
 // Orientation nudges, never blocking: after a successful call over MCP, at most a soft
 // gate ("not oriented yet") once per session, and "read <space>/AGENTS.md" once per space.
-import { hasAdminCapability, hasGuestGrant, highestRole, rank, readableAgentsMd, visibleSpaces } from '../core/guard.js';
+import { hasAdminCapability, hasGuestGrant, highestRole, rank, visibleSpaces } from '../core/guard.js';
 import { guestSpacesOf, inboxSpacesOf } from '../core/inbox.js';
 import type { AnyOp, Caller, OpContext } from './define.js';
 import { orientKey } from './agent/start_here.js';
 import { presentationOf, visibleOps } from './registry.js';
 import { isCuratorMember } from '../core/access/snapshot.js';
 import type { DocAtRev } from '../core/orient.js';
+import { canApproveRules, isInForce, pendingLine, spaceRules, type SpaceRules } from '../core/rules.js';
 import type { SpaceRow } from '../core/types.js';
-import { orientationText, RULES_MAX, rulesBlock, rulesReminder, type RulesBlock } from './orientation.js';
+import { orientationText, RULES_MAX, rulesBlock, rulesReminder, type AttachedRules, type RulesBlock } from './orientation.js';
+import { authorText } from './agent/llmtext.js';
 
 export const NOT_ORIENTED_NOTE = 'Not oriented yet: call start_here once.';
 export const agentsMdNote = (slug: string) => `Note: read ${slug}/AGENTS.md before working here.`;
@@ -26,7 +28,7 @@ interface Touched {
   touched: string[];
   /** Spaces whose AGENTS.md is in this very payload, in any form. */
   agentsRead: string[];
-  /** The AGENTS.md whose text is whole in this payload, by space. */
+  /** The AGENTS.md whose text is whole in this payload, by space, and the revision read. */
   agentsWhole: Map<string, DocAtRev>;
 }
 
@@ -85,8 +87,8 @@ export function orientNotes(ctx: OpContext, op: AnyOp, input: unknown, result: u
   for (const slug of touched) {
     const s = ctx.snapshot.spaceBySlug.get(slug);
     if (!s || st.agentsRead.has(s.id) || st.agentsHinted.has(s.id)) continue;
-    // Only when the caller can read that AGENTS.md (otherwise the hint would reveal it).
-    if (!readableAgentsMd(ctx, s)) continue;
+    // Only when the caller can read that AGENTS.md (otherwise the hint would reveal it) and it holds rules in force.
+    if (!spaceRules(ctx, s)?.inForce) continue;
     st.agentsHinted.add(s.id);
     notes.push(agentsMdNote(s.slug));
   }
@@ -125,63 +127,89 @@ export const CORE_TOOLS: ReadonlySet<string> = new Set([
  * agents that are admin of a space (their home, say) do not get proposal review: a space with review on is
  * reviewed by curators or people.
  */
-export const CURATOR_TOOLS: ReadonlySet<string> = new Set(['curation_unsorted_list', 'proposal_list', 'proposal_get', 'proposal_decide']);
+export const CURATOR_TOOLS: ReadonlySet<string> = new Set(['curation_unsorted_list', 'proposal_list', 'proposal_get', 'proposal_decide', 'space_rules_approve']);
 
 export interface Attachments {
+  /**
+   * The rules of the touched spaces and lines about them (1.28): text blocks that go before the payload, so that a client
+   * that cuts a long result at its end does not cut the rules.
+   */
+  before: string[];
+  /** The same rules for the structured result. */
+  attached: AttachedRules[];
   /** Extra MCP content blocks, after the payload and the notes. */
   blocks: string[];
   /** AGENTS.md revisions attached whole (audit `rules_rev_delivered`). */
   rules: { space: string; rev: number }[];
 }
 
-const NONE: Attachments = { blocks: [], rules: [] };
+export const NO_ATTACHMENTS: Attachments = { before: [], attached: [], blocks: [], rules: [] };
 
-const isAt = (got: DocAtRev | undefined, doc: { id: string; head_rev: number }): boolean => got?.id === doc.id && got.rev === doc.head_rev;
+const isAt = (got: DocAtRev | undefined, want: DocAtRev): boolean => got?.id === want.id && got.rev === want.rev;
+
+/** The line about a missing approval, with the call for a caller who can give it. */
+function approvalLine(ctx: OpContext, space: SpaceRow, rules: SpaceRules): string | undefined {
+  const line = pendingLine(space, rules, authorText);
+  if (!line || !canApproveRules(ctx, space, rules) || !callerOps(ctx).some((o) => o.name === 'space_rules_approve')) return line;
+  const rev = rules.pending!.rev;
+  return `${line} You can: read(space="${space.slug}", path="AGENTS.md", rev=${rev}), then space_rules_approve(space="${space.slug}", rev=${rev}).`;
+}
 
 /**
  * Contract 1.14 attachments to an MCP result: the orientation block once per session, each touched
- * space's AGENTS.md once per session (again when its rev changed), and one `Next:` line when the next
- * step is unambiguous. AGENTS.md goes whole (1.27): up to RULES_MAX bytes per result, a space that does not fit
- * waits for a later one. One larger than that is attached cut, marked PARTIAL, once per session and rev; it does
- * not count as delivered, and a reminder line follows until it is read whole. The payload is never cut. The v1 note lines
- * (`Not oriented yet`, `Note: read <slug>/AGENTS.md`) are frozen and stay as they were.
+ * space's rules (its AGENTS.md at the revision in force, core/rules.ts) once per session (again when that changed), and
+ * one `Next:` line when the next step is unambiguous. The rules go whole (1.27): up to RULES_MAX bytes per result, a
+ * space that does not fit waits for a later one. A text larger than that is attached cut, marked PARTIAL, once per
+ * session and rev; it does not count as delivered, and a reminder line follows until it is read whole. The payload is
+ * never cut. The v1 note lines (`Not oriented yet`, `Note: read <slug>/AGENTS.md`) are frozen and stay as they were.
  */
 export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, result: unknown): Attachments {
   const a = presentationOf(ctx.caller);
-  if (a !== 'mcp' && a !== 'mcpl') return NONE;
-  if (op.name === 'start_here' || ctx.principal.external === true) return NONE;
+  if (a !== 'mcp' && a !== 'mcpl') return NO_ATTACHMENTS;
+  if (op.name === 'start_here' || ctx.principal.external === true) return NO_ATTACHMENTS;
   const key = orientKey(ctx);
-  if (key === undefined) return NONE;
+  if (key === undefined) return NO_ATTACHMENTS;
   const st = ctx.core.orient.touch(key);
-  const out: Attachments = { blocks: [], rules: [] };
+  const out: Attachments = { before: [], attached: [], blocks: [], rules: [] };
   if (!st.orientationShown && !st.oriented) {
     st.orientationShown = true;
     out.blocks.push(orientationText(ctx, { owner: ctx.core.config.owner, firstResult: true }));
   }
   const { touched, agentsWhole } = slugsTouched(op, input, result);
-  // The whole AGENTS.md read in this very payload counts as delivered.
-  for (const [slug, got] of agentsWhole) {
-    const s = ctx.snapshot.spaceBySlug.get(slug);
-    const doc = s ? readableAgentsMd(ctx, s) : undefined;
-    if (!s || !doc || !isAt(got, doc)) continue;
-    st.rulesDelivered.set(s.id, got);
-    st.rulesPartial.delete(s.id);
-  }
   let left = RULES_MAX;
   let cut: { space: SpaceRow; block: RulesBlock } | undefined;
-  const reminders: string[] = [];
+  const lines: string[] = [];
+  const attach = (block: RulesBlock) => {
+    out.before.push(block.text);
+    out.attached.push(block.structured);
+  };
   for (const slug of touched) {
     const s = ctx.snapshot.spaceBySlug.get(slug);
-    const doc = s ? readableAgentsMd(ctx, s) : undefined;
-    if (!s || !doc) continue;
-    const had = st.rulesDelivered.get(s.id);
-    const seen = st.rulesPartial.get(s.id);
-    if (isAt(had, doc)) continue;
-    if (isAt(seen, doc)) {
-      reminders.push(rulesReminder(s, doc));
+    const rules = s && spaceRules(ctx, s);
+    if (!s || !rules) continue;
+    const { inForce } = rules;
+    if (!inForce) {
+      const doc = { id: rules.doc.id, rev: rules.doc.head_rev };
+      if (isAt(st.rulesUnapproved.get(s.id), doc)) continue;
+      st.rulesUnapproved.set(s.id, doc);
+      lines.push(approvalLine(ctx, s, rules)!);
       continue;
     }
-    const block = rulesBlock(ctx, s, seen ?? had);
+    // The rules read whole in this very payload count as delivered.
+    const got = agentsWhole.get(slug);
+    if (got?.id === inForce.id && isInForce(rules, got.rev)) {
+      st.rulesDelivered.set(s.id, { id: inForce.id, rev: inForce.rev });
+      st.rulesPartial.delete(s.id);
+    }
+    const had = st.rulesDelivered.get(s.id);
+    const seen = st.rulesPartial.get(s.id);
+    if (isAt(had, inForce)) continue;
+    const known = { ...rules, inForce };
+    if (isAt(seen, inForce)) {
+      lines.push(rulesReminder(s, known));
+      continue;
+    }
+    const block = rulesBlock(ctx, s, known, seen ?? had, approvalLine(ctx, s, rules));
     if (!block) continue;
     if (block.partial) {
       cut ??= { space: s, block };
@@ -190,15 +218,15 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
     if (block.bytes > left) continue;
     st.rulesDelivered.set(s.id, block.doc);
     st.rulesPartial.delete(s.id);
-    out.blocks.push(block.text);
+    attach(block);
     out.rules.push({ space: s.slug, rev: block.doc.rev });
     left -= block.bytes;
   }
   if (cut && out.rules.length === 0) {
     st.rulesPartial.set(cut.space.id, cut.block.doc);
-    out.blocks.push(cut.block.text);
+    attach(cut.block);
   }
-  out.blocks.push(...reminders);
+  out.before.push(...lines);
   const next = nextLine(op, result);
   if (next) out.blocks.push(next);
   return out;

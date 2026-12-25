@@ -1,7 +1,8 @@
 // list: the space tree; only what the caller can read is visible.
 import { z } from 'zod';
 import { withAddressHelp } from '../../core/addresshelp.js';
-import { readableAgentsMd, visibleSpaces } from '../../core/guard.js';
+import { visibleSpaces } from '../../core/guard.js';
+import { spaceRules } from '../../core/rules.js';
 import { listDocuments } from '../../core/revisions.js';
 import { invalidInput } from '../../core/errors.js';
 import { folderAddress, renamed } from '../aliases.js';
@@ -58,7 +59,7 @@ export const listOp = defineOp({
     if (input.space === undefined) {
       if (input.cursor !== undefined) throw invalidInput('space', 'required when cursor is given');
       const spaces = visibleSpaces(ctx)
-        .map(({ space: s, role }) => ({ slug: s.slug, role, description: s.description, agents_md: readableAgentsMd(ctx, s) !== undefined }))
+        .map(({ space: s, role }) => ({ slug: s.slug, role, description: s.description, agents_md: spaceRules(ctx, s)?.inForce !== undefined }))
         .sort((a, b) => (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
       return { entries: [], spaces };
     }

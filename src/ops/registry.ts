@@ -16,6 +16,7 @@ import { restoreOp } from './agent/restore.js';
 import { searchOp } from './agent/search.js';
 import { revertOp } from './agent/revert.js';
 import { spaces } from './agent/spaces.js';
+import { spaceRulesApproveOp } from './agent/rules.js';
 import { writeOp } from './agent/write.js';
 import { whoami } from './agent/whoami.js';
 import { startHereOp } from './agent/start_here.js';
@@ -94,6 +95,7 @@ const ALL = [
   proposalGetOp,
   proposalDecideOp,
   proposalWithdrawOp,
+  spaceRulesApproveOp,
   exportOp,
   handoffSendOp,
   handoffInboxOp,

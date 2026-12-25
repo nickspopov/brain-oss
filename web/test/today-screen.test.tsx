@@ -423,6 +423,41 @@ describe('Today on the `today` op (contract ≥ 1.21)', () => {
     expect(s.of('today').slice(1).every((i) => i.mark_visit === undefined)).toBe(true);
   });
 
+  it('rules that wait: approved on the row only when the whole change is on it (contract 1.28)', async () => {
+    const s = server({
+      contract: '1.28',
+      ops: {
+        today: () =>
+          page({
+            counts: { messages: 0, proposals: 0, rules: 3, unsorted: 0, total: 3, new_since_visit: 0 },
+            items: [
+              item('R1', { kind: 'rules', bucket: 'proposals', title: 'Hive rules', from: 'ferry-bot', space: 'proj-hive', rules: { path: 'AGENTS.md', rev: 5, in_force_rev: 3, diff_lines: ['-old', '+new'] } }),
+              item('R2', { kind: 'rules', bucket: 'proposals', title: 'Long change', from: 'ferry-bot', space: 'proj-hive', rules: { path: 'AGENTS.md', rev: 9, in_force_rev: 9 } }),
+              item('R3', { kind: 'rules', bucket: 'proposals', title: 'New file', from: 'ferry-bot', space: 'proj-hive', rules: { path: 'AGENTS.md', rev: 1, in_force_rev: null } }),
+            ],
+          }),
+        space_rules_approve: (i) => ({ space: i.space, rev: i.rev }),
+      },
+    });
+    renderAt('/');
+    const l = await list();
+    await waitFor(() => expect(rows(l)).toHaveLength(3));
+    expect(screen.getByText('3 to approve')).toBeTruthy();
+    expect(within(rowOf(l, 'Hive rules')).getByText('Agents follow revision 3 until a space admin approves this one.')).toBeTruthy();
+    for (const [title, note] of [
+      ['Long change', 'Agents follow this text, but no space admin has approved it.'],
+      ['New file', 'Agents get no rules from this file until a space admin approves it.'],
+    ] as const) {
+      const row = within(rowOf(l, title));
+      expect(row.getByText(note)).toBeTruthy();
+      expect(row.queryByRole('button', { name: 'Approve' })).toBeNull();
+      expect(row.getByRole('link', { name: 'Open document' }).getAttribute('href')).toBe('/s/proj-hive/d/AGENTS.md');
+    }
+    fireEvent.click(within(rowOf(l, 'Hive rules')).getByRole('button', { name: 'Approve' }));
+    expect(await within(l).findByText(/agents now follow revision 5/)).toBeTruthy();
+    expect(s.of('space_rules_approve')).toEqual([{ space: 'proj-hive', rev: 5, request_id: expect.any(String) }]);
+  });
+
   it('“Show more” fetches the next page with the cursor; an unknown `today` falls back to the 1.20 ops', async () => {
     const s = server({
       contract: '1.21',

@@ -17,7 +17,7 @@ export interface RelatedRef {
   title: string;
 }
 export interface TodayItem {
-  kind: 'message' | 'proposal' | 'unsorted';
+  kind: 'message' | 'proposal' | 'rules' | 'unsorted';
   id: string;
   bucket: TodayBucket;
   /** Epoch ms: changed_at of a message, created_at of a proposal, the oldest note of the unsorted row. */
@@ -37,6 +37,8 @@ export interface TodayItem {
   related?: RelatedRef[];
   proposal?: { doc_id?: string; path: string; human_required: boolean; stale: boolean; diff_lines?: string[] };
   unsorted?: { count: number; oldest_days: number; spaces: { slug: string; name: string; home_of?: string }[]; spaces_more: number };
+  /** 1.28: `rev` of a space's AGENTS.md waits for approval; agents follow `in_force_rev` meanwhile (null: nothing). */
+  rules?: { path: string; rev: number; in_force_rev: number | null; diff_lines?: string[] };
 }
 export interface HandledWeek {
   messages: number;
@@ -46,7 +48,7 @@ export interface HandledWeek {
 export interface TodayOut {
   now: number;
   visit: { visit_at: number | null; prev_visit_at: number | null };
-  counts: { messages: number; proposals: number; unsorted: number; total: number; new_since_visit: number };
+  counts: { messages: number; proposals: number; rules?: number; unsorted: number; total: number; new_since_visit: number };
   items: TodayItem[];
   next_cursor?: string;
   handled_week: HandledWeek;

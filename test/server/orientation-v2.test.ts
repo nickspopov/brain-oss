@@ -174,7 +174,8 @@ describe('first-result orientation and rules delivery (1.14)', () => {
     expect(b1.join('\n')).not.toContain('no separate read is needed');
 
     const reminder = 'Reminder: you have seen only part of proj-alpha/AGENTS.md (rev 1). Read it whole: read(space="proj-alpha", path="AGENTS.md").';
-    expect((await list()).slice(1)).toEqual([reminder]);
+    // Before the result since 1.28.
+    expect(await list()).toEqual([reminder, expect.stringMatching(/^AGENTS\.md rev 1 /)]);
     // Reads that return less than the whole document do not count.
     for (const part of [{ format: 'outline' }, { section: 'Rules', max_bytes: 100 }, { max_bytes: 1000 }, { offset: 10 }]) {
       const r = blocks(await call(c, 'read', { space: 'proj-alpha', path: 'AGENTS.md', ...part }));
@@ -286,7 +287,7 @@ describe('read of AGENTS.md (1.27)', () => {
   const RULES = "the space owner's working rules for proj-alpha, last edited by alice";
   const read = async (c: SdkClient, args: Record<string, unknown>) => {
     const r = await call(c, 'read', args);
-    return { text: blocks(r)[0]!, rules: (r.structuredContent as { space_rules?: boolean }).space_rules };
+    return { text: blocks(r).find((b) => b.startsWith('Document '))!, rules: (r.structuredContent as { space_rules?: boolean }).space_rules };
   };
 
   it('the live root AGENTS.md is the working rules of the space, and says who last edited it', async () => {

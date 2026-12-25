@@ -12,7 +12,7 @@ import { useDisplayOf } from '../../lib/names';
 import { Button } from '../../ui/Button';
 import { errorText } from '../../ui/InlineError';
 import { WaitingReceipt, WaitingSubhead } from '../../ui/WaitingRow';
-import { openMessage, openProposal, openTo, TodayRow, type RowActs, type RowState } from './rows';
+import { openMessage, openProposal, openTo, showsRulesChange, TodayRow, type RowActs, type RowState } from './rows';
 
 const t = tx.today;
 export const TOP_MAX = 20;
@@ -183,10 +183,26 @@ export function WaitingList({
     }
   };
 
+  /** The revision on screen becomes the rules; a newer one is refused by the server. */
+  const approve = async (it: TodayItem) => {
+    if (!it.rules || !showsRulesChange(it) || states[it.id]?.busy) return;
+    patch(it.id, { busy: 'accept', error: undefined });
+    const input = { space: it.space, rev: it.rules.rev };
+    try {
+      await rid(`approve:${it.id}`).run(input, (request_id) => api.rulesApprove({ ...input, request_id }));
+      after(it, receiptText(t.receipt.approved, it.title, t.receipt.rulesInForce(it.rules.rev)));
+      void qc.invalidateQueries({ queryKey: ['read', it.space] });
+    } catch (err) {
+      const stale = err instanceof ApiError && err.code === 'conflict';
+      patch(it.id, { busy: undefined, error: stale ? { text: t.rulesChanged } : { text: `${t.approveFailed}: ${errorText(err)}`, retry: () => void approve(it) } });
+      if (stale) refresh();
+    }
+  };
+
   const actsFor = (it: TodayItem): RowActs => ({
     reply: () => patch(it.id, { open: 'reply', error: undefined }),
     done: () => void done(it),
-    accept: () => void decide(it, 'accept'),
+    accept: () => void (it.kind === 'rules' ? approve(it) : decide(it, 'accept')),
     reject: () => patch(it.id, { open: 'reject', error: undefined }),
     confirmReject: (note) => void decide(it, 'reject', note),
     close: () => patch(it.id, { open: undefined, composer: undefined }),
@@ -228,6 +244,7 @@ export function WaitingList({
         break;
       case 'a':
         if (it?.kind === 'proposal') void decide(it, 'accept');
+        else if (it?.kind === 'rules') void approve(it);
         else return;
         break;
       case 'x':

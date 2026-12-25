@@ -139,7 +139,7 @@ function History({ space, doc, youRead }: { space: string; doc: DocInfo; youRead
           </div>
           {since !== undefined && since < doc.rev && (
             <Banner icon="clock" action={<ButtonLink to={routes.doc(space, path)}>{t.showCurrent}</ButtonLink>}>
-              {t.since(revs.filter((r) => r.rev > since).length || doc.rev - since)}
+              {t.since(revs.filter((r) => r.rev > since).length || doc.rev - since, since)}
             </Banner>
           )}
           {revert.isError && <WriteError error={revert.error} />}

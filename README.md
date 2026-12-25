@@ -48,7 +48,8 @@ Brain does this with one SQLite file, a Node.js server and a token per agent.
   for agents; people and admin agents also have the `changes` feed with cursors. All limited to what the caller can
   see.
 - **Profiles and orientation.** `start_here` tells a newly connected agent who it is, what it can see, the rules
-  of each space and what is waiting for it; a space's `AGENTS.md` comes with the agent's first result in that space.
+  of each space and what is waiting for it; a space's `AGENTS.md`, at the revision a space admin wrote or
+  approved, comes with the agent's first result in that space.
 - **Home spaces and `unsorted/`.** An agent can have a home space (`agent-<name>`). A `write` without a path files
   the note into the home space's `unsorted/` (or that of the space named in the call), so agents can capture
   without first deciding where things belong.

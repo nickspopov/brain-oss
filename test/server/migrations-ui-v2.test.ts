@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readOpNames } from '../../src/app.js';
 import { runDoctor } from '../../src/core/doctor.js';
 import { runJanitor } from '../../src/core/janitor.js';
-import { loadMigrations, migrate, migrationsDir, schemaVersion } from '../../src/db/migrate.js';
+import { loadMigrations, migrate, schemaVersion } from '../../src/db/migrate.js';
 import { openDb, type Db } from '../../src/db/open.js';
 import { insertItemLinks, linksFrom } from '../../src/store/itemlinks.js';
 import { getMessageMeta, setMessageMeta } from '../../src/store/messagemeta.js';
@@ -57,22 +57,23 @@ function rowsOutsideM1(db: Db): Record<string, unknown[]> {
   return out;
 }
 
+/** The migrations of 0.5.0: later ones have tests of their own. */
+const M1 = loadMigrations().slice(0, 14);
+
 describe('migration 0014_ui_v2_marks (M1)', () => {
-  it('is the last migration: no 0015, no doc_links (M2 cut)', () => {
-    const all = loadMigrations();
-    expect(all.at(-1)).toMatchObject({ version: 14, name: '0014_ui_v2_marks.sql' });
-    expect(fs.readdirSync(migrationsDir()).filter((f) => /^0015_/.test(f))).toEqual([]);
-    expect(all.at(-1)!.sql).not.toMatch(/doc_links/i);
+  it('is migration 14, without doc_links (M2 cut)', () => {
+    expect(M1.at(-1)).toMatchObject({ version: 14, name: '0014_ui_v2_marks.sql' });
+    for (const m of loadMigrations()) expect(m.sql, m.name).not.toMatch(/doc_links/i);
   });
 
   it('applies on an empty database; a re-run is a no-op; doctor is clean', () => {
     const db = open('empty.db');
-    expect(migrate(db)).toEqual(loadMigrations().map((m) => m.version));
+    expect(migrate(db, M1)).toEqual(M1.map((m) => m.version));
     expect(schemaVersion(db)).toBe(14);
     for (const t of M1_TABLES) expect(tableNames(db), t).toContain(t);
     expect(tableNames(db)).not.toContain('doc_links');
     const before = schemaOf(db);
-    expect(migrate(db)).toEqual([]);
+    expect(migrate(db, M1)).toEqual([]);
     expect(schemaOf(db)).toEqual(before);
     expect(db.pragma('foreign_key_check')).toEqual([]);
     expect(runDoctor(db, { expectedSchemaVersion: 14 })).toEqual({ ok: true, problems: [] });
@@ -80,7 +81,7 @@ describe('migration 0014_ui_v2_marks (M1)', () => {
 
   it('creates exactly the columns, primary keys, foreign keys (ON DELETE CASCADE on document columns) and indexes of §9.5', () => {
     const db = open('shape.db');
-    migrate(db);
+    migrate(db, M1);
     // STRICT tables: a primary-key column is NOT NULL.
     const cols = (t: string) =>
       (db.pragma(`table_info(${t})`) as { name: string; type: string; notnull: number; pk: number }[]).map((c) => [c.name, c.type, c.notnull, c.pk]);
@@ -153,6 +154,8 @@ describe('migration 0014_ui_v2_marks (M1)', () => {
       const old = open('copy-0.4.1.db');
       old.pragma('foreign_keys = OFF');
       for (const t of M1_TABLES) old.exec(`DROP TABLE ${t}`);
+      // Migration 0015 came later.
+      old.exec('DROP TABLE rules_approvals; ALTER TABLE tenants DROP COLUMN rules_filled_at');
       old.pragma('user_version = 13');
       old.pragma('foreign_keys = ON');
       const ref = open('ref-0.4.1.db');
@@ -162,14 +165,14 @@ describe('migration 0014_ui_v2_marks (M1)', () => {
       const before = rowsOutsideM1(old);
       expect(before.documents!.length).toBeGreaterThan(3);
       expect(before.handoff_messages!.length).toBeGreaterThan(0);
-      expect(migrate(old)).toEqual([14]);
+      expect(migrate(old, M1)).toEqual([14]);
       expect(schemaVersion(old)).toBe(14);
       expect(rowsOutsideM1(old)).toEqual(before);
       for (const t of M1_TABLES) expect((old.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n, t).toBe(0);
       expect(tableNames(old)).not.toContain('doc_links');
       expect(old.pragma('foreign_key_check')).toEqual([]);
       expect(runDoctor(old, { expectedSchemaVersion: 14 }).problems).toEqual([]);
-      expect(migrate(old)).toEqual([]);
+      expect(migrate(old, M1)).toEqual([]);
     } finally {
       await h.close();
     }
@@ -177,7 +180,7 @@ describe('migration 0014_ui_v2_marks (M1)', () => {
 
   it('a 0.4.1 binary (13 migrations) refuses the migrated database: the version guard holds', () => {
     const db = open('guard.db');
-    migrate(db);
+    migrate(db, M1);
     const v041 = loadMigrations().slice(0, 13);
     expect(() => migrate(db, v041)).toThrow('database schema 14 is newer than code (13)');
     expect(schemaVersion(db)).toBe(14);

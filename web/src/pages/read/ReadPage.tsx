@@ -20,7 +20,7 @@ import { useAvatarOf, useDisplayOf } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
 import { Banner } from '../../ui/Banner';
-import { ButtonLink } from '../../ui/Button';
+import { Button, ButtonLink } from '../../ui/Button';
 import { DocRail } from '../../ui/DocRail';
 import { Icon } from '../../ui/Icon';
 import { DiffView } from '../../ui/InlineDiff';
@@ -217,6 +217,7 @@ function ReadBody({
             {t.newSince(newSince.n, newSince.rev)}
           </Banner>
         )}
+        {!old && !proposalId && data.rules_pending && <RulesPending space={space} path={doc.path} pending={data.rules_pending} />}
         {proposalId && <ProposalOver id={proposalId} />}
         <h1 id="doc-title" className="display">
           {doc.title || doc.path}
@@ -310,6 +311,49 @@ function ReadBody({
       </article>
       {rail && <DocRail headings={outline.map((h) => ({ id: h.id, text: h.text }))} history={historyBlock} />}
     </div>
+  );
+}
+
+/** AGENTS.md whose newest revision no space admin has approved: what agents follow meanwhile, the change, and Approve. */
+function RulesPending({ space, path, pending: p }: { space: string; path: string; pending: NonNullable<ReadMarked['rules_pending']> }) {
+  const qc = useQueryClient();
+  const display = useDisplayOf();
+  const idFor = useMemo(() => requestIdFor(), []);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const approve = async () => {
+    setBusy(true);
+    setError(null);
+    const input = { space, rev: p.rev };
+    try {
+      await idFor.run(input, (request_id) => api.rulesApprove({ ...input, request_id }));
+      void qc.invalidateQueries({ queryKey: ['today'] });
+    } catch (err) {
+      setError(asConflict(err) ? t.approveStale : t.approveFailed(errorText(err)));
+    }
+    await invalidateSpace(qc, space);
+    setBusy(false);
+  };
+  const changed = p.in_force_rev !== null && p.in_force_rev !== p.rev;
+  return (
+    <>
+      <Banner
+        icon="clock"
+        action={
+          <>
+            {changed && <ButtonLink to={`${routes.history(space, path)}?since=${p.in_force_rev}`}>{t.showChanges}</ButtonLink>}
+            {p.can_approve && (
+              <Button icon="check" busy={busy} disabled={busy} onClick={() => void approve()}>
+                {t.approveRules}
+              </Button>
+            )}
+          </>
+        }
+      >
+        {p.in_force_rev === p.rev ? t.rulesUnapproved : t.rulesNotInForce(p.rev, display(p.author.name), p.in_force_rev)}
+      </Banner>
+      {error && <InlineError message={error} />}
+    </>
   );
 }
 

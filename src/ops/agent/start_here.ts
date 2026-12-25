@@ -1,7 +1,7 @@
 // start_here: one call that orients an agent — who it is, its spaces, rules, next steps.
 // Markdown for MCP (render) and the same content as structured JSON for REST.
 import { z } from 'zod';
-import { hasAdminCapability, highestRole, rank, readableAgentsMd, visibleSpaces, type AccessContext } from '../../core/guard.js';
+import { hasAdminCapability, highestRole, rank, visibleSpaces, type AccessContext } from '../../core/guard.js';
 import { openCursor, sealCursor } from '../../core/cursor.js';
 import { getLastStartHere, HANDOFF_SPACE, isInboxSpace, setLastStartHere } from '../../core/handoff.js';
 import { bodyText } from '../../core/documents.js';
@@ -12,6 +12,7 @@ import { answeredFor, boxMessages, byStatus, guestSpacesOf, handoffRecipients, I
 import { normalizePath } from '../../core/paths.js';
 import { guideText } from '../../core/orient.js';
 import { profileMissing } from '../../core/profiles.js';
+import { spaceRules } from '../../core/rules.js';
 import { defineOp, type OpContext } from '../define.js';
 import { CAPTURE, homeSpaceOf, RULES_ATTACHED, SECRETS_LINE, whereLine } from '../orientation.js';
 import { quoted } from './llmtext.js';
@@ -83,10 +84,10 @@ const SpaceOut = z.object({
   slug: z.string(),
   role: RoleSchema,
   description: z.string(),
-  /** `<slug>/AGENTS.md` when the caller can read it, otherwise null. */
+  /** `<slug>/AGENTS.md` when it holds rules in force that the caller can read, otherwise null. */
   instructions: z.string().nullable(),
   /** REST only (1.14): the AGENTS.md itself, so a REST client gets the rules without another call. */
-  agents_md: z.object({ content: z.string(), rev: z.number().int(), author: z.string() }).optional(),
+  agents_md: z.object({ content: z.string(), rev: z.number().int(), author: z.string(), pending_rev: z.number().int().optional() }).optional(),
   /**
     * Inbox spaces only (every space with the inbox setting): open messages to the
     * caller in this space (earlier versions listed documents under `<slug>/<name>/`). `total` =
@@ -208,7 +209,7 @@ export const startHereOp = defineOp({
         slug: space.slug,
         role,
         description: space.description || space.name,
-        instructions: readableAgentsMd(ctx, space) ? `${space.slug}/AGENTS.md` : null,
+        instructions: spaceRules(ctx, space)?.inForce ? `${space.slug}/AGENTS.md` : null,
         ...(rest ? agentsMdOf(ctx, space) : {}),
         ...(inbox !== undefined ? { inbox: { ...inbox, path: `${space.slug}/${inbox.path}` } } : {}),
       };
@@ -237,11 +238,12 @@ export const startHereOp = defineOp({
   isolation: { kind: 'inputs', build: () => ({ addressed: [], broad: [{}] }) },
 });
 
-/** REST start_here: the readable AGENTS.md of a space, content and rev. */
-function agentsMdOf(ctx: OpContext, space: SpaceRow): { agents_md?: { content: string; rev: number; author: string } } {
-  const doc = readableAgentsMd(ctx, space);
-  const content = doc ? bodyText(ctx, doc.content_hash) : undefined;
-  return doc && content !== undefined ? { agents_md: { content, rev: doc.head_rev, author: doc.author_name } } : {};
+/** REST start_here: the rules in force of a space, content and rev. */
+function agentsMdOf(ctx: OpContext, space: SpaceRow): { agents_md?: { content: string; rev: number; author: string; pending_rev?: number } } {
+  const rules = spaceRules(ctx, space);
+  const content = rules?.inForce ? bodyText(ctx, rules.inForce.content_hash) : undefined;
+  if (!rules?.inForce || content === undefined) return {};
+  return { agents_md: { content, rev: rules.inForce.rev, author: rules.inForce.author.name, ...(rules.pending ? { pending_rev: rules.pending.rev } : {}) } };
 }
 
 const CHANGED_SHOWN = 10;
