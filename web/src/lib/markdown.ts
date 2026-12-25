@@ -5,7 +5,7 @@
 import DOMPurify from 'dompurify';
 import MarkdownIt from 'markdown-it';
 import { fileUrl } from '../api/client';
-import { resolveDocLink, routes } from './routes';
+import { resolveDocLink, resolveLink, routes } from './routes';
 import { tx } from '../i18n';
 
 export interface RenderEnv {
@@ -50,19 +50,29 @@ const md = new MarkdownIt({ html: false, linkify: true, typographer: false, brea
 const escapeHtml = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
+/** Addresses that stay links as written (relative ones become addresses in Brain); see ALLOWED_URI_REGEXP. */
+const LINK_HREF = /^(?:https?:|mailto:|\/|#)/i;
 const defaultLinkOpen = md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
 
 md.renderer.rules.link_open = (tokens, idx, options, rawEnv, self) => {
   const env = rawEnv as RenderEnv | undefined;
   const token = tokens[idx]!;
   const href = String(token.attrGet('href') ?? '');
-  const local = env?.space ? resolveDocLink(env.docPath, href) : null;
+  const local = env?.space ? resolveLink(env.docPath, href) : null;
   if (env && local) {
-    token.attrSet('href', routes.doc(env.space, local.path) + local.hash);
+    const space = local.space ?? env.space;
+    token.attrSet('href', local.path ? routes.doc(space, local.path) + local.hash : routes.space(space));
     token.attrSet('data-internal', '1');
+  } else if (!LINK_HREF.test(href)) {
+    // No address in Brain and none the sanitiser keeps: its text alone, not a link that does nothing. Links never nest,
+    // so the next link_close is this one's.
+    const close = tokens.slice(idx).find((t) => t.type === 'link_close');
+    if (close) close.meta = { dropped: true };
+    return '';
   }
   return defaultLinkOpen(tokens, idx, options, rawEnv, self);
 };
+md.renderer.rules.link_close = (tokens, idx) => ((tokens[idx]!.meta as { dropped?: boolean } | null)?.dropped ? '' : '</a>');
 
 /** A heading id from its text: lower case, letters and digits of any script, dashes; `h-` keeps it off DOM names. */
 function slugOf(text: string): string {
