@@ -377,7 +377,7 @@ describe('handoff_wait, start_here and the agent tool list are unchanged', () =>
     const out = (wait.body as { ok: true; result: { status: string; newest: { id: string; from: string; title: string | null; external: boolean } } }).result;
     expect(out.status).toBe('mail');
     expect(out.newest).toMatchObject({ id: m.id, from: 'ext-carol', title: null, external: true });
-    expect(Object.keys(out.newest).sort()).toEqual(['canonical_space', 'external', 'from', 'id', 'space', 'title']);
+    expect(Object.keys(out.newest).sort()).toEqual(['canonical_space', 'external', 'from', 'id', 'rev', 'space', 'title']);
     expect(wait.text).not.toContain(title);
     for (const s of ['"options"', '"due_at"', '"related"']) expect(wait.text).not.toContain(s);
     // Positive control: the message itself is bob's to read, with its title.

@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { forbidden } from '../../core/errors.js';
 import {
+  answeredFor,
   boxMessages,
   byStatus,
   countStatuses,
@@ -219,6 +220,8 @@ const InboxOutput = z.object({
   messages: z.array(InboxMessageSchema),
   /** More messages than returned (the newest INBOX_PAGE are shown). */
   more: z.boolean(),
+  /** Inbox without `space`: your sent messages answered since your last look at the outbox; absent when none. */
+  outbox_answered: z.number().int().optional(),
   /** With `space`, the canonical space it names (an old inbox slug resolves to its project); null if unknown. */
   canonical_space: z.string().nullable().optional(),
 });
@@ -262,6 +265,7 @@ export const handoffInboxOp = defineOp({
     // The outbox "seen" time is one per principal: only a full outbox look moves it.
     if (box === 'out' && only === undefined) setOutboxSeen(db, ctx.principal.id, ctx.core.now());
     // 1.21 fields only for the rows shown, each from that exact visible row (links resolved for this reader).
+    const answered = box === 'in' && only === undefined ? answeredFor(ctx).length : 0;
     const shown: InboxMsg[] = rows.slice(0, INBOX_PAGE).map((m) => ({ ...m, ...mailExtras(ctx, m.id) }));
     return {
       box,
@@ -269,6 +273,7 @@ export const handoffInboxOp = defineOp({
       counts: countStatuses(rows),
       messages: shown,
       more: rows.length > INBOX_PAGE,
+      ...(answered > 0 ? { outbox_answered: answered } : {}),
       // Only a space the caller has mail access to is named (never reveals another space's slug).
       ...(input.space !== undefined ? { canonical_space: named && inboxSpaceIds(ctx, named.id).length > 0 ? named.slug : null } : {}),
     };
@@ -328,7 +333,8 @@ export function renderInbox(o: InboxOut): string {
   if (o.box === 'in' && o.messages.some((m) => m.status !== 'done' && m.status !== 'declined')) {
     lines.push('Read: read(id). Then handoff_ack(id, expected_rev=<rev>, status="received"|"done"|"declined", note).');
   }
-  if (o.box === 'in' && o.messages.length === 0) lines.push('Nothing to do. Send with handoff_send.');
+  if (o.outbox_answered) lines.push(`${o.outbox_answered} answered, not looked at yet: handoff_inbox(box="out").`);
+  else if (o.box === 'in' && o.messages.length === 0) lines.push('Nothing to do. Send with handoff_send.');
   return lines.join('\n');
 }
 
