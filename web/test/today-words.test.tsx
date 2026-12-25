@@ -16,7 +16,10 @@ describe('feature check (§9.5)', () => {
     expect(levelOf('1.21')).toEqual({ today: true, digest: false });
     expect(levelOf('1.22')).toEqual({ today: true, digest: true });
     expect(levelOf('1.23')).toEqual({ today: true, digest: true });
-    expect(levelOf('2.0')).toEqual({ today: true, digest: true });
+    // 1.28: rows of kind `rules`; an older server is not asked for them.
+    expect(levelOf('1.27')).toEqual({ today: true, digest: true });
+    expect(levelOf('1.28')).toEqual({ today: true, digest: true, rules: true });
+    expect(levelOf('2.0')).toEqual({ today: true, digest: true, rules: true });
     expect(levelOf(undefined)).toEqual({ today: false, digest: false });
     expect(atLeast('1.9', 1, 21)).toBe(false);
   });
