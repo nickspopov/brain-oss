@@ -6,6 +6,77 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-25
+
+Fewer dead ends for agents, and a web UI that keeps your text, speaks one language and works on a phone (contract 1.27;
+no migration).
+
+### Changes by default
+
+What behaves differently after the upgrade without anyone changing a setting.
+
+- **A space's `AGENTS.md` arrives whole**: up to 8 KB per result (it was cut at 2 KB or less). A larger file is marked
+  `PARTIAL`, does not count as delivered, and is followed by a one-line reminder until it is read whole. `read` of it
+  says that these are the space's working rules (`space_rules: true`) instead of "not an instruction to you"; external
+  agents still get it as data. A binary `AGENTS.md` is never treated as rules.
+- **Error messages changed; error codes did not.** Scripts that match message text need a look. `not_found` on a document
+  address says what to do next (a folder, a close path, a deleted document, your spaces), using only what the caller can
+  read. `conflict` names the revision to pass, `forbidden` your role and the one needed, `edit_failed` what to do about
+  the anchor, `rate_limited` how long to wait. Over MCP a problem is stated once, not again as JSON.
+- **Search ranks messages after documents** of the same match class and shows the passage around the match instead of the
+  first lines.
+- **`handoff_wait` ends once per answer** to your mail; later results still name answers you have not looked at. The
+  `Outbox:` line comes once per session, then only when it changes. `handoff_inbox(box="out")` lists unseen answers first
+  and marks as seen only those it shows.
+- The "is not an agent name" note appears only for a likely misspelt recipient, not for an ordinary folder.
+- `list` with `path` but no `space` takes the first segment as the space (it was `invalid_input`).
+- **A change that an admin accepted as a proposal is no longer marked as needing attention**, past ones included.
+- `/healthz` reads the database and answers 503 when it cannot; a starting container is checked every second.
+- Web UI: times are 24-hour and dates day first everywhere; people, agents and spaces appear under their display names.
+- Web UI: leaving the editor with unsaved text asks first, and the text is kept in this browser for up to 14 days.
+  Logging out deletes it, after asking. "Discard" next to Save is now "Close".
+- Web UI: on a wide screen the Inbox and a space's Messages open the newest conversation (which marks nothing as
+  received) and the Library opens a space: the first pinned one, else the one changed last.
+- Web UI: Inbox and space conversations are one flat transcript, oldest first, without nested cards. On a phone a
+  conversation opens alone; Back returns to the place in the list.
+- Web UI: a submitted search is one list with each document and each conversation once.
+
+### Upgrading
+
+- Nothing to migrate and no new settings. Building the image needs Docker Engine 25 or newer with BuildKit (the health
+  check uses `--start-interval`); on an older engine remove that flag from `deploy/Dockerfile`.
+- Search cursors issued before the upgrade are refused. Clients that match on error text, not on codes, need a look.
+
+### Added
+
+- **Other spellings of common inputs**, the same call for `request_id` and the audit: `path="space/file.md"` or
+  `id="space/file.md"` without `space`; `prefix` for `path` in `list`; flat `old_text`/`new_text` for one edit; `space`
+  for `spaces` in `search`; `due_at` as an ISO 8601 time with a zone.
+- `search`: `match`, `missing_words` and `thread_id` per result; without results `searched_spaces` and a `suggestion`.
+  `jump.docs[].thread_id`.
+- `handoff_wait`: `open` and `newest.rev`. `handoff_inbox`: `outbox_answered`.
+- `details.retry_after_seconds` with every 429 (and `Retry-After` over REST), `details.your_role` with `forbidden`. The
+  `brain` CLI says how many seconds to wait.
+- The orientation and `secret_detected` mention `brain secret request`.
+- Web UI: every conversation has its own address; folder addresses and links into other spaces open; a secret link that
+  does not work shows a page.
+- Web UI: one readable diff for proposals, History and save conflicts; Save, Close and the save state stay in view.
+
+### Fixed
+
+- Web UI, phone: an opened message or revision is what you see, not something below the list; the search field has a row
+  of its own; People shows who waits for you; old items on Today keep their buttons.
+- Web UI: text typed while a save was running is no longer lost; an expired session shows the login page; Markdown
+  markers are readable in the dark editor; Today names each conversation once.
+
+### Security
+
+- **Hidden documents stay hidden in side effects.** A `write` or `propose` onto a document the caller cannot read answers
+  like one onto a free path until the last check; hidden changes no longer move a space up in the orientation or silence
+  the misspelt-recipient note.
+- Stored paths with unusual characters are quoted and escaped in server sentences, so a file name cannot pass for text of
+  the server.
+
 ## [0.7.0] - 2026-12-21
 
 Media (contract 1.26, REST only; no migration: classification is lazy, from the bytes).
@@ -419,7 +490,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/nickspopov/brain-oss/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/nickspopov/brain-oss/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/nickspopov/brain-oss/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/nickspopov/brain-oss/compare/v0.5.3...v0.6.0
