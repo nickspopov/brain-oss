@@ -6,6 +6,7 @@ import { pinSpace, type Home } from '../../api/library';
 import type { SpaceInfo } from '../../api/types';
 import { hasRules, SpaceBadges } from '../../components/SpaceBadges';
 import { tx } from '../../i18n';
+import { useAvatarOf } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
 import { Banner } from '../../ui/Banner';
@@ -34,6 +35,7 @@ export function SpaceHead({
   onUpload?: () => void;
 }) {
   const qc = useQueryClient();
+  const avatarOf = useAvatarOf();
   const space = info.slug;
   const pin = useMutation({
     mutationFn: () => pinSpace({ space, pinned: !info.pinned }),
@@ -48,7 +50,7 @@ export function SpaceHead({
             <>
               <span>{t.homeEyebrow}</span>
               <Link className="link" to={routes.person(home.of)}>
-                <Avatar id={home.of} name={home.of} size="s" />
+                <Avatar {...avatarOf(home.of)} size="s" />
                 {home.name}
               </Link>
             </>

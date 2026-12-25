@@ -201,12 +201,14 @@ describe('spaces and tree', () => {
     fakeServer({ loggedIn: true });
     renderAt('/library');
     const main = within(await screen.findByRole('main'));
-    await main.findByText('Task handover');
+    const list = within(await main.findByRole('list', { name: 'Spaces' }));
     for (const dflt of [/review: off/i, 'protected paths: none', 'TTL: none', /executable/, /^role:/]) expect(main.queryByText(dflt)).toBeNull();
-    expect(main.getByText('TTL: 14 days')).toBeTruthy();
+    // A row has short tags with the full rule as the tooltip; the open space's head has the rule in full.
+    expect(list.getByTitle('TTL: 14 days').textContent).toBe('TTL 14 d');
+    expect(await main.findByText('TTL: 14 days')).toBeTruthy();
     // Approval for everyone together with flagged edits is no preset: "Review: custom".
-    expect(main.getByText('Review: custom')).toBeTruthy();
-    expect(main.getByText('protected paths: bin/')).toBeTruthy();
+    expect(list.getByTitle(/^Review: custom/).textContent).toBe('Review');
+    expect(list.getByTitle('protected paths: bin/').textContent).toBe('Protected');
   });
 
   it('on a phone the tab bar replaces the sidebar: Today · Library · People & agents · Search; the account menu is the avatar in the top bar', async () => {

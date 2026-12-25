@@ -152,7 +152,8 @@ describe('the app follows the table', () => {
     const proposal = { id: 'P1', space: 'proj-hive', path: 'notes/plan.md', doc_id: 'D1', status: 'open', base_rev: 1, author: { name: 'ops', kind: 'agent', trust: 'trusted' }, created_at: '2026-11-14T10:00:00.000Z', size: 1, message: '', human_required: false, content_hash: 'h' };
     server(ADMIN, { proposal_get: () => ({ proposal, content: 'x\n', diff: '', stale: false }) });
     renderAt('/proposals/P1');
-    expect(await screen.findByRole('link', { name: 'notes/plan.md' })).toBeTruthy();
+    expect((await screen.findByRole('link', { name: 'plan.md' })).getAttribute('href')).toBe('/s/proj-hive/d/notes/plan.md');
+    expect(screen.getByTitle('notes/plan.md')).toBeTruthy();
     expect(where()).toBe('/proposals/P1');
   });
 });

@@ -202,6 +202,7 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .w.compact .w-body{display:flex;align-items:center;gap:var(--s3)}
 .w.compact .w-title{font:var(--t-head);margin:0;flex:0 1 auto}
 .w.compact .w-kicker{flex:1 1 0}
+.w.compact .w-act{margin-top:0;flex-wrap:nowrap}
 .w.receipt{padding:var(--gap-row) var(--s4);align-items:center;background:var(--bg-sunken)}
 .w.receipt .w-body{display:flex;align-items:center;gap:var(--s2);font:var(--t-ui);color:var(--text-2)}
 .w.receipt .w-body>svg{color:var(--ok);flex:none}
@@ -220,6 +221,10 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .diff .add::before{content:"+";color:var(--ok)}
 .diff .del::before{content:"−";color:var(--err)}
 .diff .ctx{color:var(--text-3)}
+.diff .gap{padding-top:var(--s1);padding-bottom:var(--s1);background:var(--fill-hover);font:var(--t-small);color:var(--text-3)}
+.diff .eol{font:var(--t-small);color:var(--text-3)}
+.diff-view{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s2)}
+.diff-view>.diff{width:100%;margin-top:0}
 .reply{margin-top:var(--s3);border-radius:var(--r-md);background:var(--bg-canvas);box-shadow:0 0 0 var(--s0) var(--accent)}
 .reply textarea{display:block;width:100%;padding:var(--gap-row) var(--s3);font:var(--t-body);min-height:var(--reply-min);background:none;border:0;outline:none;resize:vertical;color:var(--text)}
 .reply textarea:focus-visible{box-shadow:none}
@@ -511,9 +516,11 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
   .w>.av{--sz:var(--av-m)}
   .w-act .btn{flex:1 1 0}
   .w-act .btn.quiet{flex:none}
-  .w.compact .w-body{display:block}
-  .w.compact{align-items:flex-start}
-  .w.compact .btn{display:none}
+  /* title, then who and how old on one line, then the acts under the text */
+  .w.compact{align-items:flex-start;flex-wrap:wrap}
+  .w.compact .w-body{flex-wrap:wrap;gap:0 var(--s2)}
+  .w.compact .w-title{flex:1 0 100%}
+  .w.compact .w-act{flex:1 0 100%;padding-left:calc(var(--av-m) + var(--s3))}
   .w.receipt .btn{display:none}
   .ev{grid-template-columns:var(--av-m) minmax(0,1fr)}
   .ev time{display:none}

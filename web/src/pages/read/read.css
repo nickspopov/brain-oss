@@ -52,14 +52,6 @@
 .dpanel .row{display:flex;gap:var(--s2);flex-wrap:wrap}
 .warn-line{color:var(--err);font:var(--t-ui)}
 
-/* unified diff, text only (components/edit DiffView) */
-.udiff{margin:0;border-radius:var(--r-md);background:var(--bg-sunken);font:var(--t-code);overflow:hidden}
-.udiff>div{padding:0 var(--s3);white-space:pre-wrap;overflow-wrap:anywhere}
-.udiff>[data-kind=add]{background:var(--fill-ok)}
-.udiff>[data-kind=del]{background:var(--fill-err)}
-.udiff>[data-kind=hunk]{background:var(--fill-accent);color:var(--text-2)}
-.udiff>[data-kind=meta]{color:var(--text-3)}
-
 /* History (desktop: the text and the panel side by side; medium: the panel over the page; phone: a full screen) */
 .with-panel{display:grid;grid-template-columns:minmax(0,1fr) var(--panel-w);min-height:100%}
 .with-panel>.panel{border-left:1px solid var(--line)}
@@ -79,6 +71,8 @@
 .cmp .counts{font:var(--t-small);color:var(--text-3);white-space:nowrap}
 .cmp .counts .a{color:var(--ok)}.cmp .counts .d{color:var(--err)}
 .hist-diff{margin-top:var(--s3)}
+.hist-changes{scroll-margin-top:var(--s3)}
+.hist-changes:focus,.with-panel>.panel:focus{outline:none;box-shadow:none}
 
 /* the editor */
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}

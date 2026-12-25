@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setFetch } from '../src/api/client';
 import { App } from '../src/App';
@@ -68,7 +68,15 @@ function fakeServer(opts: { ops?: Record<string, Handler>; admin?: boolean } = {
 
 function Where() {
   const l = useLocation();
-  return <span data-testid="location">{l.pathname + l.search}</span>;
+  const navigate = useNavigate();
+  return (
+    <>
+      <span data-testid="location">{l.pathname + l.search}</span>
+      <button type="button" onClick={() => void navigate(-1)}>
+        history back
+      </button>
+    </>
+  );
 }
 
 function renderAt(path: string) {
@@ -92,7 +100,7 @@ describe('library: space list', () => {
     fakeServer({ ops: { spaces: () => ({ spaces: [...SPACES, { ...SPACES[1], slug: 'old-wiki', name: 'Old wiki', archived: true }] }) } });
     renderAt('/library');
     const main = within(await screen.findByRole('main'));
-    await main.findByText('Task handover');
+    await main.findByRole('list', { name: 'Spaces' });
     const nav = within(screen.getByRole('complementary', { name: 'Navigation' }));
     expect(nav.getByRole('link', { name: 'Recipes' })).toBeTruthy();
     expect(nav.queryByRole('link', { name: 'Old wiki' })).toBeNull();
@@ -103,17 +111,19 @@ describe('library: space list', () => {
     expect(await main.findByText('Old wiki')).toBeTruthy();
     expect(main.getByText('archived')).toBeTruthy();
     expect(group.getAttribute('aria-expanded')).toBe('true');
-    // The group's state is the address: /library/archived.
-    expect(screen.getByTestId('location').textContent).toBe('/library/archived');
     cleanup();
     fakeServer({ ops: { spaces: () => ({ spaces: [...SPACES, { ...SPACES[1], slug: 'old-wiki', name: 'Old wiki', archived: true }] }) } });
     renderAt('/library/archived');
-    expect(await within(await screen.findByRole('main')).findByText('Old wiki')).toBeTruthy();
+    const page = within(await screen.findByRole('main'));
+    expect(await page.findByText('Old wiki')).toBeTruthy();
+    // The group's state is the address: Agent homes and Archived each have their own.
+    expect(page.getByRole('button', { name: /^Archived\s*1/ }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByTestId('location').textContent).toBe('/library/archived');
   });
 
   // The fleet's Shared row showed “Review: custom …” and no description: on one ellipsized line the second tag (an
-  // atomic inline box) took the ellipsis and the description after it was cut off. The meta line is now a flex row:
-  // the tags shrink and ellipsize one by one, the description is its own one-line box with at least 40% of the line.
+  // atomic inline box) took the ellipsis and the description after it was cut off; shrinking tags then ended as “p…”
+  // (0.8.0). The meta line is a flex row of one-word tags, never cut, and the description in what is left.
   it('a row with several rule tags still shows its description in its own box beside the tags', async () => {
     const shared = { slug: 'shared', name: 'Shared', description: 'Conventions, recipes and the glossary every agent reads.', role: 'admin', review_mode: 'limited', executable: true, protected_paths: ['AGENTS.md'] };
     fakeServer({ ops: { spaces: () => ({ spaces: [...SPACES, shared] }) } });
@@ -121,8 +131,10 @@ describe('library: space list', () => {
     const list = within(await screen.findByRole('list', { name: 'Spaces' }));
     const row = within(await list.findByRole('link', { name: /^Shared/ }));
     const desc = row.getByText('Conventions, recipes and the glossary every agent reads.');
-    const custom = row.getByText('Review: custom');
-    const paths = row.getByText('protected paths: AGENTS.md');
+    const custom = row.getByText('Review');
+    const paths = row.getByText('Protected');
+    expect(custom.getAttribute('title')).toMatch(/^Review: custom; edits by agents/);
+    expect(paths.getAttribute('title')).toBe('protected paths: AGENTS.md');
     // Tags and description are siblings in one meta line, tags first; the description is not inside a tag.
     const line = desc.parentElement!;
     expect(line.className).toBe('lib-ds');
@@ -131,23 +143,43 @@ describe('library: space list', () => {
     // A row without a description has no empty description box.
     const recipes = (await list.findByRole('link', { name: /^Recipes/ })).querySelector('.lib-ds')!;
     expect([...recipes.children].map((c) => c.className)).toEqual(['tag warn', 'tag']);
-    // The CSS that keeps the description in sight: shrinking, ellipsizing tags and a description with a minimum share.
+    // The CSS: tags keep their width (the shared .tag is flex:none), the description takes the rest and ellipsizes.
     const css = readFileSync(path.resolve(import.meta.dirname, '../src/pages/library/library.css'), 'utf8');
     expect(css).toMatch(/\.lib-ds\{display:flex;/);
-    expect(css).toMatch(/\.lib-ds>\.tag\{[^}]*flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis/);
-    expect(css).toMatch(/\.lib-ds>\.t1\{flex:1 0 40%\}/);
-    // Later tags shrink first, so the first one (Review: custom) stays readable.
-    expect(css).toMatch(/\.lib-ds>\.tag\+\.tag\{flex-shrink:50;/);
+    expect(css).toMatch(/\.lib-ds>\.t1\{flex:1 1 0\}/);
+    expect(css).not.toMatch(/\.lib-ds>\.tag/);
+    expect(readFileSync(path.resolve(import.meta.dirname, '../src/ui/ui.css'), 'utf8')).toMatch(/\.tag\{[^}]*white-space:nowrap;flex:none/);
   });
 
-  it('“Spaces” is the page heading at /library; nothing is open until a space is pinned', async () => {
-    const s = fakeServer();
+  it('/library goes on to the space changed last (no pins), in place of its own address; no document is read for it', async () => {
+    const change = (space: string, n: number) => ({ rev: 1, kind: 'update', author: AUTHOR, via: 'mcp', message: '', created_at: `2026-11-1${n}T00:00:00.000Z`, size: 1, content_hash: 'h', purged: false, attention: false, doc: { id: `D${n}`, space, path: 'a.md', title: 'A' } });
+    const home = { slug: 'agent-coder', name: 'agent-coder', description: '', role: 'admin', review_mode: 'off', executable: false, protected_paths: [], kind: 'home', home_of: 'coder' };
+    const s = fakeServer({ ops: { spaces: () => ({ spaces: [...SPACES, home] }), activity: () => ({ items: [change('agent-coder', 5), change('recipes', 4), change('handoff', 3)] }) } });
+    renderAt('/people');
+    fireEvent.click(await within(await screen.findByRole('complementary', { name: 'Navigation' })).findByRole('link', { name: 'Library' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Recipes' })).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe('/s/recipes');
+    // A whole read would set the reader's read mark.
+    expect(s.of('read')).toEqual([]);
+    // Replaced, not pushed: Back leaves the Library instead of returning to /library and on again.
+    fireEvent.click(screen.getByRole('button', { name: 'history back' }));
+    await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/people'));
+  });
+
+  it('“Spaces” is the page heading at /library while nothing can be opened', async () => {
+    fakeServer({ ops: { spaces: () => ({ spaces: [] }) } });
     renderAt('/library');
     expect(await screen.findByRole('heading', { level: 1, name: 'Spaces' })).toBeTruthy();
-    expect(screen.getByText('Pick a space on the left to see what is in it.')).toBeTruthy();
+    expect(await screen.findByText('You have no spaces yet.')).toBeTruthy();
+  });
+
+  it('without pins the list is “Spaces” and `space_pin` is never called as a check', async () => {
+    const s = fakeServer();
+    renderAt('/library');
+    await screen.findByRole('heading', { level: 1, name: 'Handoff' });
     // No pins without `space_pin` (contract 1.21, learnt from whoami): no Pinned section, the list is “Spaces · 2”.
     // The check never calls `space_pin` itself (a write op; the 0.5.0 probe fired it on every load).
-    await waitFor(() => expect(s.of('whoami')).toHaveLength(1));
+    await waitFor(() => expect(s.of('whoami').length).toBeGreaterThan(0));
     expect(s.of('space_pin')).toEqual([]);
     expect(screen.queryByText('Pinned')).toBeNull();
     expect(within(screen.getByRole('list', { name: 'Spaces' })).getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/s/handoff', '/s/recipes']);
@@ -175,6 +207,7 @@ describe('library: space list', () => {
     expect(within(screen.getByRole('list', { name: 'Other spaces' })).getByRole('link', { name: /Misc/ })).toBeTruthy();
     // The first pinned space is open.
     expect(await screen.findByRole('heading', { level: 1, name: 'Recipes' })).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe('/s/recipes');
     fireEvent.click(screen.getByRole('button', { name: 'Unpin' }));
     await waitFor(() => expect(s.of('space_pin').at(-1)).toEqual({ space: 'recipes', pinned: false }));
   });
@@ -202,7 +235,6 @@ describe('library: space list', () => {
     expect(within(main.getByRole('list', { name: 'Spaces' })).queryByRole('link', { name: /agent-coder|Coder/ })).toBeNull();
     expect(await within(group).findByText('2 notes to sort')).toBeTruthy();
     fireEvent.click(group);
-    expect(screen.getByTestId('location').textContent).toBe('/library/homes');
     const homes = within(main.getByRole('list', { name: 'Agent homes' }));
     const row = homes.getByRole('link', { name: /^Coder/ });
     expect(row.getAttribute('href')).toBe('/s/agent-coder');
@@ -341,6 +373,62 @@ describe('library: the open space', () => {
     fakeServer();
     renderAt('/s/nope');
     expect((await screen.findByRole('alert')).textContent).toBe('Not found.');
+  });
+
+  it('a folder’s address opens the Library at that folder; a folder with nothing to see is the same not-found page as a missing one', async () => {
+    const missing = () => {
+      throw new Error('not_found');
+    };
+    const s = fakeServer({
+      ops: {
+        read: missing,
+        list: (i) => (i.path === 'notes/deep' ? { entries: [{ type: 'doc', ...doc({ id: '01G', path: 'notes/deep/plan.md', title: 'Deep plan' }) }] } : missing()),
+      },
+    });
+    renderAt('/s/handoff/d/notes/deep');
+    expect(await screen.findByRole('heading', { level: 1, name: 'deep' })).toBeTruthy();
+    const tree = within(screen.getByRole('tree', { name: 'Contents of notes/deep' }));
+    expect((await tree.findByRole('link', { name: /Deep plan/ })).getAttribute('href')).toBe('/s/handoff/d/notes/deep/plan.md');
+    expect(screen.getByTestId('location').textContent).toBe('/s/handoff/d/notes/deep');
+    const crumbs = within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getAllByRole('listitem');
+    expect(crumbs.map((c) => [c.textContent, c.querySelector('a')?.getAttribute('href')])).toEqual([
+      ['Library', '/library'],
+      ['Handoff', '/s/handoff'],
+      ['notes', '/s/handoff/d/notes'],
+      ['deep', undefined],
+    ]);
+    // Hidden and missing answer alike (`list`: not_found), and so does the page.
+    const pages: string[] = [];
+    for (const at of ['/s/handoff/d/hidden', '/s/handoff/d/missin', '/s/nope/d/hidden']) {
+      cleanup();
+      renderAt(at);
+      await screen.findByRole('alert');
+      pages.push(screen.getByRole('main').innerHTML);
+    }
+    expect(new Set(pages).size).toBe(1);
+    expect(pages[0]).toContain('Not found.');
+    expect(s.of('list').filter((i) => i.path === 'hidden').length).toBeGreaterThan(0);
+  });
+
+  it('authors read by display name: Changed lately, the tree, Newest and the stats', async () => {
+    const at = new Date(Date.now() - 3_600_000).toISOString();
+    const items = [{ rev: 2, kind: 'update', author: { name: 'atlas-lead', kind: 'agent', trust: 'trusted' }, via: 'mcp', message: '', created_at: at, size: 1, content_hash: 'h', purged: false, attention: false, doc: { id: '01D', space: 'handoff', path: 'notes/plan.md', title: 'Plan' } }];
+    const by = { author: { name: 'atlas-lead', kind: 'agent', trust: 'trusted' } };
+    fakeServer({
+      ops: {
+        admin_principal_list: () => ({ principals: [{ id: 'P', name: 'atlas-lead', display_name: 'Atlas lead', kind: 'agent' }] }),
+        activity: () => ({ items }),
+        list: () => ({ entries: [{ type: 'doc', ...doc(by) }] }),
+      },
+    });
+    renderAt('/s/handoff');
+    const main = await screen.findByRole('main');
+    await waitFor(() => expect(main.textContent).toContain('1 document, by Atlas lead'));
+    expect(within(await screen.findByRole('region', { name: /^Changed lately/ })).getByText(/^Atlas lead · /)).toBeTruthy();
+    expect((await within(main).findByRole('tree')).textContent).toContain('Atlas lead · ');
+    fireEvent.click(within(main).getByRole('button', { name: 'Newest' }));
+    await waitFor(() => expect(main.textContent!.match(/Atlas lead · /g)!.length).toBeGreaterThanOrEqual(2));
+    expect(main.textContent).not.toContain('atlas-lead');
   });
 
   it('on a phone /library is the list only and a space is its own screen with Back → Library', async () => {

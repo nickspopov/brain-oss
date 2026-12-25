@@ -4,15 +4,16 @@
 // A selected revision offers See this version and Restore it… (a confirmed `revert`, a new revision on top).
 import './read.css';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { api } from '../../api/client';
 import { readDoc, weekStart, type HistorySummary } from '../../api/library';
 import type { DocInfo, RevInfo, WriteOut } from '../../api/types';
-import { DiffView, ProposedNote, WriteError } from '../../components/edit';
+import { ProposedNote, WriteError } from '../../components/edit';
 import { tx } from '../../i18n';
 import { invalidateSpace, requestIdFor } from '../../lib/edit';
 import { baseName } from '../../lib/format';
+import { PersonName, useAvatarOf, useDisplayOf } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
 import { Banner } from '../../ui/Banner';
@@ -20,11 +21,13 @@ import { Button, ButtonLink } from '../../ui/Button';
 import { cx } from '../../ui/cx';
 import { Icon } from '../../ui/Icon';
 import { IconLink } from '../../ui/IconButton';
+import { DiffView } from '../../ui/InlineDiff';
 import { InlineError, NotFound } from '../../ui/InlineError';
 import { Select } from '../../ui/Select';
 import { Skeleton } from '../../ui/Skeleton';
 import { Tag } from '../../ui/Tag';
 import { useTopBar } from '../../ui/TopBar';
+import { PHONE_QUERY, useMedia } from '../../ui/useMedia';
 import { shortDate } from '../../lib/time';
 import { isoTitle, shortWhen, whenWithClock } from '../library/time';
 import { docCrumbs, parseRev, useHistoryAll } from './ReadPage';
@@ -55,6 +58,13 @@ export function HistoryView() {
   if (meta.isPending) return <Skeleton rows={6} label={t.loading} />;
   if (meta.isError) return <NotFound />;
   return <History key={meta.data.doc.id} space={space} doc={meta.data.doc} youRead={meta.data.you_read_rev} />;
+}
+
+/** Brings an element to the top of the page and gives it the focus. */
+function goTo(el: HTMLElement | null | undefined, block: ScrollLogicalPosition) {
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  el?.scrollIntoView?.({ block, behavior: still ? 'auto' : 'smooth' });
+  el?.focus({ preventScroll: true });
 }
 
 function History({ space, doc, youRead }: { space: string; doc: DocInfo; youRead: number | undefined }) {
@@ -92,11 +102,26 @@ function History({ space, doc, youRead }: { space: string; doc: DocInfo; youRead
     onError: () => invalidateSpace(qc, space),
   });
 
+  // On a phone the list fills the screen above the difference: a chosen revision leads there once it has loaded.
+  const phone = useMedia(PHONE_QUERY);
+  const changes = useRef<HTMLElement>(null);
+  const list = useRef<HTMLElement>(null);
+  const [leadTo, setLeadTo] = useState<number | null>(null);
+  const loading = pair !== null && pair.from !== pair.to && diff.isPending;
+  useEffect(() => {
+    if (leadTo === null || loading) return;
+    setLeadTo(null);
+    goTo(changes.current, 'start');
+  }, [leadTo, loading]);
+
   const select = (rev: number) => {
     setSelected(rev);
     setConfirm(null);
-    if (isText && rev > 1) setPair({ from: rev - 1, to: rev });
+    if (!isText) return;
+    setPair(rev > 1 ? { from: rev - 1, to: rev } : null);
+    if (phone) setLeadTo(rev);
   };
+  const oneStep = pair !== null && pair.to - pair.from === 1 ? revs.find((r) => r.rev === pair.to) : undefined;
 
   return (
     <div className="with-panel">
@@ -125,10 +150,15 @@ function History({ space, doc, youRead }: { space: string; doc: DocInfo; youRead
             </p>
           )}
           {isText && revs.length > 1 && (
-            <section aria-labelledby="cmp-h">
+            <section ref={changes} tabIndex={-1} className="hist-changes" aria-labelledby="cmp-h">
               <h2 id="cmp-h" className="sr-only">
                 {tx.historyPage.compare}
               </h2>
+              {phone && (
+                <Button icon="left" variant="quiet" onClick={() => goTo(list.current?.querySelector<HTMLElement>('.rev.sel > button') ?? list.current, 'center')}>
+                  {t.backToList}
+                </Button>
+              )}
               <div className="cmp">
                 <RevSelect label={tx.historyPage.revA} revs={revs} value={pair?.from} onChange={(from) => setPair((p) => ({ from, to: p?.to ?? doc.rev }))} />
                 <Icon name="arrow" size="sm" />
@@ -140,7 +170,9 @@ function History({ space, doc, youRead }: { space: string; doc: DocInfo; youRead
                 )}
               </div>
               <div className="hist-diff">
-                {pair && pair.from === pair.to ? (
+                {pair === null ? (
+                  <p className="dim">{t.firstRevision}</p>
+                ) : pair.from === pair.to ? (
                   <p className="dim">{tx.historyPage.pickTwo}</p>
                 ) : diff.isPending ? (
                   <Skeleton rows={4} label={t.loading} />
@@ -149,15 +181,16 @@ function History({ space, doc, youRead }: { space: string; doc: DocInfo; youRead
                 ) : (
                   <>
                     {diff.data.truncated && <p className="dim">{diff.data.diff ? tx.historyPage.diffTruncated : tx.historyPage.diffTooBig}</p>}
-                    {diff.data.diff ? <DiffView diff={diff.data.diff} label={tx.historyPage.diffLabel(pair?.from, pair?.to)} /> : null}
+                    {diff.data.diff || !diff.data.truncated ? <DiffView diff={diff.data.diff ?? ''} label={tx.historyPage.diffLabel(pair.from, pair.to)} same={oneStep && t.sameText(REV_KIND_LABEL[oneStep.kind] ?? oneStep.kind)} /> : null}
                   </>
                 )}
               </div>
             </section>
           )}
+          {!isText && revs.length > 1 && <p className="dim hist-diff">{t.fileVersions}</p>}
         </article>
       </div>
-      <aside className="panel" data-scroll aria-labelledby="panel-h">
+      <aside ref={list} tabIndex={-1} className="panel" data-scroll aria-labelledby="panel-h">
         <div className="ph">
           <Icon name="clock" />
           <h2 id="panel-h">{t.panel}</h2>
@@ -223,6 +256,8 @@ function Panel({
   reverting: boolean;
 }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
+  const display = useDisplayOf();
+  const avatarOf = useAvatarOf();
   const fresh = youRead !== undefined ? revs.filter((r) => r.rev > youRead) : [];
   const rest = revs.filter((r) => !fresh.includes(r));
   const weeks: { start: string; revs: RevInfo[] }[] = [];
@@ -238,15 +273,15 @@ function Panel({
   const spark = [...summary.by_week].slice(0, SPARK_WEEKS).reverse();
   const by = summary.by_author
     .slice(0, 3)
-    .map((a) => `${a.name} ${a.count}`)
+    .map((a) => `${display(a.name)} ${a.count}`)
     .join(', ');
   const row = (r: RevInfo) => (
     <li key={r.rev}>
       <div className={cx('rev', r.rev === selected && 'sel')}>
-        <Avatar id={r.author.name} name={r.author.name} size="m" person={r.author.kind === 'human'} />
+        <Avatar {...avatarOf(r.author.name, r.author.kind)} size="m" />
         <button type="button" onClick={() => onSelect(r.rev)} aria-pressed={r.rev === selected}>
           <span className="ti">
-            <b>{r.author.name}</b> · <span>{REV_KIND_LABEL[r.kind] ?? r.kind}</span>
+            <PersonName handle={r.author.name} display={display(r.author.name)} /> · <span>{REV_KIND_LABEL[r.kind] ?? r.kind}</span>
             {r.ref_rev !== undefined && <> <span>{tx.historyPage.toRev(r.ref_rev)}</span></>}
           </span>
           <span className="me c2">
@@ -319,7 +354,7 @@ function Panel({
       {weeks[0] && (
         <section aria-labelledby="h-latest">
           <h3 id="h-latest" className="sect">
-            {fresh.length ? t.week(weekRange(weeks[0].start), [...new Set(weeks[0].revs.map((r) => r.author.name))].slice(0, 3).join(', ')) : t.latest}
+            {fresh.length ? t.week(weekRange(weeks[0].start), [...new Set(weeks[0].revs.map((r) => display(r.author.name)))].slice(0, 3).join(', ')) : t.latest}
           </h3>
           <ul>{weeks[0].revs.map(row)}</ul>
         </section>
@@ -331,7 +366,7 @@ function Panel({
           </h3>
           {weeks.slice(1).map((w) => {
             const expanded = open.has(w.start);
-            const who = [...new Set(w.revs.map((r) => r.author.name))].slice(0, 3).join(', ');
+            const who = [...new Set(w.revs.map((r) => display(r.author.name)))].slice(0, 3).join(', ');
             return (
               <div key={w.start}>
                 <button
@@ -360,7 +395,7 @@ function Panel({
       {created && (
         <div className="created">
           <Icon name="plus" size="sm" />
-          <span className="t1">{t.created(created.author.name)}</span>
+          <span className="t1">{t.created(display(created.author.name))}</span>
           <span className="ag" title={isoTitle(created.created_at)}>
             {shortWhen(created.created_at)}
           </span>

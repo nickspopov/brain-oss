@@ -87,7 +87,7 @@ describe('loading a screen calls no write op', () => {
     for (const admin of [true, false]) {
       for (const [where, heading] of [
         ['/', /^Good (morning|afternoon|evening)/],
-        ['/library', /^Spaces$/],
+        ['/library', /^Handoff$/],
       ] as const) {
         it(`${where} on a ${contract} server as ${admin ? 'an admin' : 'a member'}`, async () => {
           const calls = fakeServer(contract, admin);
@@ -96,6 +96,8 @@ describe('loading a screen calls no write op', () => {
           await settled(calls);
           expect(calls).toContain('spaces');
           expect(calls.filter((op) => WRITE_OPS.has(op))).toEqual([]);
+          // Nor a `read`: a whole read of the text sets the reader's read mark (/library opens a space by itself).
+          expect(calls).not.toContain('read');
         });
       }
     }

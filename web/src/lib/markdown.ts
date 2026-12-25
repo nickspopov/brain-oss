@@ -50,8 +50,8 @@ const md = new MarkdownIt({ html: false, linkify: true, typographer: false, brea
 const escapeHtml = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** Addresses that stay links as written (relative ones become addresses in Brain); see ALLOWED_URI_REGEXP. */
-const LINK_HREF = /^(?:https?:|mailto:|\/|#)/i;
+/** Addresses that stay links as written; every other one in a space becomes its address in Brain, or no link. */
+const LINK_HREF = /^(?:https?:|mailto:|\/\/|\/$|#)/i;
 const defaultLinkOpen = md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
 
 md.renderer.rules.link_open = (tokens, idx, options, rawEnv, self) => {
@@ -63,7 +63,7 @@ md.renderer.rules.link_open = (tokens, idx, options, rawEnv, self) => {
     const space = local.space ?? env.space;
     token.attrSet('href', local.path ? routes.doc(space, local.path) + local.hash : routes.space(space));
     token.attrSet('data-internal', '1');
-  } else if (!LINK_HREF.test(href)) {
+  } else if (!LINK_HREF.test(href) && (env?.space || !href.startsWith('/'))) {
     // No address in Brain and none the sanitiser keeps: its text alone, not a link that does nothing. Links never nest,
     // so the next link_close is this one's.
     const close = tokens.slice(idx).find((t) => t.type === 'link_close');
