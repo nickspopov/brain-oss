@@ -102,10 +102,15 @@ them in `BRAIN_HEADERS` next to `BRAIN_TOKEN`; see `docs/connect/README.md`. Bra
 ## Health and doctor
 
 ```sh
-docker compose ps                                   # healthcheck: GET /healthz every 30 s
+docker compose ps                                   # healthcheck: GET /healthz every 30 s, every second while starting
 docker compose logs --tail 100 brain
 docker compose exec brain node dist/src/cli.js doctor   # exit 0 and "doctor: ok"
 ```
+
+`/healthz` reads one row from the database: 200 `{"ok":true}`, or 503 `{"ok":false}` when that fails (the reason is in
+the log). It needs no token and writes no audit row. The proxy waits for the first healthy check, so the image checks
+every second during the first 20 s (`HEALTHCHECK --start-interval`). That needs Docker Engine 25 or newer and BuildKit
+(the default builder); on an older engine remove the flag from `deploy/Dockerfile`.
 
 ## Backup (cron)
 
