@@ -10,6 +10,7 @@ import { catalog, jump, type JumpOut } from '../api/manage';
 import { conversations, recents } from '../api/today';
 import type { SessionPrincipal, SpaceInfo } from '../api/types';
 import { tx } from '../i18n';
+import { shortDate } from '../lib/time';
 import { plainText } from '../lib/plaintext';
 import { routes } from '../lib/routes';
 import { Avatar } from '../ui/Avatar';
@@ -45,7 +46,7 @@ export function ageOf(at: string | number, now = Date.now()): string {
   if (d < 3_600_000) return t.age.min(Math.floor(d / 60_000));
   if (d < 86_400_000) return t.age.h(Math.floor(d / 3_600_000));
   if (d < 7 * 86_400_000) return t.age.d(Math.floor(d / 86_400_000));
-  return new Date(ms).toLocaleDateString(tx.locale, { day: 'numeric', month: 'short' });
+  return shortDate(ms, now);
 }
 
 /** The folders of a path as \"a / b / c\" (the file name is the title). */

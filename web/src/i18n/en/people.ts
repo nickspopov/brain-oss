@@ -3,7 +3,6 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 export const people = {
   /** Dates of this area: day first, 24-hour clock (spec §6.5 day labels). */
-  dateLocale: 'en-GB',
   // ---- People & agents (/people)
   list: {
     title: 'People & agents',

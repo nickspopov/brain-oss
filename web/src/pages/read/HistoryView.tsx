@@ -25,6 +25,7 @@ import { Select } from '../../ui/Select';
 import { Skeleton } from '../../ui/Skeleton';
 import { Tag } from '../../ui/Tag';
 import { useTopBar } from '../../ui/TopBar';
+import { shortDate } from '../../lib/time';
 import { isoTitle, shortWhen, whenWithClock } from '../library/time';
 import { docCrumbs, parseRev, useHistoryAll } from './ReadPage';
 
@@ -187,12 +188,11 @@ function History({ space, doc, youRead }: { space: string; doc: DocInfo; youRead
   );
 }
 
-const dayMonth = new Intl.DateTimeFormat(tx.locale, { day: 'numeric', month: 'short' });
 function weekRange(start: string): string {
   const [y, m, d] = start.split('-').map(Number) as [number, number, number];
   const a = new Date(y, m - 1, d);
   const b = new Date(y, m - 1, d + 6);
-  return `${dayMonth.format(a)} – ${dayMonth.format(b)}`;
+  return `${shortDate(a.getTime())} – ${shortDate(b.getTime())}`;
 }
 
 function Panel({

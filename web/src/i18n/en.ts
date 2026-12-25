@@ -9,7 +9,7 @@ import { today } from './en/today';
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
 
 export const en = {
-  locale: 'en-US',
+  locale: 'en-GB',
 
   common: {
     loading: 'Loading…',

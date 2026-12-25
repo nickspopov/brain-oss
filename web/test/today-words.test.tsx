@@ -68,7 +68,7 @@ describe('words (§6.5, §6.8)', () => {
     expect(sincePhrase(at(2026, 12, 3, 8, 5), NOW)).toBe('since 08:05');
     expect(sincePhrase(at(2026, 12, 2, 21, 40), NOW)).toBe('since yesterday evening');
     expect(sincePhrase(at(2026, 12, 1, 19), NOW)).toBe('since Tuesday evening');
-    expect(sincePhrase(at(2026, 11, 24, 9), NOW)).toBe('since Nov 24');
+    expect(sincePhrase(at(2026, 11, 24, 9), NOW)).toBe('since 24 Nov');
   });
   it('ages and due tags', () => {
     expect(ageLabel(30_000)).toBe('now');
@@ -85,7 +85,7 @@ describe('words (§6.5, §6.8)', () => {
   it('day labels of the digest', () => {
     expect(dayLabel('2026-12-03', NOW)).toBe('Today');
     expect(dayLabel('2026-12-02', NOW)).toBe('Yesterday, Wednesday');
-    expect(dayLabel('2026-12-01', NOW)).toBe('Tuesday, December 1');
+    expect(dayLabel('2026-12-01', NOW)).toBe('Tuesday 1 December');
   });
   it('the lede: count in words, new since the visit, deadlines; the desktop sentence of agents and documents', () => {
     const items = [

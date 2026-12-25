@@ -14,6 +14,7 @@ import { AdminFrame } from '../../components/admin';
 import { tx } from '../../i18n';
 import { auditDetailText, auditFilterFromParams, outcomeTone } from '../../lib/feed';
 import { formatTime } from '../../lib/format';
+import { shortDate, whenWithClock } from '../../lib/time';
 import { AskSentence } from '../../ui/AskSentence';
 import { AuditGroup as GroupRow } from '../../ui/AuditGroup';
 import { Avatar } from '../../ui/Avatar';
@@ -65,8 +66,6 @@ export function serverFilter(q: AuditQuestion, now: number): AuditFilter {
   return { ...q.filter, since };
 }
 
-const day = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-
 export function AuditPage() {
   const [params, setParams] = useSearchParams();
   const q = useMemo(() => questionOf(params), [params]);
@@ -92,7 +91,7 @@ export function AuditPage() {
   const spaceOptions: PickerOption[] = [{ value: '', label: t.anySpace }, ...(spaces.data?.spaces ?? []).map((s) => ({ value: s.slug, label: s.name, sub: s.slug }))];
   const periodOptions: PickerOption[] = [
     ...PERIODS.map((d) => ({ value: d, label: t.periods[d]! })),
-    ...(q.period === CUSTOM ? [{ value: CUSTOM, label: t.custom(q.filter.since ? day(q.filter.since) : null, q.filter.until ? day(q.filter.until) : null) }] : []),
+    ...(q.period === CUSTOM ? [{ value: CUSTOM, label: t.custom(q.filter.since ? shortDate(q.filter.since) : null, q.filter.until ? shortDate(q.filter.until) : null) }] : []),
   ];
   const opOptions: PickerOption[] = [
     { value: '', label: t.anyOp },
@@ -175,13 +174,8 @@ function sentence(g: AuditGroup, showWho: boolean, spaceName: (s: string) => str
 
 /** Short, never cut (spec §5.1): "19:25" today, "Wed 19:25" this week, else "28 Nov"; a span of days as "26 Nov – 2 Dec". */
 export function whenOf(first: string, last: string, now = Date.now()): string {
-  const a = new Date(first);
-  const b = new Date(last);
-  if (a.toDateString() !== b.toDateString()) return `${day(first)} – ${day(last)}`;
-  const time = b.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  if (b.toDateString() === new Date(now).toDateString()) return time;
-  if (now - b.getTime() < 6 * DAY) return `${b.toLocaleDateString('en-GB', { weekday: 'short' })} ${time}`;
-  return day(last);
+  if (new Date(first).toDateString() !== new Date(last).toDateString()) return `${shortDate(first, now)} – ${shortDate(last, now)}`;
+  return now - Date.parse(last) < 6 * DAY ? whenWithClock(last, now) : shortDate(last, now);
 }
 const when = (g: AuditGroup) => whenOf(g.first_ts, g.last_ts);
 

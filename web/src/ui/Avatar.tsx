@@ -12,9 +12,13 @@ export function hueOf(id: string): number {
   return ((h >>> 0) % 8) + 1;
 }
 
-/** Two initials from a display name ("Atlas lead" → AL, "coder" → CO, "Ops (resident)" → OR): letters and digits only. */
+/**
+ * The one rule for initials, people, agents and spaces alike: two letters or digits from the display name without what
+ * stands in parentheses ("Atlas lead" → AL, "coder" → CO, "Ops (resident)" → OP).
+ */
 export function initialsOf(name: string): string {
-  const words = name.trim().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  const plain = name.replace(/\([^)]*\)?/g, ' ').trim();
+  const words = (/[\p{L}\p{N}]/u.test(plain) ? plain : name).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
   if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase();
   return (words[0] ?? '?').slice(0, 2).toUpperCase();
 }

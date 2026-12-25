@@ -50,3 +50,12 @@ export function useDisplayOf(): DisplayOf {
 export function PersonName({ handle, display }: { handle: string; display: string }) {
   return <b title={display !== handle ? handle : undefined}>{display}</b>;
 }
+
+/** Space slug → name, from `spaces` (the slug while it loads or for a space not listed). */
+export function useSpaceNames(): (slug: string) => string {
+  const q = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
+  return useMemo(() => {
+    const m = new Map((q.data?.spaces ?? []).map((s) => [s.slug, s.name]));
+    return (slug: string) => m.get(slug) ?? slug;
+  }, [q.data]);
+}

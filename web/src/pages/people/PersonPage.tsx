@@ -36,7 +36,7 @@ import { SectionHeader } from '../../ui/SectionHeader';
 import { Skeleton } from '../../ui/Skeleton';
 import { useTopBar } from '../../ui/TopBar';
 import { MessageSheet } from './MessageSheet';
-import { ago, avatarName, ConvRow, EventDays, mergeDays, shortDate, useSpaceNames, whoFrom } from './shared';
+import { ago, ConvRow, EventDays, mergeDays, shortDate, useSpaceNames, whoFrom } from './shared';
 import './people.css';
 
 const t = tx.people.person;
@@ -311,7 +311,7 @@ export function PersonPage({ principal }: { principal: SessionPrincipal }) {
   return (
     <div className="page person-page">
       <Hero
-        avatar={<Avatar id={name} name={avatarName(display)} size="xl" person={p.kind === 'human'} ext={p.external} off={!!p.disabled} />}
+        avatar={<Avatar id={name} name={display} size="xl" person={p.kind === 'human'} ext={p.external} off={!!p.disabled} />}
         name={display}
         facts={facts}
         say={say}
