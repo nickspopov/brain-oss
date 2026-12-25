@@ -6,6 +6,49 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-25
+
+Space rules come from people who may set them, and arrive before the result (contract 1.28; one migration, one way).
+
+### Changes by default
+
+What behaves differently after the upgrade without anyone changing a setting.
+
+- **Agents follow the `AGENTS.md` a space admin wrote or approved**, not simply the newest text. Anyone with `write` can
+  still edit the file: until an admin approves the new revision, agents get the one in force, with one line that a newer
+  one waits. A new `AGENTS.md` by someone else in a space without rules is not delivered as rules until it is approved.
+- **What waits is listed on Today** for the space's admins; "Read and approve" opens the document with "Approve this text"
+  below its whole text. Agents with the admin role use `space_rules_approve`.
+- **An admin's action approves only what it cannot bring along unseen**: a whole text, an edit of approved text, a revert
+  to text approved before, a proposal made on the revision in force. Edits on unapproved text, moves, restores and
+  imports wait for approval. In an executable space only a person approves text that came from others.
+- **Only a space admin can delete, move or erase rules in force**, and `AGENTS.md` does not expire.
+- **Attached space rules come before the result** over MCP, also in the structured result (`attached_rules`,
+  `rules_notes`), so a client that cuts long output at the end keeps them. The result itself is unchanged.
+- **Paths that are not valid Unicode are refused** with `invalid_input` (see Security).
+- Web UI: table columns marked `:-:` or `--:` are centred or right-aligned; `~text~` is struck through (`~/notes`, `~5`
+  and `a~b~c` stay as they are); quotes that start with `[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]` or `[!CAUTION]`
+  are callouts; headings of level 4 to 6 no longer look like body text.
+
+### Upgrading
+
+- **Migration 0015 is one way**: 0.8.0 refuses the upgraded database. Going back means restoring the backup made before
+  the upgrade.
+- No space loses its rules. At the first start each keeps the newest text written or accepted by someone who is a space
+  admin now, else its current text, marked as unapproved. In executable spaces the kept text is marked as unapproved
+  until a person approves it. Look at Today after the upgrade.
+- Reload open pages: one loaded before the upgrade cannot write `AGENTS.md` or accept a proposal for it.
+
+### Added
+
+- `space_rules_approve(id, rev)`.
+
+### Security
+
+- A writer of a space could change what its agents follow by editing `AGENTS.md`. The rules above close that.
+- A folder with the character U+FFFD in its name that was closed to a caller could be reached through a malformed spelling
+  of its path: a write told that a document was there, or replaced it when given the right `expected_rev`.
+
 ## [0.8.0] - 2026-12-25
 
 Fewer dead ends for agents, and a web UI that keeps your text, speaks one language and works on a phone (contract 1.27;
@@ -490,7 +533,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/nickspopov/brain-oss/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/nickspopov/brain-oss/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/nickspopov/brain-oss/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/nickspopov/brain-oss/compare/v0.6.0...v0.6.1
