@@ -560,7 +560,6 @@ export const en = {
     empty: { inbox: 'Nothing waiting for you.', sent: 'Nothing waiting on others.', done: 'No finished conversations.' } as Record<'inbox' | 'sent' | 'done', string>,
     spaceEmpty: 'No messages in this space.',
     unread: 'unread',
-    pick: 'Pick a conversation on the left.',
     newMessage: 'New message',
     reply: 'Reply',
     done: 'Done',

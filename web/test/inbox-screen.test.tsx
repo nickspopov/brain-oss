@@ -4,13 +4,13 @@
 // after render (never on preload, never for oversight), Done acks the on-screen snapshot, the space
 // Messages tab, the To combobox of allowed recipients only.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation, useNavigate } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setFetch } from '../src/api/client';
 import type { HandoffMessage, HandoffRecipient } from '../src/api/types';
 import { App } from '../src/App';
-import { bodyOf, buildThreads, conversationOrder, doneSnapshot, senderState, sentThreads, statusMessage, tabOf, toMarkReceived } from '../src/lib/inbox';
+import { bodyOf, buildThreads, doneSnapshot, firstToOpen, senderState, sentThreads, statusMessage, tabOf, toMarkReceived } from '../src/lib/inbox';
 
 const ALICE = { name: 'alice', kind: 'human', trust: 'admin', role: 'superadmin', admin: true };
 const NOW = Date.now();
@@ -58,6 +58,10 @@ const RECIPIENTS = [rcp('alice-coder', { display_name: 'Letta' }), rcp('friend-b
 interface Opts {
   spaces?: { slug: string; name?: string; inbox: boolean }[];
   recipients?: HandoffRecipient[];
+  /** Display names (`admin_principal_list`); without them names stay handles. */
+  people?: { name: string; display_name: string; kind?: string; external?: boolean; disabled?: boolean }[];
+  /** Threads only `conversation_get` knows (not in the list). */
+  threads?: Record<string, unknown>[];
   /** Hold `read` answers until released (to see what happens before the body renders). */
   holdReads?: boolean;
 }
@@ -65,6 +69,7 @@ interface Opts {
 function server(messages: HandoffMessage[], o: Opts = {}) {
   const calls: { op: string; input: Record<string, unknown> }[] = [];
   const held: (() => void)[] = [];
+  const missing = () => new Response(JSON.stringify({ ok: false, error: { code: 'not_found', message: 'not_found', retryable: false } }), { status: 404 });
   const ok = (result: unknown) => new Response(JSON.stringify({ ok: true, result }), { status: 200 });
   const spaces = (o.spaces ?? [{ slug: 'handoff', name: 'General', inbox: true }]).map((s) => ({
     name: s.slug,
@@ -123,8 +128,17 @@ function server(messages: HandoffMessage[], o: Opts = {}) {
         messages.push(m);
         return ok({ message: m, doc: {} });
       }
+      case 'whoami':
+        return ok({ contract_version: '1.26', principal: ALICE, spaces: [] });
+      case 'admin_principal_list':
+        if (o.people) return ok({ principals: o.people.map((p) => ({ id: p.name, kind: 'agent', trust: 'trusted', external: false, disabled: false, ...p })) });
+        return missing();
+      case 'conversation_get': {
+        const th = o.threads?.find((x) => x.thread_id === (input.thread_id ?? input.id));
+        return th ? ok(th) : missing();
+      }
       default:
-        return new Response(JSON.stringify({ ok: false, error: { code: 'not_found', message: 'not_found', retryable: false } }), { status: 404 });
+        return missing();
     }
   });
   setFetch(f as unknown as typeof fetch);
@@ -136,20 +150,39 @@ function server(messages: HandoffMessage[], o: Opts = {}) {
   };
 }
 
-function renderAt(path: string) {
+let address = '';
+let go: (n: number) => void;
+function Where() {
+  const at = useLocation();
+  address = at.pathname + at.search;
+  const navigate = useNavigate();
+  go = (n) => act(() => void navigate(n));
+  return null;
+}
+
+/** `path`: the address, or the history up to it. */
+function renderAt(path: string | string[]) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[path]}>
+      <MemoryRouter initialEntries={[path].flat()}>
+        <Where />
         <App />
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
+const matchMedia = window.matchMedia;
+/** Every media query matches: the phone layout. */
+const onPhone = () => {
+  window.matchMedia = ((query: string) => ({ matches: true, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+};
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  window.matchMedia = matchMedia;
 });
 
 const THREAD = () => [
@@ -172,7 +205,7 @@ describe('Inbox', () => {
     expect(row.textContent).toContain('alice-coder');
     expect(row.textContent).toContain('Budget?');
     expect(row.textContent).toContain('Here are the numbers');
-    expect(row.textContent).toContain('0m');
+    expect(row.querySelector('.inbox-age')!.textContent).toBe('now');
     expect(within(row).getByText('unread')).toBeTruthy();
     expect(screen.queryByTestId('thread-S')).toBeNull();
     expect(screen.queryByTestId('thread-O')).toBeNull();
@@ -190,9 +223,10 @@ describe('Inbox', () => {
 
   it('opening a thread marks messages to me received only after their bodies render — never from the list (preload)', async () => {
     const s = server(THREAD(), { holdReads: true });
+    // On a phone the list alone reads nothing and acks nothing.
+    onPhone();
     renderAt('/inbox');
     await screen.findByTestId('thread-A');
-    // The list alone reads nothing and acks nothing.
     await new Promise((r) => setTimeout(r, 30));
     expect(s.of('read')).toEqual([]);
     expect(s.of('handoff_ack')).toEqual([]);
@@ -204,12 +238,13 @@ describe('Inbox', () => {
     s.release();
     expect(await screen.findByText('Body of R2.')).toBeTruthy();
     await waitFor(() => expect(s.of('handoff_ack')).toEqual([{ id: 'R2', expected_rev: 1, status: 'received' }]));
-    // Replies under the original, oldest first.
+    // One flat transcript, oldest first (0.8.0: no card or indent per reply, as on the conversation page).
     const order = screen.getAllByTestId(/^msg-/).map((e) => e.dataset.testid);
     expect(order).toEqual(['msg-A', 'msg-R1', 'msg-R2']);
-    // Indent per reply depth, from the spacing token (W7 restyle: 20px/40px → one/two --s5 steps).
-    expect(screen.getByTestId('msg-R1').style.marginLeft).toBe('calc(1 * var(--s5))');
-    expect(screen.getByTestId('msg-R2').style.marginLeft).toBe('calc(2 * var(--s5))');
+    for (const id of ['A', 'R1', 'R2']) {
+      expect(screen.getByTestId(`msg-${id}`).getAttribute('style')).toBeNull();
+      expect(screen.getByTestId(`msg-${id}`).querySelectorAll('article.msg')).toHaveLength(1);
+    }
   });
 
   it('the sender sees the recipient state of each message: Sent before receipt, “Seen <time>” after', async () => {
@@ -290,12 +325,15 @@ describe('Inbox', () => {
     await screen.findByText('Body of A.');
     // A concurrent reply reaches the server; the screen has not refetched yet.
     messages.push(msg('B', { title: 'Re: Budget?', thread_id: 'A', reply_to: 'A', created_at: new Date(NOW).toISOString() }));
-    const header = within(screen.getByRole('article'));
+    const header = within(screen.getByRole('article', { name: 'Budget?' }));
     // At most two buttons in a row (plus the ⋯ menu).
     expect(header.getAllByRole('button', { name: /^(Reply|Done)$/ })).toHaveLength(2);
     fireEvent.click(header.getByRole('button', { name: 'Done' }));
     await waitFor(() => expect(s.of('handoff_ack').filter((a) => a.status === 'done')).toEqual([{ id: 'A', expected_rev: 1, status: 'done' }]));
-    expect(messages.find((m) => m.id === 'B')!.status).toBe('new');
+    // B comes on screen, seen but open.
+    expect(await screen.findByText('Body of B.')).toBeTruthy();
+    await waitFor(() => expect(messages.find((m) => m.id === 'B')!.status).toBe('received'));
+    expect(s.of('handoff_ack').filter((a) => a.status === 'done')).toHaveLength(1);
   });
 
   it('Reply sends from the composer at the bottom with reply_to the latest message; ⋯ Decline needs a note; ⋯ Withdraw deletes my open message', async () => {
@@ -353,7 +391,7 @@ describe('Inbox', () => {
     });
     renderAt('/inbox');
     fireEvent.click(await screen.findByRole('button', { name: 'New message' }));
-    const form = within(screen.getByRole('form', { name: 'New message' }));
+    const form = within(await screen.findByRole('form', { name: 'New message' }));
     const to = form.getByRole('combobox', { name: 'To' });
     fireEvent.focus(to);
     const list = within(await screen.findByRole('listbox', { name: 'To' }));
@@ -371,6 +409,228 @@ describe('Inbox', () => {
     fireEvent.change(form.getByLabelText('Subject'), { target: { value: 'Hi' } });
     fireEvent.click(form.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(s.of('handoff_send')[0]).toMatchObject({ to: 'alice-project-agent', title: 'Hi', space: 'proj-alpha' }));
+  });
+});
+
+describe('mail addresses (0.8.0)', () => {
+  const TWO = () => [...THREAD(), msg('B', { from: 'alice', to: 'bob-agent', title: 'Groceries', changed_at: iso(5_000), created_at: iso(5_000) })];
+  const pane = (name: string) => screen.findByRole('article', { name });
+  const quiet = () => new Promise((r) => setTimeout(r, 60));
+
+  it('desktop: opens the newest that waits for me, in place of the list address, and marks nothing until I pick it', async () => {
+    const s = server(TWO());
+    renderAt(['/library', '/inbox']);
+    // B is newer, but A waits for me.
+    expect(await pane('Budget?')).toBeTruthy();
+    expect(address).toBe('/inbox/A');
+    expect(await screen.findByText('Body of R2.')).toBeTruthy();
+    await quiet();
+    expect(s.of('handoff_ack')).toEqual([]);
+    expect(within(screen.getByTestId('thread-A')).getByText('unread')).toBeTruthy();
+    // Another folder: still nothing marked.
+    fireEvent.click(screen.getByRole('tab', { name: 'Sent' }));
+    await quiet();
+    expect(s.of('handoff_ack')).toEqual([]);
+    fireEvent.click(screen.getByRole('tab', { name: /^Inbox/ }));
+    fireEvent.click(screen.getByTestId('thread-A'));
+    await waitFor(() => expect(s.of('handoff_ack')).toEqual([{ id: 'R2', expected_rev: 1, status: 'received' }]));
+    // Back does not stop at /inbox, which would open the newest again.
+    go(-1);
+    expect(address).toBe('/library');
+  });
+
+  it('desktop: starting a reply in the conversation that opened by itself marks it received', async () => {
+    const s = server(THREAD());
+    renderAt('/inbox');
+    await pane('Budget?');
+    await screen.findByText('Body of R2.');
+    fireEvent.focus(screen.getByLabelText('Reply', { selector: 'textarea' }));
+    await waitFor(() => expect(s.of('handoff_ack')).toEqual([{ id: 'R2', expected_rev: 1, status: 'received' }]));
+  });
+
+  it('desktop: nothing waits → the newest conversation, the Inbox folder stays; a named folder opens its own newest', async () => {
+    const done = msg('D', { status: 'done', title: 'Digest' });
+    server([done, msg('B', { from: 'alice', to: 'bob-agent', title: 'Groceries', changed_at: iso(90_000) })]);
+    renderAt('/inbox');
+    expect(await pane('Digest')).toBeTruthy();
+    expect(screen.getByText('Nothing waiting for you.')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Inbox' }).getAttribute('aria-selected')).toBe('true');
+    cleanup();
+    renderAt('/inbox?tab=sent');
+    expect(await pane('Groceries')).toBeTruthy();
+    expect(address).toBe('/inbox/B');
+    expect(screen.getByRole('tab', { name: 'Sent' }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('each conversation has its address: Back and Forward move between them; a message id and the old ?message= open its conversation', async () => {
+    server(TWO());
+    renderAt('/inbox/B');
+    expect(await pane('Groceries')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Sent' }).getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(screen.getByRole('tab', { name: /^Inbox/ }));
+    fireEvent.click(await screen.findByTestId('thread-A'));
+    expect(await pane('Budget?')).toBeTruthy();
+    expect(address).toBe('/inbox/A');
+    go(-1);
+    expect(await pane('Groceries')).toBeTruthy();
+    go(1);
+    expect(await pane('Budget?')).toBeTruthy();
+    for (const old of ['/inbox/R1', '/inbox?message=R1', '/handoff?message=R1']) {
+      cleanup();
+      renderAt(old);
+      expect(await pane('Budget?')).toBeTruthy();
+      expect(address).toBe('/inbox/R1');
+    }
+  });
+
+  it('a conversation outside the list goes on to its page; a hidden or deleted one is the not-found view inside the frame', async () => {
+    const old = { thread_id: 'OLD', title: 'Long ago', space: 'handoff', participants: ['alice', 'alice-coder'], participants_more: 0, you: 'sender', messages: [], related: [], related_more: 0, related_docs: [], related_docs_more: 0 };
+    server(THREAD(), { threads: [old] });
+    renderAt('/inbox/OLD');
+    expect(await screen.findByRole('heading', { level: 1, name: 'Long ago' })).toBeTruthy();
+    expect(address).toBe('/c/OLD');
+    for (const p of ['/inbox/GONE', '/s/handoff/conversations/GONE']) {
+      cleanup();
+      server(THREAD());
+      renderAt(p);
+      expect((await screen.findByRole('alert')).textContent).toBe('Not found.');
+      expect(screen.getByRole('navigation', { name: 'Places' })).toBeTruthy();
+    }
+  });
+
+  it('withdrawing the only message returns to the list, not to a not-found page', async () => {
+    server([msg('B', { from: 'alice', to: 'bob-agent', title: 'Groceries' })]);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderAt('/inbox/B');
+    await pane('Groceries');
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Withdraw' }));
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'Groceries' })).toBeNull());
+    await quiet();
+    expect(address).toMatch(/^\/inbox(\?|$)/);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('phone: the list first; a conversation replaces it with focus on its heading; Back restores the scroll and the row', async () => {
+    onPhone();
+    server(TWO());
+    renderAt('/inbox');
+    const row = await screen.findByTestId('thread-A');
+    await quiet();
+    expect(address).toBe('/inbox');
+    expect(screen.queryByRole('article')).toBeNull();
+    const main = screen.getByRole('main');
+    main.scrollTop = 340;
+    fireEvent.click(row);
+    await pane('Budget?');
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(main.scrollTop).toBe(0);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { level: 2, name: 'Budget?' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(document.activeElement).toBe(await screen.findByTestId('thread-A'));
+    expect(screen.queryByRole('article')).toBeNull();
+    expect(main.scrollTop).toBe(340);
+    expect(address).toBe('/inbox');
+    // New message: the same.
+    fireEvent.click(screen.getByRole('button', { name: 'New message' }));
+    expect(await screen.findByRole('form', { name: 'New message' })).toBeTruthy();
+    expect(address).toBe('/inbox/new');
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(main.scrollTop).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByTestId('thread-A');
+    expect(main.scrollTop).toBe(340);
+  });
+
+  it('phone: a link to a message shows its conversation alone, scrolled to it; Back leads to the list', async () => {
+    onPhone();
+    const seen: string[] = [];
+    Element.prototype.scrollIntoView = function () {
+      seen.push(this.id);
+    };
+    try {
+      server(TWO());
+      renderAt(['/library', '/inbox/R2']);
+      await pane('Budget?');
+      await waitFor(() => expect(seen).toEqual(['msg-R2']));
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      await screen.findByTestId('thread-A');
+      expect(address).toBe('/inbox');
+      go(-1);
+      expect(address).toBe('/library');
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it('a sent message opens at its own address; Back does not return to the form', async () => {
+    server(THREAD());
+    renderAt('/inbox');
+    await pane('Budget?');
+    fireEvent.click(screen.getByRole('button', { name: 'New message' }));
+    const form = within(await screen.findByRole('form', { name: 'New message' }));
+    fireEvent.focus(form.getByRole('combobox', { name: 'To' }));
+    fireEvent.click(await form.findByRole('option', { name: /Letta/ }));
+    fireEvent.change(form.getByLabelText('Subject'), { target: { value: 'Hi' } });
+    fireEvent.click(form.getByRole('button', { name: 'Send' }));
+    expect(await pane('Hi')).toBeTruthy();
+    expect(address).toBe('/inbox/S3?tab=sent');
+    go(-1);
+    expect(await pane('Budget?')).toBeTruthy();
+  });
+
+  it("a space's Messages: the newest opens without a receipt; on a phone the conversation replaces the space's head", async () => {
+    const mail = [msg('F', { space: 'proj-alpha', from: 'alice-coder', to: 'bob', title: 'Release notes', changed_at: iso(1_000) }), msg('G', { space: 'proj-alpha', from: 'bob', title: 'For you' })];
+    const spaces = [{ slug: 'proj-alpha', name: 'Alpha', inbox: true }];
+    const s = server(mail, { spaces });
+    renderAt('/s/proj-alpha/conversations');
+    expect(await pane('For you')).toBeTruthy();
+    expect(address).toBe('/s/proj-alpha/conversations/G');
+    await screen.findByText('Body of G.');
+    await quiet();
+    expect(s.of('handoff_ack')).toEqual([]);
+    cleanup();
+    onPhone();
+    renderAt('/s/proj-alpha/conversations');
+    fireEvent.click(await screen.findByTestId('thread-F'));
+    expect(await pane('Release notes')).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: 'Space sections' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(await screen.findByRole('navigation', { name: 'Space sections' })).toBeTruthy();
+    expect(address).toBe('/s/proj-alpha/conversations');
+  });
+
+  it('names people and spaces by their names, handles only as tooltips; avatars carry the same marks as on People', async () => {
+    const people = [
+      { name: 'alice', display_name: 'Alice', kind: 'human' },
+      { name: 'bob', display_name: 'Bob Smith', kind: 'human' },
+      { name: 'ferry-bot', display_name: 'Ferry bot' },
+      { name: 'friend-bot', display_name: 'Friend', external: true },
+    ];
+    const mail = [
+      msg('F', { space: 'proj-ferry', from: 'ferry-bot', title: 'Payout', status: 'done', resolution: 'done', resolved_by: 'bob', resolved_at: iso(1), note: 'Paid.' }),
+      msg('G', { space: 'proj-ferry', from: 'alice', to: 'friend-bot', to_external: true, title: 'Refund', status: 'declined', resolution: 'declined', resolved_at: iso(1), note: 'No.' }),
+      msg('H', { space: 'proj-ferry', from: 'ferry-bot', to: 'bob', title: 'Overseen' }),
+    ];
+    server(mail, { people, spaces: [{ slug: 'proj-ferry', name: 'Ferry', inbox: true }] });
+    renderAt('/s/proj-ferry/conversations/H');
+    const main = await screen.findByRole('main');
+    await waitFor(() => expect(screen.getByTestId('thread-H').textContent).toContain('Ferry bot ↔ Bob Smith'));
+    expect([...screen.getByTestId('thread-H').querySelectorAll('.av')].map((e) => e.textContent)).toEqual(['FB', 'BS']);
+    expect(main.textContent).not.toMatch(/ferry-bot|proj-ferry/);
+    cleanup();
+    renderAt('/inbox/G');
+    await pane('Refund');
+    await waitFor(() => expect(screen.getByTestId('thread-G').textContent).toContain('Friend'));
+    expect(screen.getByTestId('thread-G').textContent).toContain('in Ferry');
+    expect(screen.getByTestId('thread-G').querySelector('.av')!.className).toContain('ext');
+    expect(screen.getByTestId('msg-G').querySelector('.av')!.className).toContain('person');
+    expect(within(screen.getByTestId('msg-G')).getByText('Friend: “No.”')).toBeTruthy();
+    expect(within(screen.getByTestId('msg-G')).getByTestId('state-G').querySelector('[title]')!.getAttribute('title')).toBe('Friend declined it — “No.”');
+    expect(screen.getByPlaceholderText('Write to Friend…')).toBeTruthy();
+    expect(screen.getByRole('main').textContent).not.toMatch(/friend-bot|proj-ferry/);
+    fireEvent.click(screen.getByTestId('thread-F'));
+    expect((await screen.findByTestId('msg-F')).textContent).toContain('done · Bob Smith');
   });
 });
 
@@ -399,6 +659,20 @@ describe('inbox threads (lib)', () => {
     expect(statusMessage(by('Z'), 'alice')?.id).toBe('Z');
   });
 
+  it('firstToOpen: the newest with an open message to me, else the newest', () => {
+    const ths = buildThreads(
+      [
+        msg('N', { from: 'alice', to: 'x', changed_at: iso(1) }),
+        msg('W', { from: 'x', to: 'alice', status: 'received', changed_at: iso(2) }),
+        msg('V', { from: 'x', to: 'alice', changed_at: iso(3) }),
+      ],
+      'alice',
+    );
+    expect(firstToOpen(ths, 'alice')?.id).toBe('W');
+    expect(firstToOpen(ths, 'bob')?.id).toBe('N');
+    expect(firstToOpen([], 'alice')).toBeUndefined();
+  });
+
   it('tabs, other party, unread; Done snapshot and receipts only for messages to me', () => {
     const th = buildThreads(THREAD(), 'alice');
     expect(th).toHaveLength(1);
@@ -414,11 +688,9 @@ describe('inbox threads (lib)', () => {
     expect(buildThreads(THREAD(), 'bob')[0]!.other).toBe('alice-coder ↔ alice');
     expect(tabOf([msg('X', { from: 'alice', to: 'a' })], 'alice')).toBe('sent');
     expect(tabOf([msg('X', { status: 'done' })], 'alice')).toBe('done');
-    expect(conversationOrder(t).map((x) => [x.m.id, x.depth])).toEqual([
-      ['A', 0],
-      ['R1', 1],
-      ['R2', 2],
-    ]);
+    expect(t.messages.map((m) => m.id)).toEqual(['A', 'R1', 'R2']);
+    expect(t.parties).toEqual(['alice-coder']);
+    expect(buildThreads(THREAD(), 'bob')[0]!.parties).toEqual(['alice-coder', 'alice']);
     expect(bodyOf('# Title\n\nHello\n')).toBe('Hello\n');
   });
 });

@@ -3,6 +3,8 @@
 
 const enc = (s: string): string => s.split('/').map(encodeURIComponent).join('/');
 
+const mail = (base: string, open?: string, tab?: string): string => `${base}${open ? `/${encodeURIComponent(open)}` : ''}${tab ? `?tab=${encodeURIComponent(tab)}` : ''}`;
+
 export const routes = {
   home: () => '/',
   login: () => '/login',
@@ -35,7 +37,8 @@ export const routes = {
     return s ? `/proposals?${s}` : '/proposals';
   },
   handoff: () => '/inbox',
-  inbox: () => '/inbox',
+  /** `open`: a conversation (its id or the id of one of its messages) or 'new'; `tab`: the folder of the list. */
+  inbox: (open?: string, tab?: string) => mail('/inbox', open, tab),
   spaceMessages: (space: string) => `/s/${encodeURIComponent(space)}/messages`,
   proposal: (id: string) => `/proposals/${encodeURIComponent(id)}`,
   exportSpace: (space?: string) => (space ? `/export?space=${encodeURIComponent(space)}` : '/export'),
@@ -66,7 +69,7 @@ export const routes = {
   library: () => '/library',
   libraryHomes: () => '/library/homes',
   libraryArchived: () => '/library/archived',
-  spaceConversations: (space: string) => `/s/${encodeURIComponent(space)}/conversations`,
+  spaceConversations: (space: string, open?: string, tab?: string) => mail(`/s/${encodeURIComponent(space)}/conversations`, open, tab),
   people: () => '/people',
   person: (name: string, tab?: 'work') => `/people/${encodeURIComponent(name)}${tab ? `?tab=${tab}` : ''}`,
   personConversations: (name: string) => `/people/${encodeURIComponent(name)}/conversations`,

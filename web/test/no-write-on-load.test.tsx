@@ -16,7 +16,12 @@ const snapshot = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '../.
 };
 const WRITE_OPS = new Set(Object.entries(snapshot.operations).filter(([, o]) => o.effect === 'write').map(([name]) => name));
 
-const SPACES = [{ slug: 'handoff', name: 'Handoff', description: '', role: 'write', review_mode: 'off', executable: false, protected_paths: [] }];
+const SPACES = [{ slug: 'handoff', name: 'Handoff', description: '', role: 'write', review_mode: 'off', executable: false, protected_paths: [], inbox: true }];
+
+const MESSAGE = {
+  id: 'M1', space: 'handoff', path: 'x/m1.md', title: 'Budget?', from: 'ferry-bot', status: 'new', rev: 1, content_rev: 1, thread_id: 'M1', reply_to: null,
+  created_at: new Date().toISOString(), changed_at: new Date().toISOString(), age: '0m', received_rev: null, received_at: null, resolution: null, resolved_at: null, resolved_by: null, note: null, snippet: 'Body',
+};
 
 function fakeServer(contract: string, admin: boolean) {
   const calls: string[] = [];
@@ -33,7 +38,9 @@ function fakeServer(contract: string, admin: boolean) {
     recents: () => ({ items: [] }),
     conversations: () => ({ threads: [] }),
     activity: () => ({ items: [] }),
-    handoff_inbox: (i) => ({ box: i.box ?? 'in', principal: me, counts: { new: 0, updated: 0, received: 0, done: 0, declined: 0 }, messages: [], more: false }),
+    // One message waits for the viewer: the Inbox and a space's Messages open it by themselves.
+    handoff_inbox: (i) => ({ box: i.box ?? 'in', principal: me, counts: { new: 1, updated: 0, received: 0, done: 0, declined: 0 }, messages: [{ ...MESSAGE, to: me }], more: false }),
+    read: () => ({ doc: { id: 'M1', space: 'handoff', path: 'x/m1.md' }, revision: { rev: 1 }, content: '# Budget?\n\nBody of M1.\n', encoding: 'utf8', truncated: false }),
     handoff_recipients: () => ({ recipients: [] }),
     proposal_list: () => ({ proposals: [] }),
     admin_principal_list: () => ({ principals: [] }),
@@ -95,6 +102,15 @@ describe('loading a screen calls no write op', () => {
           expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeTruthy();
           await settled(calls);
           expect(calls).toContain('spaces');
+          expect(calls.filter((op) => WRITE_OPS.has(op))).toEqual([]);
+        });
+      }
+      for (const where of ['/inbox', '/s/handoff/conversations']) {
+        it(`${where} with a waiting message on a ${contract} server as ${admin ? 'an admin' : 'a member'}`, async () => {
+          const calls = fakeServer(contract, admin);
+          renderAt(where);
+          expect(await screen.findByText('Body of M1.')).toBeTruthy();
+          await settled(calls);
           expect(calls.filter((op) => WRITE_OPS.has(op))).toEqual([]);
         });
       }

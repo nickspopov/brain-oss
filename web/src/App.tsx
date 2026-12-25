@@ -80,12 +80,12 @@ export function App() {
         <Route path="library/homes" element={<SpacesPage />} />
         <Route path="library/archived" element={<SpacesPage />} />
         <Route path="search" element={<SearchPage principal={principal} />} />
-        <Route path="inbox" element={<InboxPage />} />
+        <Route path="inbox/:message?" element={<InboxPage />} />
         <Route path="c/:thread" element={<ThreadPage principal={principal} />} />
         <Route path="export" element={<ExportPage />} />
         <Route path="account" element={<AccountPage principal={principal} />} />
         <Route path="s/:space" element={<SpacePage />} />
-        <Route path="s/:space/conversations" element={<SpacePage tab="messages" />} />
+        <Route path="s/:space/conversations/:message?" element={<SpacePage tab="messages" />} />
         <Route path="s/:space/members" element={<SpacePage tab="members" />} />
         <Route path="s/:space/settings" element={<SpacePage tab="settings" />} />
         <Route path="s/:space/d/*" element={<DocPage />} />
