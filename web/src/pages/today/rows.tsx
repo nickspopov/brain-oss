@@ -28,11 +28,8 @@ export const SORT_TO = '/library/homes';
 /** The file that holds a space's rules. */
 export const isRulesFile = (path: string): boolean => /^agents\.md$/i.test(path);
 
-/** Accepted on the row only when the row says what it does: not an old one, and for a space's rules the whole change. */
-export const canAcceptHere = (it: TodayItem): boolean => it.bucket !== 'old' && (!isRulesFile(it.proposal?.path ?? '') || (it.proposal?.diff_lines?.length ?? 0) > 0);
-
-/** Rules can be approved on the row only when it shows the whole change (an old row is one line without it). */
-export const showsRulesChange = (it: TodayItem): boolean => it.bucket !== 'old' && (it.rules?.diff_lines?.length ?? 0) > 0;
+/** Accepted on the row only when the row shows the change; for a space's rules the page with the whole text does that. */
+export const canAcceptHere = (it: TodayItem): boolean => it.bucket !== 'old' && !isRulesFile(it.proposal?.path ?? '');
 
 export function openTo(it: TodayItem): string {
   if (it.kind === 'rules' && it.rules) return routes.doc(it.space, it.rules.path);
@@ -208,8 +205,8 @@ export function TodayRow({
       </>
     );
     const open = (
-      <ButtonLink to={openTo(it)} variant="quiet">
-        {t.openDocument}
+      <ButtonLink to={openTo(it)} icon="arrow">
+        {t.reviewRules}
       </ButtonLink>
     );
     if (compact) return <WaitingRow {...common} compact avatar={<Avatar {...avatarOf(from)} size="m" />} title={it.title} kicker={kicker} actions={open} />;
@@ -219,22 +216,8 @@ export function TodayRow({
         avatar={avatar}
         kicker={kicker}
         title={it.title}
-        diff={
-          <>
-            {showsRulesChange(it) && <InlineDiff lines={diffOf(it.rules.diff_lines!)} openTo={openTo(it)} />}
-            <p className="w-note">{t.rulesNote(it.rules.rev, it.rules.in_force_rev)}</p>
-          </>
-        }
-        actions={
-          <>
-            {showsRulesChange(it) && (
-              <Button icon="check" busy={state.busy === 'accept'} disabled={!!state.busy} onClick={acts.accept}>
-                {t.approve}
-              </Button>
-            )}
-            {open}
-          </>
-        }
+        diff={<p className="w-note">{t.rulesNote(it.rules.rev, it.rules.in_force_rev)}</p>}
+        actions={open}
       />
     );
   }

@@ -55,7 +55,7 @@ Every other document, and everything an external agent reads, is presented as da
 *Who makes the rules.* In force is the newest `AGENTS.md` revision that a space admin wrote, accepted as a proposal or
 approved. Anyone with `write` can still edit the file; agents then keep getting the revision in force, and one line
 (`rules_notes` in the structured result, or in the note of the attached rules) says that a newer one waits. A space admin
-sees it on Today and on the document, and approves it there or with `space_rules_approve(id, rev)`; reverting the file
+sees it on Today and approves it on the document, below its whole text, or with `space_rules_approve(id, rev)`; reverting the file
 refuses it. Other actions of an admin count as approval only where nothing can come along unseen: a whole text the admin
 writes, an edit of text already in force, a revert to text that was approved before, and a proposal made on the revision
 in force. An edit on top of an unapproved revision, and a file moved, restored or imported to the path, wait for the

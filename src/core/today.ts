@@ -29,7 +29,6 @@ import { getProposal } from './proposals.js';
 import { proposalOut } from './proposalview.js';
 import { canApproveRules, spaceRules, type SpaceRules } from './rules.js';
 import { relatedOut, resolveAll, type RelatedOut } from './related.js';
-import { boundedPatch } from './textdiff.js';
 import { unsortedRows } from './unsorted.js';
 import { todayVisit, type Visit } from './visits.js';
 
@@ -322,7 +321,7 @@ export interface TodayItem {
   proposal?: { doc_id?: string; path: string; human_required: boolean; stale: boolean; diff_lines?: string[] };
   unsorted?: { count: number; oldest_days: number; spaces: UnsortedSpaceOut[]; spaces_more: number };
   /** `rev` waits for approval; agents follow `in_force_rev` (null: no rules; the same number: rules nobody has approved yet). */
-  rules?: { path: string; rev: number; content_hash: string; in_force_rev: number | null; diff_lines?: string[] };
+  rules?: { path: string; rev: number; in_force_rev: number | null };
 }
 
 export interface HandledWeek {
@@ -471,15 +470,9 @@ function proposalItem(ctx: AccessContext, a: ProposalAccess, bucket: Bucket, now
   };
 }
 
-/** Rules waiting for approval on the page: who changed them and, when it is short, the diff from the revision in force. */
-function rulesItem(ctx: AccessContext, { space, rules }: PendingRules, bucket: Bucket, now: number): TodayItem {
+/** Rules waiting for approval on the page. They are approved on the document, where the whole text is, never from here. */
+function rulesItem({ space, rules }: PendingRules, bucket: Bucket, now: number): TodayItem {
   const { doc, inForce, pending } = rules;
-  const diff =
-    // Against a text that nobody approved a diff would hide what else approving puts in force.
-    inForce && !inForce.unapproved
-      ? boundedPatch(doc.path, inForce.rev, pending.rev, bodyText(ctx, inForce.content_hash) ?? '', bodyText(ctx, doc.content_hash) ?? '')
-      : undefined;
-  const lines = diff !== undefined ? diffLinesOf(diff) : undefined;
   return {
     kind: 'rules',
     id: doc.id,
@@ -490,7 +483,7 @@ function rulesItem(ctx: AccessContext, { space, rules }: PendingRules, bucket: B
     title: doc.title,
     space: space.slug,
     from: pending.author.name,
-    rules: { path: doc.path, rev: pending.rev, content_hash: doc.content_hash, in_force_rev: inForce?.rev ?? null, ...(lines !== undefined ? { diff_lines: lines } : {}) },
+    rules: { path: doc.path, rev: pending.rev, in_force_rev: inForce?.rev ?? null },
   };
 }
 
@@ -604,7 +597,7 @@ export function today(ctx: AccessContext, input: TodayInput): TodayOut {
         : c.src === 'proposal'
           ? proposalItem(ctx, c.a, c.bucket, now)
           : c.src === 'rules'
-            ? rulesItem(ctx, c.r, c.bucket, now)
+            ? rulesItem(c.r, c.bucket, now)
             : c.item;
     const size = jsonBytes(item) + 1;
     if (items.length > 0 && size > budget) break;

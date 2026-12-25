@@ -559,7 +559,7 @@ describe('history', () => {
     expect(list.getByText('revert')).toBeTruthy();
     // By default, the latest edit (2 → 3).
     expect((await screen.findByText('after 3')).className).toBe('add');
-    expect(s.of('diff')[0]!.input).toMatchObject({ space: 'handoff', path: 'notes/plan.md', from: 2, to: 3 });
+    expect(s.of('diff')[0]!.input).toMatchObject({ id: '01DOC', from: 2, to: 3 });
 
     fireEvent.change(screen.getByLabelText('Revision A'), { target: { value: '1' } });
     expect((await screen.findByText('before 1')).className).toBe('del');
@@ -578,7 +578,7 @@ describe('history', () => {
     expect(s.of('revert')).toHaveLength(0);
     fireEvent.click(list.getByRole('button', { name: 'Revert to rev 1' }));
     expect(await screen.findByText('Reverted: revision 4.')).toBeTruthy();
-    expect(s.of('revert')[0]!.input).toMatchObject({ space: 'handoff', path: 'notes/plan.md', to_rev: 1, expected_rev: 3, message: 'Revert to revision 1' });
+    expect(s.of('revert')[0]!.input).toMatchObject({ id: '01DOC', to_rev: 1, expected_rev: 3, message: 'Revert to revision 1' });
   });
 
   it('over 1000 differing lines the server sends counts only: the history says so', async () => {

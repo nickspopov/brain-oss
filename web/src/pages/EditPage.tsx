@@ -314,6 +314,11 @@ function EditorScreen({
           />
         </label>
       )}
+      {/^agents\.md$/i.test(path) && (
+        <p role="note" className="note-acc">
+          {tx.editPage.rulesNote}
+        </p>
+      )}
       <div ref={notices} className="notices">
         {problem && (
           <p role="alert" className="warn-line">

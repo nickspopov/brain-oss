@@ -20,7 +20,7 @@ import { ensureRulesFilled } from '../../src/core/rules.js';
 import { setArchived } from '../../src/core/spaces.js';
 import { setGrant } from '../../src/core/grants.js';
 import { createPrincipal } from '../../src/core/principals.js';
-import { issueToken } from '../../src/core/tokens.js';
+import { authenticateToken, issueToken } from '../../src/core/tokens.js';
 import type { WriteResult } from '../helpers/api.js';
 import { buildWorld, type PrincipalName, type SpaceSlug, type World } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
@@ -231,6 +231,19 @@ describe('which revision is in force', () => {
     await w.client('alice').call('proposal_decide', { id: proposal.id, decision: 'reject' });
   });
 
+  it('in the web UI a proposal for the rules is accepted only by a page that showed the whole text', async () => {
+    await put('alice', 'proj-alpha', 'ONE\n', 0);
+    w.fullSet('alphabot');
+    const { proposal } = await w.client('alphabot').call<{ proposal: { id: string } }>('propose', { space: 'proj-alpha', path: 'agents.md', content: 'TWO\n', message: 'm' });
+    const executor = h.app.executor;
+    const session1 = authenticateToken(h.core, w.tokens.alice, null)!;
+    const ui = (input: Record<string, unknown>) => executor.execute('proposal_decide', { id: proposal.id, decision: 'accept', ...input }, { principal: session1.principal, via: 'ui', ip: null });
+    expect(await ui({})).toMatchObject({ ok: false, error: { code: 'conflict', details: { reason: 'rules_review' } } });
+    expect(await ui({ rules_reviewed: true })).toMatchObject({ ok: true });
+    h.app.core.db.prepare("DELETE FROM audit WHERE via = 'ui'").run();
+    expect(await textOf('alphabot', 'proj-alpha')).toContain('\nTWO\n');
+  });
+
   it('text moved onto the path, or restored there, is not approved by that; an admin who restores deleted rules gets them back', async () => {
     const note = (await put('alphabot', 'proj-alpha', 'NOTE\n', 0, 'notes/a.md')).doc!;
     const alice = w.client('alice');
@@ -387,7 +400,7 @@ describe('space_rules_approve', () => {
     // Nobody can approve a small change on top without being shown that the rest is not approved either.
     await put('alice-helper', 'shared', 'EDITOR\nMORE\n', 1);
     type Row = { items: { rules: Record<string, unknown> }[] };
-    expect((await today<Row>('alice')).items[0]!.rules).toEqual({ path: 'AGENTS.md', rev: 2, in_force_rev: 1, content_hash: expect.any(String) });
+    expect((await today<Row>('alice')).items[0]!.rules).toEqual({ path: 'AGENTS.md', rev: 2, in_force_rev: 1 });
     const read = await alice.call<{ rules_pending: unknown }>('read', { space: 'shared', path: 'AGENTS.md' });
     expect(read.rules_pending).toMatchObject({ in_force_rev: 1, in_force_unapproved: true, rev: 2 });
     await put('alice-helper', 'shared', 'EDITOR\n', 2);
@@ -433,7 +446,10 @@ describe('rules stay while nobody who may change them does', () => {
     expect(await textOf('alphabot', 'proj-alpha')).not.toContain('ADMIN RULE');
   });
 
-  it('AGENTS.md does not expire in a space with a lifetime', async () => {
+  it('AGENTS.md does not expire in a space with a lifetime; a file or a message at that path does', async () => {
+    await w.client('alice').call('admin_space_update', { slug: 'shared', ttl_days: 7 });
+    const bin = await w.client('alice').call<WriteResult>('write', { space: 'shared', path: 'AGENTS.md', content_base64: 'AAEC', expected_rev: 0, message: 'm' });
+    expect(bin.doc!.expires_at).toBeDefined();
     const doc = (await put('alice', 'handoff', 'MAIL RULE\n', 0)).doc!;
     expect(doc.expires_at).toBeUndefined();
     h.core.db.prepare('UPDATE documents SET expires_at = ? WHERE id = ?').run(h.core.now() + 1000, doc.id);
@@ -555,32 +571,33 @@ describe('the first start with 1.28', () => {
     expect(rows()).toEqual([{ slug: 'proj-alpha', rev: 1, basis: 'admin' }]);
   });
 
-  it('keeps every text an admin stood behind, and which of them an executable space can use', async () => {
-    const strict = () => h.core.db.prepare('SELECT a.rev, a.strict FROM rules_approvals a JOIN documents d ON d.id = a.doc_id WHERE d.space_id = ? ORDER BY a.rev').all(w.spaces.recipes.id);
+  it('keeps every text an admin wrote; a revert counts only if the text it brought back does; nothing is strict', async () => {
+    const kept = (slug: SpaceSlug) => h.core.db.prepare('SELECT a.rev, a.basis, a.strict FROM rules_approvals a JOIN documents d ON d.id = a.doc_id WHERE d.space_id = ? ORDER BY a.rev').all(w.spaces[slug].id);
     w.grant('recipes', { principal: 'alphabot' }, 'write');
     const { doc } = await put('alice', 'recipes', 'ONE\n', 0);
     await edit('alice-assistant', 'recipes', 'ONE', 'ONE\nMORE');
     await put('alphabot', 'recipes', 'BAD\n', 2);
     await put('alphabot', 'recipes', 'WORSE\n', 3);
-    // A revert to somebody else's text, and an edit that nothing tells from a whole text.
-    await w.client('alice-assistant').call('revert', { id: doc!.id, to_rev: 3, message: 'm' });
-    await edit('alice-assistant', 'recipes', 'BAD', 'BAD!');
-    await w.client('alice-assistant').call('revert', { id: doc!.id, to_rev: 2, message: 'm' });
+    for (const to_rev of [3, 2]) await w.client('alice-assistant').call('revert', { id: doc!.id, to_rev, message: 'm' });
     forget();
     ensureRulesFilled(h.core);
-    expect(strict()).toEqual([
-      { rev: 1, strict: 1 },
-      { rev: 2, strict: 1 },
-      { rev: 5, strict: 0 },
-      { rev: 6, strict: 0 },
-      { rev: 7, strict: 1 },
-    ]);
-    // Moved away and back: what was approved before does not count.
-    const note = (await put('alice', 'proj-alpha', 'NOTE\n', 0)).doc!;
-    for (const to_path of ['notes/n.md', 'AGENTS.md']) await w.client('alice').call('move', { id: note.id, to_path, message: 'm' });
+    expect(kept('recipes')).toEqual([1, 2, 6].map((rev) => ({ rev, basis: 'admin', strict: 0 })));
+    // recipes is executable: the text stays and says that no person has approved it.
+    expect(await textOf('alphabot', 'recipes')).toMatch(/rev 6 [\s\S]*No person who is a space admin has approved these rules yet/);
+
+    // Written elsewhere, moved to the path, then reverted to that text.
+    const note = (await put('alice', 'proj-alpha', 'NOTE\n', 0, 'notes/n.md')).doc!;
+    await w.client('alphabot').call('move', { id: note.id, to_path: 'AGENTS.md', message: 'm' });
+    await put('alphabot', 'proj-alpha', 'BAD\n', 2);
+    await w.client('alice').call('revert', { id: note.id, to_rev: 1, message: 'm' });
+    // Files taken from a disk.
+    const alice = getPrincipalById(h.core.db, w.principals.alice.id)!;
+    const ctx: WriteContext = { ...contextForRow(h.core, alice), via: 'cli', tokenId: null, ip: null, op: 'import', requestId: null };
+    importPlain(ctx, 'proj-beta', [{ path: 'AGENTS.md', bytes: Buffer.from('DISK\n') }]);
     forget();
     ensureRulesFilled(h.core);
-    expect(rows()).toContainEqual({ slug: 'proj-alpha', rev: 3, basis: 'legacy' });
+    expect(kept('proj-alpha')).toEqual([{ rev: 4, basis: 'legacy', strict: 0 }]);
+    expect(kept('proj-beta')).toEqual([{ rev: 1, basis: 'legacy', strict: 0 }]);
   });
 
   it('a home space starts with rules in force: its template', async () => {
@@ -634,7 +651,7 @@ describe('Today', () => {
     const before = await today<Today>('alice');
     expect(before.counts).toMatchObject({ rules: 1, total: 1 });
     expect(before.items).toMatchObject([
-      { kind: 'rules', id: doc.id, space: 'proj-alpha', from: 'alphabot', bucket: 'proposals', rules: { path: 'AGENTS.md', rev: 2, in_force_rev: 1, content_hash: expect.any(String), diff_lines: ['-ONE', '+TWO'] } },
+      { kind: 'rules', id: doc.id, space: 'proj-alpha', from: 'alphabot', bucket: 'proposals', rules: { path: 'AGENTS.md', rev: 2, in_force_rev: 1 } },
     ]);
     // A client that does not know such rows is not sent any.
     expect(await w.client('alice').call('today')).toMatchObject({ counts: { rules: 0, total: 0 }, items: [] });
@@ -700,6 +717,30 @@ describe('attached rules come before the result (1.28)', () => {
     const now = await w.client('alice').call<{ doc: { id: string } }>('read', { space: 'proj-alpha', path: 'AGENTS.md' });
     w.grant('proj-alpha', { principal: 'alphabot' }, 'none', { docId: now.doc.id });
     expect(notes(await list())).toEqual([gone]);
+  });
+
+  it('changed rules that have no room in a result are announced at once: the old ones do not apply any more', async () => {
+    const big = (word: string) => `${word}\n${'rule line.\n'.repeat(450)}`;
+    await put('alice', 'proj-alpha', 'zebra\n', 0, 'z.md');
+    await put('alice', 'shared', 'zebra\n', 0, 'z.md');
+    await put('alice', 'proj-alpha', 'MAY DEPLOY\n', 0);
+    const c = await session('alphabot');
+    await call(c, 'list', { space: 'proj-alpha' });
+    await put('alice', 'proj-alpha', big('NEVER DEPLOY'), 1);
+    await put('alice', 'shared', big('SHARED'), 0);
+    const line = 'proj-alpha/AGENTS.md changed: rev 1, which you got earlier, no longer applies. Before you act in proj-alpha, read it: read(space="proj-alpha", path="AGENTS.md").';
+    // Whichever space comes first takes the room.
+    const r = await call(c, 'search', { query: 'zebra' });
+    const got = attachedTo(r);
+    expect(got.includes('NEVER DEPLOY') || got.includes(line)).toBe(true);
+    // Too large to go with other rules at all.
+    await put('alice', 'proj-alpha', 'rule line.\n'.repeat(900), 2);
+    await put('alice', 'shared', big('SHARED 2'), 1);
+    const both = await call(c, 'search', { query: 'zebra' });
+    expect(attachedTo(both)).toContain('SHARED 2');
+    expect(attachedTo(both)).toMatch(/proj-alpha\/AGENTS\.md changed: rev [12], which you got earlier, no longer applies/);
+    expect((both.structuredContent as { rules_notes: string[] }).rules_notes).toHaveLength(1);
+    expect(attachedTo(await call(c, 'list', { space: 'proj-alpha' }))).toContain('PARTIAL');
   });
 
   it('a cut replacement is corrected when the text before it is back in force', async () => {

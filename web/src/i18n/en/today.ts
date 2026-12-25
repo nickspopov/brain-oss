@@ -57,15 +57,13 @@ export const today = {
   proposesNew: ' proposes a new document',
   changedRules: ' changed the rules for agents',
   rulesProposal: 'These are the rules agents follow in this space.',
-  approve: 'Approve',
+  reviewRules: 'Read and approve',
   rulesNote: (rev: number, inForce: number | null) =>
     inForce === null
       ? 'Agents get no rules from this file until a space admin approves it.'
       : inForce === rev
         ? 'Agents follow this text, but no space admin has approved it.'
         : `Agents follow revision ${inForce} until a space admin approves this one.`,
-  approveFailed: 'Could not approve',
-  rulesChanged: 'The rules changed since; review them again.',
   sortRow: (n: number) => `${plural(n, 'unsorted note', 'unsorted notes')} older than 14 days`,
   sortWhere: (names: string[], more: number) => {
     const all = more > 0 ? [...names, plural(more, 'other space', 'other spaces')] : names;
@@ -106,8 +104,6 @@ export const today = {
     sentDone: 'Replied and done',
     accepted: 'Accepted',
     rejected: 'Rejected',
-    approved: 'Approved',
-    rulesInForce: (rev: number) => `agents now follow revision ${rev}`,
     seesDone: (who: string) => `${who} sees it in its outbox`,
     revision: (rev: number | string, title: string) => `written as revision ${rev} of ${title}`,
     authorSees: (who: string) => `${who} sees the decision`,
@@ -118,7 +114,7 @@ export const today = {
   decideFailed: 'Could not decide',
   markDone: 'Mark done',
   loadFailed: 'Could not load what waits for you',
-  keysHint: 'Keys: j/k move · Enter open · r reply · e done · a accept or approve · x reject · Esc close',
+  keysHint: 'Keys: j/k move · Enter open · r reply · e done · a accept · x reject · Esc close',
 
   // Since your last visit (§6.5)
   sinceHeading: (phrase: string) => cap(phrase),

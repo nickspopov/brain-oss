@@ -167,7 +167,7 @@ export const api = {
     call<ProposalListOut>('proposal_list', input),
   proposalGet: (id: string) => call<ProposalGetOut>('proposal_get', { id }),
   /** Accepting a stale proposal only with the `expected_rev` the human saw. */
-  proposalDecide: (input: { id: string; decision: 'accept' | 'reject'; note?: string; expected_rev?: number; request_id?: string }) =>
+  proposalDecide: (input: { id: string; decision: 'accept' | 'reject'; note?: string; expected_rev?: number; rules_reviewed?: true; request_id?: string }) =>
     call<{ proposal: Proposal; doc?: DocInfo }>('proposal_decide', input),
   /** Approve the AGENTS.md revision on screen as the rules of the space (1.28). */
   rulesApprove: (input: { id: string; rev: number; content_hash: string; request_id?: string }) => call<{ id: string; space: string; rev: number }>('space_rules_approve', input),

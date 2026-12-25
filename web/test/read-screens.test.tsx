@@ -127,39 +127,39 @@ describe('read', () => {
       ...(pending ? { rules_pending: { rev: 3, author: AGENT, ...pending } } : {}),
       ...(i.format === 'full' ? { content: SOURCE, ...over } : {}),
     });
-    // Longer than a diff is shown at once elsewhere: here all of it stands above the decision.
-    const PATCH = `--- a\n+++ b\n@@ -1 +1,502 @@\n-old line\n${'+line\n'.repeat(500)}+new line\n+note: folded away\n`;
     const open = async () => {
       renderAt('/s/hive/d/AGENTS.md');
       await screen.findByRole('heading', { level: 1, name: 'Backlog' });
     };
-    const approveButton = () => screen.queryByRole('button', { name: 'Approve' });
+    const approveButton = () => screen.queryByRole('button', { name: 'Approve this text' });
 
-    it('shows what approving changes, then approves exactly that document and revision', async () => {
+    it('shows the whole source, then approves exactly that document, revision and text', async () => {
       let read = page({ in_force_rev: 1, can_approve: true });
-      const s = fakeServer({ read: (i) => read(i), diff: () => ({ from: 1, to: 3, added: 2, removed: 1, truncated: false, diff: PATCH }), space_rules_approve: (i) => ((read = page(undefined)), i) });
+      const s = fakeServer({ read: (i) => read(i), space_rules_approve: (i) => ((read = page(undefined)), i) });
       await open();
       const text = 'Revision 3 by coder is not in force: no space admin has approved it. Agents follow revision 1.';
       expect(await screen.findByText(text)).toBeTruthy();
-      const diff = await screen.findByRole('region', { name: 'What approving changes for agents' });
-      expect(diff.textContent).toContain('note: folded away');
-      expect(s.of('diff')).toEqual([{ id: '01DOC', from: 1, to: 3 }]);
-      // A tick would write, and so approve, the whole text.
-      expect(document.querySelector<HTMLInputElement>('input.task-check')!.disabled).toBe(true);
+      expect(screen.getByRole('link', { name: 'Show what changed' }).getAttribute('href')).toBe('/s/hive/history/AGENTS.md?since=1');
+      expect((await screen.findByRole('region', { name: 'The whole text, as agents will get it when you approve it' })).textContent).toContain(SOURCE);
       fireEvent.click(approveButton()!);
       await waitFor(() => expect(screen.queryByText(text)).toBeNull());
       expect(s.of('space_rules_approve')).toEqual([{ id: '01DOC', rev: 3, content_hash: 'h', request_id: expect.any(String) }]);
-      await waitFor(() => expect(document.querySelector<HTMLInputElement>('input.task-check')!.disabled).toBe(false));
     });
 
-    it('no diff against a text that nobody approved: it would leave that text out', async () => {
-      const s = fakeServer({ read: page({ in_force_rev: 1, in_force_unapproved: true, can_approve: true }) });
-      await open();
-      expect(await screen.findByRole('region', { name: 'The whole text, as agents get it' })).toBeTruthy();
-      expect(s.of('diff')).toEqual([]);
+    it('no checkbox writes here: a tick would approve the whole text, and on mail would copy it to the path', async () => {
+      const box = () => document.querySelector<HTMLInputElement>('input.task-check')!;
+      for (const over of [{}, { mail: true, path: 'alex/hello.md' }, { path: 'notes/a.md' }]) {
+        const read = page(undefined);
+        fakeServer({ read: (i) => ({ ...read(i), ...('mail' in over ? { mail: true } : {}), doc: doc({ path: 'AGENTS.md', ...('path' in over ? { path: over.path } : {}) }) }) });
+        await open();
+        await waitFor(() => expect(box()).toBeTruthy());
+        // Positive control last: an ordinary document.
+        await waitFor(() => expect(box().disabled).toBe(over.path !== 'notes/a.md'));
+        cleanup();
+      }
     });
 
-    it('without a revision to compare with: the whole source, frontmatter included; a failure is said', async () => {
+    it('a failure is said, and Approve stays', async () => {
       fakeServer({
         read: page({ in_force_rev: 3, in_force_unapproved: true, can_approve: true }),
         space_rules_approve: () => {
@@ -168,7 +168,7 @@ describe('read', () => {
       });
       await open();
       expect(await screen.findByText('Agents follow this text, but no space admin has approved it.')).toBeTruthy();
-      expect((await screen.findByRole('region', { name: 'The whole text, as agents get it' })).textContent).toContain('note: folded away');
+      expect((await screen.findByRole('region', { name: 'The whole text, as agents will get it when you approve it' })).textContent).toContain('note: folded away');
       fireEvent.click(approveButton()!);
       expect(await screen.findByText(/^Could not approve: /)).toBeTruthy();
       expect(approveButton()).toBeTruthy();
@@ -191,11 +191,10 @@ describe('read', () => {
       await screen.findByText(/Agents get no rules from this file\.$/);
       expect(approveButton()).toBeNull();
       cleanup();
-      const s = fakeServer({ read: page({ in_force_rev: 1 }) });
+      fakeServer({ read: page({ in_force_rev: 1 }) });
       await open();
       await screen.findByText(/^Revision 3 by coder is not in force/);
       expect(approveButton()).toBeNull();
-      expect(s.of('diff')).toEqual([]);
     });
   });
 

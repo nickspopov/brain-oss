@@ -9,7 +9,7 @@ import { isCuratorMember } from '../core/access/snapshot.js';
 import type { DocAtRev } from '../core/orient.js';
 import { canApproveRules, isInForce, pendingLine, spaceRules, type SpaceRules } from '../core/rules.js';
 import type { SpaceRow } from '../core/types.js';
-import { orientationText, RULES_MAX, rulesBlock, rulesReminder, type AttachedRules, type RulesBlock } from './orientation.js';
+import { orientationText, RULES_MAX, readWhole, rulesBlock, rulesReminder, type AttachedRules, type RulesBlock } from './orientation.js';
 import { authorText } from './agent/llmtext.js';
 import { DEFAULT_MAX, MAX_READ_BYTES } from './agent/read.js';
 
@@ -178,7 +178,7 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
   }
   const { touched, agentsWhole } = slugsTouched(op, input, result);
   let left = RULES_MAX;
-  let cut: { space: SpaceRow; block: RulesBlock; noted: () => void } | undefined;
+  let cut: { space: SpaceRow; block: RulesBlock; noted: () => void; later: () => void } | undefined;
   const attached: AttachedRules[] = [];
   const lines: string[] = [];
   const attach = (block: RulesBlock) => {
@@ -237,11 +237,20 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
     }
     const block = rulesBlock(ctx, s, known, seen ?? had, line);
     if (!block) continue;
+    // No room for it now. What this session follows meanwhile is out of date, and that cannot wait.
+    const old = seen ?? had;
+    const later = () => {
+      if (old) lines.push(`${s.slug}/AGENTS.md changed: rev ${old.rev}, which you got earlier, no longer applies. Before you act in ${s.slug}, read it: ${readWhole(s.slug, known)}.${line ? ` ${line}` : ''}`);
+    };
     if (block.partial) {
-      cut ??= { space: s, block, noted };
+      if (cut) later();
+      else cut = { space: s, block, noted, later };
       continue;
     }
-    if (block.bytes > left) continue;
+    if (block.bytes > left) {
+      later();
+      continue;
+    }
     st.rulesDelivered.set(s.id, block.doc);
     st.rulesPartial.delete(s.id);
     noted();
@@ -255,7 +264,7 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
     st.rulesPartial.set(cut.space.id, cut.block.doc);
     cut.noted();
     attach(cut.block);
-  }
+  } else cut?.later();
   out.before.push(...lines);
   out.attached = { ...(lines.length ? { rules_notes: lines } : {}), ...(attached.length ? { attached_rules: attached } : {}) };
   const next = nextLine(op, result);

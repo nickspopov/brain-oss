@@ -38,7 +38,7 @@ export interface TodayItem {
   proposal?: { doc_id?: string; path: string; human_required: boolean; stale: boolean; diff_lines?: string[] };
   unsorted?: { count: number; oldest_days: number; spaces: { slug: string; name: string; home_of?: string }[]; spaces_more: number };
   /** 1.28: `rev` of a space's AGENTS.md waits for approval; agents follow `in_force_rev` meanwhile (null: nothing). */
-  rules?: { path: string; rev: number; content_hash: string; in_force_rev: number | null; diff_lines?: string[] };
+  rules?: { path: string; rev: number; in_force_rev: number | null };
 }
 export interface HandledWeek {
   messages: number;

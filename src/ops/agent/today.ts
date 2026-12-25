@@ -49,16 +49,13 @@ const Item = z.object({
       diff_lines: z.array(z.string()).max(6).optional(),
     })
     .optional(),
-  /** 1.28: an AGENTS.md revision that waits for your approval (space_rules_approve with this rev). */
+  /** 1.28: an AGENTS.md revision that waits for your approval: read it, then space_rules_approve. */
   rules: z
     .object({
       path: z.string(),
       rev: z.number().int(),
-      /** Pass it to space_rules_approve with the rev. */
-      content_hash: z.string(),
       /** What agents follow meanwhile: null = nothing, the same number = this text, which no space admin has approved. */
       in_force_rev: z.number().int().nullable(),
-      diff_lines: z.array(z.string()).max(6).optional(),
     })
     .optional(),
   unsorted: z
@@ -101,7 +98,7 @@ const Output = z.object({
 
 /** UTF-8 bytes of the body excerpts of one item: its snippet and its diff lines. */
 const excerptBytes = (i: TodayItem): number =>
-  (i.snippet !== undefined ? Buffer.byteLength(i.snippet, 'utf8') : 0) + (i.proposal?.diff_lines ?? i.rules?.diff_lines ?? []).reduce((n, l) => n + Buffer.byteLength(l, 'utf8'), 0);
+  (i.snippet !== undefined ? Buffer.byteLength(i.snippet, 'utf8') : 0) + (i.proposal?.diff_lines ?? []).reduce((n, l) => n + Buffer.byteLength(l, 'utf8'), 0);
 
 export const todayOp = defineOp({
   name: 'today',

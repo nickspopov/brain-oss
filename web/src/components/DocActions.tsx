@@ -130,7 +130,7 @@ export function RevertButton({ space, doc, toRev }: { space: string; doc: DocInf
   const idFor = useMemo(() => requestIdFor(), []);
   const revert = useMutation({
     mutationFn: () => {
-      const input = { space, path: doc.path, to_rev: toRev, expected_rev: doc.rev, message: tx.docActions.revertMessage(toRev) };
+      const input = { id: doc.id, to_rev: toRev, expected_rev: doc.rev, message: tx.docActions.revertMessage(toRev) };
       return idFor.run(input, (request_id) => api.revert({ ...input, request_id }));
     },
     onSuccess: async (res) => {

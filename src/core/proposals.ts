@@ -15,6 +15,7 @@ import {
   type ProposalAccess,
 } from './guard.js';
 import { proposalOut, type ProposalOut } from './proposalview.js';
+import { isRulesPath } from './rules.js';
 import { scanText, secretDetected } from './secrets/scan.js';
 import { boundedPatch } from './textdiff.js';
 
@@ -80,6 +81,7 @@ export interface DecideInput {
   decision: 'accept' | 'reject';
   note?: string | undefined;
   expectedRev?: number | undefined;
+  rulesReviewed?: boolean | undefined;
 }
 
 function reload(ctx: AccessContext, a: ProposalAccess): ProposalOut {
@@ -112,6 +114,10 @@ export function decideProposalOp(ctx: WriteContext, input: DecideInput): { propo
     if (p.author_id === ctx.principal.id) throw new OpError('forbidden', { required_role: 'admin', reason: 'own_proposal' });
     if (a.space.executable === 1 && p.author_trust !== 'admin' && ctx.principal.kind !== 'human') {
       throw new OpError('forbidden', { required_role: 'admin', reason: 'human_required' });
+    }
+    // A page loaded before 1.28 accepts from a few changed lines, or from none.
+    if (ctx.via === 'ui' && isRulesPath(a.path) && !input.rulesReviewed) {
+      throw new OpError('conflict', { reason: 'rules_review' }, 'This proposal changes the rules agents follow. Reload the page and accept it where its whole text is shown.');
     }
     const doc = acceptProposalInTx(ctx, a, input.expectedRev, note);
     const target = doc ?? a.doc;

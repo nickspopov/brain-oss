@@ -3,7 +3,7 @@
 // that a newer one waits. Everything that hands out rules reads them here, never the head of the document.
 import { getLiveDocViewByPathKey, type DocumentView } from '../store/documents.js';
 import { getPrincipalById } from '../store/principals.js';
-import { getRevisionView, listRevisionViews, type RevisionKind } from '../store/revisions.js';
+import { getRevisionView, listRevisionViews, type RevisionKind, type RevisionRow } from '../store/revisions.js';
 import { clearRulesApprovals, putRulesApproval, rulesApprovals, rulesFilledAt, setRulesFilledAt, type RulesApprovalRow } from '../store/rules.js';
 import type { Kind, SpaceRow, Trust } from '../store/types.js';
 import type { Core } from './context.js';
@@ -227,17 +227,20 @@ export interface RulesFill {
   doc_id: string;
   head_rev: number;
   head_author: string;
-  /** Oldest first; the last one is in force (in an executable space the last strict one, if there is any). */
-  approvals: { rev: number; basis: 'admin' | 'legacy'; strict: boolean; author: string }[];
+  /** Oldest first; the last one is in force. */
+  approvals: { rev: number; basis: 'admin' | 'legacy'; author: string }[];
 }
 
 /** Revisions that brought a text; a delete, restore or move only carries one along. */
 const TEXT_KINDS: ReadonlySet<RevisionKind> = new Set(['create', 'update', 'revert', 'undo']);
 
+/** `brain import --plain`: files from a disk, written as the operator. */
+const isImport = (r: RevisionRow): boolean => r.via === 'import' || (r.via === 'cli' && r.kind === 'create' && r.message === 'import');
+
 /**
  * What the fill decides for a space: every AGENTS.md text by (or accepted by) someone who is a space admin now, else the
- * head. The history does not tell an edit from a whole text, so for an agent's revision to be strict the one before has
- * to be; a revert is what the revision it brought back was.
+ * head. A revert counts when the text it brought back does. The history does not tell an edit from a whole text, so none
+ * of them is strict: in an executable space the rules stay, marked, until a person approves them.
  */
 export function planRulesFill(core: Core, space: SpaceRow): RulesFill | undefined {
   const doc = getLiveDocViewByPathKey(core.db, space.id, RULES_KEY);
@@ -255,22 +258,25 @@ export function planRulesFill(core: Core, space: SpaceRow): RulesFill | undefine
     }
     return v;
   };
-  let approvals: RulesFill['approvals'] = [];
-  const strictText = new Map<number, boolean>();
-  let before = true;
+  let approvals: (RulesFill['approvals'][number] & { hash: string })[] = [];
   for (const r of listRevisionViews(core.db, doc.id, doc.head_rev + 1, doc.head_rev).reverse()) {
-    // What was approved elsewhere, or before the file was moved away, says nothing about the rules.
-    if (!isRulesPath(r.path)) approvals = [];
-    if (!TEXT_KINDS.has(r.kind)) continue;
-    const template = r.author_kind === 'system' && r.kind === 'create';
-    const byAdmin = template || isAdmin(r.author_id) || isAdmin(r.approved_by);
-    const person = (r.author_kind === 'human' && isAdmin(r.author_id)) || (r.approver_kind === 'human' && isAdmin(r.approved_by));
-    before = byAdmin && (r.kind === 'revert' ? strictText.get(r.ref_rev ?? 0) === true : person || template || (r.author_trust === 'admin' && isAdmin(r.author_id) && before));
-    strictText.set(r.rev, before);
-    if (byAdmin && r.purged_at === null && isRulesPath(r.path)) approvals.push({ rev: r.rev, basis: 'admin', strict: before, author: r.author_name });
+    // What was written in another place or space says nothing about these rules.
+    if (!isRulesPath(r.path) || r.space_id !== space.id) approvals = [];
+    else if (TEXT_KINDS.has(r.kind) && !isImport(r)) {
+      const byAdmin = r.author_kind === 'system' ? r.kind === 'create' : isAdmin(r.approved_by ?? r.author_id);
+      if (byAdmin && (r.kind !== 'revert' || approvals.some((a) => a.hash === r.content_hash))) {
+        approvals.push({ rev: r.rev, basis: 'admin', author: r.author_name, hash: r.content_hash });
+      }
+    }
   }
-  if (approvals.length === 0) approvals = [{ rev: doc.head_rev, basis: 'legacy', strict: false, author: doc.author_name }];
-  return { space: space.slug, doc_id: doc.id, head_rev: doc.head_rev, head_author: doc.author_name, approvals };
+  const kept = approvals.filter((a) => getRevisionView(core.db, doc.id, a.rev)!.purged_at === null).map(({ hash: _hash, ...a }) => a);
+  return {
+    space: space.slug,
+    doc_id: doc.id,
+    head_rev: doc.head_rev,
+    head_author: doc.author_name,
+    approvals: kept.length > 0 ? kept : [{ rev: doc.head_rev, basis: 'legacy', author: doc.author_name }],
+  };
 }
 
 /** Once per database, at the first start with migration 0015: every existing space keeps rules. */
@@ -281,7 +287,7 @@ export function ensureRulesFilled(core: Core): void {
       for (const space of allSpaces(core)) {
         const plan = planRulesFill(core, space);
         for (const a of plan?.approvals ?? []) {
-          putRulesApproval(core.db, { doc_id: plan!.doc_id, rev: a.rev, basis: a.basis, strict: a.strict ? 1 : 0, approved_by: null, approved_at: core.now() });
+          putRulesApproval(core.db, { doc_id: plan!.doc_id, rev: a.rev, basis: a.basis, strict: 0, approved_by: null, approved_at: core.now() });
         }
       }
       setRulesFilledAt(core.db, core.tenantId, core.now());

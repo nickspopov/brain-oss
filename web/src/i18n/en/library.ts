@@ -95,9 +95,8 @@ export const library = {
     rulesNotInForce: (rev: number, who: string, inForce: number | null) =>
       `Revision ${rev} by ${who} is not in force: no space admin has approved it. ${inForce === null ? 'Agents get no rules from this file.' : `Agents follow revision ${inForce}.`}`,
     rulesUnapproved: 'Agents follow this text, but no space admin has approved it.',
-    approveRules: 'Approve',
-    rulesSource: 'The whole text, as agents get it',
-    rulesDiff: 'What approving changes for agents',
+    approveRules: 'Approve this text',
+    rulesSource: 'The whole text, as agents will get it when you approve it',
     rulesTooLong: 'The file is too long to show whole here, so it cannot be approved on this page.',
     approveFailed: (why: string) => `Could not approve: ${why}`,
     approveStale: 'The file changed meanwhile: read the new text, then approve it.',

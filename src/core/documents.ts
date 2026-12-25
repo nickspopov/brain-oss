@@ -211,7 +211,8 @@ function applyRevision(ctx: WriteContext, it: Intent): DocumentView {
   const floor = BODY_KINDS.has(it.kind) ? (prev ? minTrust(prev.trust_floor, trust) : trust) : (prev?.trust_floor ?? trust);
 
   // Lifetime: agent cards handoff/_agents/ and the space's AGENTS.md do not expire; a document moved away gets the space's lifetime.
-  const lasts = (path: string): boolean => isAgentCard(it.space, path) || isRulesPath(path);
+  const canBeRules = docKind === 'text' && !(prev && getMessage(core.db, prev.id));
+  const lasts = (path: string): boolean => isAgentCard(it.space, path) || (canBeRules && isRulesPath(path));
   let expiresAt = it.expiresAt;
   if (lasts(it.path)) expiresAt = null;
   else if (prev && expiresAt === undefined && lasts(prev.path)) expiresAt = expiresFor(ctx, it.space, undefined);
@@ -1065,7 +1066,7 @@ export function expireDocument(ctx: WriteContext, docId: string): boolean {
     const space = ctx.snapshot.spaceById.get(doc.space_id);
     if (!space) return false;
     const msg = getMessage(ctx.core.db, doc.id);
-    if (isAgentCard(space, doc.path) || isRulesPath(doc.path) || (msg && isInboxSpace(space) && !isResolved(statusOf(msg)))) {
+    if (isAgentCard(space, doc.path) || (doc.kind === 'text' && !msg && isRulesPath(doc.path)) || (msg && isInboxSpace(space) && !isResolved(statusOf(msg)))) {
       // Pending handoff messages do not expire either.
       // Agent cards and the space's rules do not expire: clear the lifetime so the janitor no longer selects them.
       updateDocument(ctx.core.db, doc.id, { expires_at: null });

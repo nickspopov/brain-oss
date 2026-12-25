@@ -190,8 +190,9 @@ function ReadBody({
     bodyStart: content.length - text.length,
     items: rendered?.tasks,
     // Only the live head, read whole, by a reader whose write would commit (not a proposal): `write_route`.
-    // Not while an approval is missing: the write would approve the whole text.
-    enabled: markdown && !data.rules_pending && rev === undefined && !proposalId && !doc.deleted && body.data?.write_route === 'commit' && body.data.truncated === false,
+    // Not on a space's rules, where the write would approve the whole text, nor on mail, whose text would go to whatever is
+    // at the path by then.
+    enabled: markdown && !data.mail && !/^agents\.md$/i.test(doc.path) && rev === undefined && !proposalId && !doc.deleted && body.data?.write_route === 'commit' && body.data.truncated === false,
   });
   const headings = (rendered?.headings ?? []).filter((h) => h.level === 2 || h.level === 3);
   const outline = headings.some((h) => h.level === 2) ? headings.filter((h) => h.level === 2) : headings;
@@ -319,8 +320,8 @@ function ReadBody({
 
 /**
  * AGENTS.md whose newest revision no space admin has approved: what agents follow meanwhile and, for who can approve it,
- * exactly what approving changes: the diff from the revision in force, or the whole source (the page below folds the
- * frontmatter away). `source`: the complete text of that revision; null = too long, undefined = not loaded.
+ * the whole source (the page below folds the frontmatter away), without which there is no Approve. The diff only helps.
+ * `source`: the complete text of that revision; null = too long, undefined = not loaded.
  */
 function RulesPending({ doc, pending: p, source }: { doc: DocInfo; pending: NonNullable<ReadMarked['rules_pending']>; source: string | null | undefined }) {
   const qc = useQueryClient();
@@ -328,13 +329,6 @@ function RulesPending({ doc, pending: p, source }: { doc: DocInfo; pending: NonN
   const idFor = useMemo(() => requestIdFor(), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // A diff from a text that nobody approved would leave that text out.
-  const changed = p.in_force_rev !== null && !p.in_force_unapproved;
-  const diff = useQuery({
-    queryKey: ['diff', doc.space, doc.id, p.in_force_rev, p.rev],
-    queryFn: () => api.diff({ id: doc.id, from: p.in_force_rev!, to: p.rev }),
-    enabled: changed && p.can_approve === true,
-  });
   const approve = async () => {
     setBusy(true);
     setError(null);
@@ -348,42 +342,26 @@ function RulesPending({ doc, pending: p, source }: { doc: DocInfo; pending: NonN
     await invalidateSpace(qc, doc.space);
     setBusy(false);
   };
-  const patch = diff.data && !diff.data.truncated ? diff.data.diff : undefined;
-  const settled = !changed || diff.isError || diff.data !== undefined;
-  const shown = patch !== undefined || (settled && typeof source === 'string');
   return (
     <>
-      <Banner
-        icon="clock"
-        action={
-          p.can_approve && shown ? (
-            <Button icon="check" busy={busy} disabled={busy} onClick={() => void approve()}>
-              {t.approveRules}
-            </Button>
-          ) : undefined
-        }
-      >
+      <Banner icon="clock" action={p.in_force_rev !== null && p.in_force_rev !== p.rev ? <ButtonLink to={`${routes.history(doc.space, doc.path)}?since=${p.in_force_rev}`}>{t.showChanges}</ButtonLink> : undefined}>
         {p.in_force_rev === p.rev ? t.rulesUnapproved : t.rulesNotInForce(p.rev, display(p.author.name), p.in_force_rev)}
       </Banner>
-      {error && <InlineError message={error} />}
-      {p.can_approve &&
-        (patch !== undefined ? (
-          <section aria-label={t.rulesDiff}>
-            <p className="dim">{t.rulesDiff}</p>
-            <DiffView diff={patch} label={t.rulesDiff} whole />
-          </section>
-        ) : settled && typeof source === 'string' ? (
-          <section className="prose" aria-label={t.rulesSource}>
-            <p className="dim">{t.rulesSource}</p>
-            <div className="scroller code">
-              <div className="in" data-scroll tabIndex={0} role="region" aria-label={t.codeLabel}>
-                <pre>{source}</pre>
-              </div>
+      {p.can_approve && source === null && <p className="note-acc">{t.rulesTooLong}</p>}
+      {p.can_approve && typeof source === 'string' && (
+        <section className="prose" aria-label={t.rulesSource}>
+          <p className="dim">{t.rulesSource}</p>
+          <div className="scroller code">
+            <div className="in" data-scroll tabIndex={0} role="region" aria-label={t.codeLabel}>
+              <pre>{source}</pre>
             </div>
-          </section>
-        ) : settled && source === null ? (
-          <p className="note-acc">{t.rulesTooLong}</p>
-        ) : null)}
+          </div>
+          <Button icon="check" busy={busy} disabled={busy} onClick={() => void approve()}>
+            {t.approveRules}
+          </Button>
+        </section>
+      )}
+      {error && <InlineError message={error} />}
     </>
   );
 }
