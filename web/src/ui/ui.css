@@ -407,6 +407,7 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .sp .ds{font:var(--t-small);color:var(--text-3)}
 .sp .ds.warn-t{color:var(--warn);font-weight:600}
 .sp .ag{flex:none;font:var(--t-small);color:var(--text-3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sp.sel .ds:not(.warn-t),.sp.sel .ag{color:var(--text-2)}
 .sp.muted .nm{color:var(--text-2);font-weight:400}
 .glyph{width:var(--av);height:var(--av);border-radius:var(--r-md);flex:none;display:grid;place-items:center;background:var(--bg-raised);box-shadow:var(--shadow-card);font:var(--t-caption);color:var(--text-2)}
 .grp-row{display:flex;align-items:center;gap:var(--gap-row);height:var(--ctl-xl);padding:0 var(--s3);margin-top:var(--s4);border-radius:var(--r-md);min-width:0;color:var(--text-2);width:100%;text-align:left}
