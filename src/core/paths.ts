@@ -21,6 +21,8 @@ function segmentProblem(seg: string): string | null {
 
 /** Normalised document path: NFC, without leading and trailing `/`. Throws invalid_input. */
 export function normalizePath(raw: string, field = 'path'): string {
+  // SQLite would store a lone surrogate as U+FFFD, and so look in another folder than the one the rights were judged for.
+  if (/\p{Surrogate}/u.test(raw)) throw invalidInput(field, 'Path must be valid Unicode.');
   const p = raw.normalize('NFC');
   if (p.includes('\\')) throw invalidInput(field, 'Backslash is not allowed in paths.');
   if (p.startsWith('/') || p.endsWith('/')) throw invalidInput(field, 'Path must not start or end with "/".');
