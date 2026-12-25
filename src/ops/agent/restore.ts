@@ -1,5 +1,6 @@
 // restore: bring back a deleted document with its history.
 import { z } from 'zod';
+import { withAddressHelp } from '../../core/addresshelp.js';
 import { restoreDocument } from '../../core/documents.js';
 import { defineOp } from '../define.js';
 import { IdSchema, MessageSchema, PathSchema } from '../types.js';
@@ -18,7 +19,10 @@ export const restoreOp = defineOp({
   expose: ['mcp', 'mcpl', 'rest'],
   featureSet: 'brain.write',
   idempotent: true,
-  handler: (ctx, input) => restoreDocument(writeCtx(ctx, 'restore', input.request_id), input.id, input.path, input.message ?? ''),
+  handler: (ctx, input) =>
+    withAddressHelp(ctx, { ref: { id: input.id }, target: input.path, restores: true }, () =>
+      restoreDocument(writeCtx(ctx, 'restore', input.request_id), input.id, input.path, input.message ?? ''),
+    ),
   replayCheck: recheckDocReplay,
   render: (o) => `Restored: ${o.doc.space}/${o.doc.path} rev ${o.doc.rev} (id ${o.doc.id})`,
   isolation: {

@@ -1,5 +1,6 @@
 // read: the head or a revision of a document, with the author and trust level of the last edit.
 import { z } from 'zod';
+import { withAddressHelp } from '../../core/addresshelp.js';
 import { readDocument } from '../../core/revisions.js';
 import { readContext } from '../../core/messages.js';
 import { MESSAGE_STATUSES, type MessageStatus } from '../../core/inbox.js';
@@ -8,6 +9,7 @@ import { noteRead } from '../../core/readstate.js';
 import { readMarkStep } from '../../core/readmarks.js';
 import { writeRouteFor } from '../../core/review.js';
 import { MailExtrasShape } from './handoff.js';
+import { documentAddress } from '../aliases.js';
 import { defineOp } from '../define.js';
 import { DocInfoSchema, RevInfoSchema } from '../types.js';
 import { addressedDocRefs, docRef, readerKey, refOf, RevNumber } from './common.js';
@@ -63,7 +65,7 @@ export const readOp = defineOp({
   name: 'read',
   summary: 'Read a document (head or a past revision) with its author and trust level.',
   description:
-    'Reads a document by id or by space+path. Returns metadata (doc), the revision you read (author, trust, message), ' +
+    'Reads a document by id or by space+path (or path="space/file.md" alone). Returns metadata (doc), the revision you read (author, trust, message), ' +
     'and the content: UTF-8 text, or base64 for binary files. rev reads a past revision. format "outline" returns ' +
     'only the headings with line numbers, "meta" only metadata. section ("## Heading" or "Heading") returns only that ' +
     'section, up to the next heading of the same or a higher level. A read that returns less than the whole content ' +
@@ -81,6 +83,7 @@ export const readOp = defineOp({
       section: z.string().min(1).max(500).optional(),
     })
     .strict(),
+  aliases: [documentAddress],
   output: ReadOutput,
   effect: 'read',
   requires: 'any',
@@ -95,14 +98,17 @@ export const readOp = defineOp({
     const wait = limiter.blocked('read_bytes', key);
     if (wait > 0) throw new OpError('rate_limited', { retry_after_ms: wait });
     if (input.section !== undefined && (input.format ?? 'full') !== 'full') throw invalidInput('section', 'section needs format "full".');
-    const out = readDocument(ctx, {
-      ref: refOf(input),
-      rev: input.rev,
-      format: input.format ?? 'full',
-      offset: input.offset ?? 0,
-      maxBytes: Math.min(input.max_bytes ?? DEFAULT_MAX, MAX_READ_BYTES),
-      section: input.section,
-    });
+    const ref = refOf(input);
+    const out = withAddressHelp(ctx, { ref }, () =>
+      readDocument(ctx, {
+        ref,
+        rev: input.rev,
+        format: input.format ?? 'full',
+        offset: input.offset ?? 0,
+        maxBytes: Math.min(input.max_bytes ?? DEFAULT_MAX, MAX_READ_BYTES),
+        section: input.section,
+      }),
+    );
     if (out.content !== undefined) {
       limiter.charge('read_bytes', key, out.content.length);
       noteRead(ctx.core, readerKey(ctx.caller), out.doc.id, out.revision.rev, out.partial !== undefined);

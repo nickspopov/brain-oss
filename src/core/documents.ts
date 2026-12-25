@@ -507,7 +507,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
   checkBypassFlag(ctx);
   return tx(ctx, () => {
     // 2. Guard and routing.
-    const target = requireWriteTarget(ctx, input.space, path, 'propose');
+    const target = requireWriteTarget(ctx, input.space, path, 'propose', (input.expectedRev ?? 0) > 0);
     if (body.kind === 'text') checkSize(body.size, maxDocBytes(ctx, target.space));
     const route = routeWrite(target.space, target.path, target.role, ctx.principal.trust);
     // A proposal is the full text; files are never turned into proposals.

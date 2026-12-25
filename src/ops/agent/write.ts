@@ -1,11 +1,13 @@
 // write: create a document or replace its body, checking expected_rev.
 import { z } from 'zod';
+import { withAddressHelp } from '../../core/addresshelp.js';
 import { writeDocument } from '../../core/documents.js';
 import { invalidInput } from '../../core/errors.js';
 import { requireDoc, type AccessContext } from '../../core/guard.js';
-import { pathlessSpace, unsortedPath } from '../../core/homespace.js';
+import { pathlessSpace, UNSORTED, unsortedPath } from '../../core/homespace.js';
 import { lastRead } from '../../core/readstate.js';
 import type { OpContext } from '../define.js';
+import { documentAddress } from '../aliases.js';
 import { defineOp } from '../define.js';
 import { PathSchema, SlugSchema } from '../types.js';
 import {
@@ -25,7 +27,7 @@ export const writeOp = defineOp({
   name: 'write',
   summary: 'Create a document or replace its whole content (optimistic concurrency via expected_rev).',
   description:
-    'Writes the full content of the document at space/path. Paths are case-insensitive (a.md and A.md are the same ' +
+    'Writes the full content of the document at space/path (path="space/file.md" alone works too). Paths are case-insensitive (a.md and A.md are the same ' +
     'document). To create, omit expected_rev (or pass 0). To update an ' +
     'existing document you must pass expected_rev = the rev you read; if someone wrote in between you get ' +
     'conflict (reason "stale") with the current text and a diff, and nothing is written: merge and retry with the new ' +
@@ -50,6 +52,7 @@ export const writeOp = defineOp({
       ...writeMeta,
     })
     .strict(),
+  aliases: [documentAddress],
   output: WriteResultSchema,
   effect: 'write',
   requires: 'any',
@@ -66,20 +69,22 @@ export const writeOp = defineOp({
       space = pathlessSpace(ctx, input.space);
       path = unsortedPath(ctx, space, input.content);
     } else {
-      if (input.space === undefined) throw invalidInput('space', 'required when path is given');
+      if (input.space === undefined) throw invalidInput('space', 'required when path is given (or path="space/file.md")');
       space = input.space;
       path = input.path;
     }
     const before = input.expected_rev !== undefined && input.expected_rev > 0 ? shrinkBase(ctx, space, path, input.expected_rev) : undefined;
-    const out = writeDocument(writeCtx(ctx, 'write', input.request_id, input.allow_secret), {
-      space,
-      path,
-      content: input.content,
-      contentBase64: input.content_base64,
-      expectedRev: input.expected_rev,
-      ttlDays: input.ttl_days,
-      message: input.message,
-    });
+    const out = withAddressHelp(ctx, { ref: { space, path: input.path ?? `${UNSORTED}/` }, create: true }, () =>
+      writeDocument(writeCtx(ctx, 'write', input.request_id, input.allow_secret), {
+        space,
+        path,
+        content: input.content,
+        contentBase64: input.content_base64,
+        expectedRev: input.expected_rev,
+        ttlDays: input.ttl_days,
+        message: input.message,
+      }),
+    );
     if (before && out.status === 'committed' && !out.unchanged && out.doc.size * 2 < before.size) {
       const d = out.doc;
       const warning =

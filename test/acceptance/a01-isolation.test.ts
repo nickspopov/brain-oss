@@ -51,6 +51,13 @@ function shape(r: RawResponse): string {
   return JSON.stringify({ status: r.status, body: JSON.parse(r.text) as unknown });
 }
 
+/** A slug of the same shape as the hidden `proj-beta` that names nothing. */
+const NOWHERE = 'proj-zeta';
+/** The answer about `NOWHERE` with the caller's own slug put back: what the same call for `proj-beta` must answer. */
+const asBeta = (answer: string): string => answer.replaceAll(NOWHERE, 'proj-beta');
+/** An unknown space is named as the caller typed it; everything else in the answer is searched for markers. */
+const withoutEcho = (text: string): string => text.replaceAll('No space `proj-beta` that you can see', 'No space that you can see');
+
 const MODES = ['core', 'full'] as const;
 
 describe.each(ADAPTERS.flatMap((a) => MODES.map((m) => [a, m] as const)))('a01 isolation via %s, %s tool set', (adapter: AdapterName, mode) => {
@@ -104,10 +111,12 @@ describe.each(ADAPTERS.flatMap((a) => MODES.map((m) => [a, m] as const)))('a01 i
   });
 
   it('direct read by id and by path → not_found identical to a random id', async () => {
+    const beforeSeed = shape(await alphabot.raw('read', { space: 'proj-beta', path: 'notes.md' }));
     const docs = await seedBeta(w);
     const missingById = shape(await alphabot.raw('read', { id: RANDOM_ID }));
-    const missingByPath = shape(await alphabot.raw('read', { space: 'proj-alpha', path: 'no/such/doc.md' }));
+    const missingByPath = asBeta(shape(await alphabot.raw('read', { space: NOWHERE, path: 'no/such/doc.md' })));
     expect(JSON.parse(missingById).status).toBe(404);
+    expect(beforeSeed).toBe(missingByPath);
     for (const d of [docs.secret.doc, docs.plain.doc]) {
       expect(shape(await alphabot.raw('read', { id: d.id }))).toBe(missingById);
       expect(shape(await alphabot.raw('read', { space: 'proj-beta', path: d.path }))).toBe(missingByPath);
@@ -141,7 +150,7 @@ describe.each(ADAPTERS.flatMap((a) => MODES.map((m) => [a, m] as const)))('a01 i
       assertNoMarkers((await alphabot.raw('activity', input)).text, markers, 'activity');
     }
     const listHidden = await alphabot.raw<ListResult>('list', { space: 'proj-beta' });
-    expect(shape(listHidden)).toBe(shape(await alphabot.raw('list', { space: 'no-such-space' })));
+    expect(shape(listHidden)).toBe(asBeta(shape(await alphabot.raw('list', { space: NOWHERE }))));
     for (const space of ['shared', 'proj-alpha', 'handoff', 'recipes']) {
       assertNoMarkers((await alphabot.raw('list', { space, depth: 5, include_deleted: true })).text, markers, `list ${space}`);
     }
@@ -185,10 +194,11 @@ describe.each(ADAPTERS.flatMap((a) => MODES.map((m) => [a, m] as const)))('a01 i
       const { addressed, broad } = op.isolation.build(target);
       for (const a of addressed) {
         const hidden = await alphabot.raw(op.name, a.input);
-        const missing = await alphabot.raw(op.name, a.missing);
-        assertNoMarkers(hidden.text + JSON.stringify(hidden.headers), markers, `${op.name} addressed`);
+        const noSpace = (a.missing as { space?: unknown }).space === 'no-such-space';
+        const missing = await alphabot.raw(op.name, noSpace ? { ...(a.missing as object), space: NOWHERE } : a.missing);
+        assertNoMarkers(withoutEcho(hidden.text) + JSON.stringify(hidden.headers), markers, `${op.name} addressed`);
         // The cursor is random in every response: everything except it is compared.
-        expect(withoutCursor(hidden), `${op.name} addressed`).toBe(withoutCursor(missing));
+        expect(withoutCursor(hidden), `${op.name} addressed`).toBe(asBeta(withoutCursor(missing)));
         checked++;
       }
       for (const b of broad) {
