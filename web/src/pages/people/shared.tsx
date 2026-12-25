@@ -87,6 +87,9 @@ export function WhoAvatar({ who, size }: { who: Who; size?: 's' | 'm' | 'l' | 'x
   return <Avatar id={who.name} name={who.display} size={size} person={who.person} ext={who.ext} off={who.off} />;
 }
 
+/** One side of an AvatarPair, with the same marks as WhoAvatar. */
+export const pairSide = (w: Who) => ({ id: w.name, name: w.display, person: w.person, ext: w.ext, off: w.off });
+
 export { useSpaceNames } from '../../lib/names';
 
 // ---------------------------------------------------------------- event sentences (spec §6.5: words from structured events)

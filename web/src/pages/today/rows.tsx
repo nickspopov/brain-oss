@@ -20,7 +20,7 @@ import { ageLabel, dueLabel, iso } from './words';
 const t = tx.today;
 
 /** Where "Open" goes: the Inbox with that message's conversation open (Thread, W9, takes over at /c/:thread). */
-export const openMessage = (id: string) => `${routes.inbox()}?message=${encodeURIComponent(id)}`;
+export const openMessage = (id: string) => routes.inbox(id);
 /** The proposal over its document (`/proposals/:id`, redirected to Read's `?proposal=` once Read shows it). */
 export const openProposal = (id: string) => routes.proposal(id);
 export const SORT_TO = '/library/homes';

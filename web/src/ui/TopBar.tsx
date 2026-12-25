@@ -7,7 +7,7 @@ import { tx } from '../i18n';
 import { routes } from '../lib/routes';
 import { AccountMenu } from './AccountMenu';
 import { Icon } from './Icon';
-import { IconLink } from './IconButton';
+import { IconButton, IconLink } from './IconButton';
 
 export interface Crumb {
   label: string;
@@ -19,8 +19,8 @@ export interface TopBarState {
   crumbs?: Crumb[];
   /** The phone's short title (default: the last crumb). */
   title?: string;
-  /** Where the phone's back button goes (default: the crumb before the last). */
-  back?: string | null;
+  /** Where the phone's back button goes, or what it does (default: the crumb before the last). */
+  back?: string | (() => void) | null;
   /** Actions at the right of the bar. */
   actions?: ReactNode;
 }
@@ -140,7 +140,7 @@ export function TopBar({ principal, phone }: { principal: SessionPrincipal; phon
   const back = own?.back !== undefined ? own.back : ROOTS.has(pathname) ? null : (parent ?? null);
   return (
     <header className="topbar">
-      {phone && back && <IconLink to={back} icon="left" label={tx.shell.back} />}
+      {phone && back && (typeof back === 'function' ? <IconButton icon="left" label={tx.shell.back} onClick={back} /> : <IconLink to={back} icon="left" label={tx.shell.back} />)}
       {phone ? (
         <div className="ptitle">
           {pathname === '/' && <span className="mark" aria-hidden="true" />}

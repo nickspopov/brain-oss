@@ -363,7 +363,7 @@ describe('Today on the 1.20 ops (fallback)', () => {
     press('k');
     await waitFor(() => expect(rows(l)[current()]?.textContent).toContain('First'));
     press('Enter');
-    await waitFor(() => expect(where()).toBe('/inbox?message=A'));
+    await waitFor(() => expect(where()).toBe('/inbox/A'));
   });
 
   it('folds: at most 20 rows of buckets 1–3 (“Show n more”), at most 5 old rows (“n more getting old”)', async () => {

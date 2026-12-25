@@ -544,7 +544,7 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
   .duo-tabs{position:sticky;top:var(--bar);z-index:4;margin:var(--s4) calc(-1*var(--s4)) 0;padding:var(--s2) var(--s4);background:var(--bg-canvas)}
   .conv .top{display:block}
   .conv .st{display:block;margin-top:1px}
-  .msg{grid-template-columns:var(--av) minmax(0,1fr);gap:0 var(--gap-row)}
+  .msg{gap:0 var(--gap-row)}
   .aside-conv,.endline{margin-left:0}
   .filters{flex-wrap:nowrap;overflow-x:auto;margin:0 calc(-1*var(--s4)) var(--s3);padding:var(--s0) var(--s4)}
   .allclear{padding:var(--s4);margin-left:calc(-1*var(--s4));margin-right:calc(-1*var(--s4));border-radius:0;align-items:flex-start}

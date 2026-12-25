@@ -23,6 +23,8 @@ export interface Thread {
   mine: boolean;
   /** The other party (the viewer's correspondent), or "a ↔ b" for a thread the viewer only oversees. */
   other: string;
+  /** The handles `other` names: the correspondent, or both sides of a thread the viewer only oversees. */
+  parties: string[];
   otherExternal: boolean;
   /** A message to the viewer not received at its current content. */
   unread: boolean;
@@ -56,7 +58,7 @@ export function buildThreads(messages: readonly HandoffMessage[], me: string): T
     const latest = sorted[sorted.length - 1]!;
     const mine = sorted.some((m) => m.from === me || m.to === me);
     const peer = sorted.find((m) => m.from !== me || m.to !== me) ?? root;
-    const other = mine ? (peer.from === me ? peer.to : peer.from) : `${root.from} ↔ ${root.to}`;
+    const parties = mine ? [peer.from === me ? peer.to : peer.from] : [root.from, root.to];
     const otherExternal = mine ? (peer.from === me ? peer.to_external === true : peer.from_external === true) : root.from_external === true || root.to_external === true;
     const changed = sorted.reduce((t, m) => (m.changed_at > t ? m.changed_at : t), sorted[0]!.changed_at);
     out.push({
@@ -67,7 +69,8 @@ export function buildThreads(messages: readonly HandoffMessage[], me: string): T
       subject: subjectOf(root.title),
       space: root.space,
       mine,
-      other,
+      other: parties.join(' ↔ '),
+      parties,
       otherExternal,
       unread: sorted.some((m) => m.to === me && isWaiting(m)),
       tab: tabOf(sorted, me),
@@ -95,6 +98,9 @@ export function doneSnapshot(thread: Thread, me: string): AckTarget[] {
 export function toMarkReceived(thread: Thread, me: string): AckTarget[] {
   return thread.messages.filter((m) => m.to === me && isWaiting(m)).map((m) => ({ id: m.id, rev: m.rev }));
 }
+
+/** The conversation a list opens by itself: the newest with an open message to me, else the newest. */
+export const firstToOpen = (threads: readonly Thread[], me: string): Thread | undefined => threads.find((th) => latestOpenTo(th, me)) ?? threads[0];
 
 /** The latest open message to me (Decline) / from me (Withdraw), if any. */
 export const latestOpenTo = (thread: Thread, me: string): HandoffMessage | undefined => [...thread.messages].reverse().find((m) => m.to === me && isOpen(m));
@@ -145,38 +151,6 @@ export function sentThreads(threads: readonly Thread[], me: string): Thread[] {
   const open = threads.filter((th) => th.tab === 'sent');
   const finished = threads.filter((th) => th.mine && th.tab === 'done' && th.latest.from === me);
   return [...open, ...finished];
-}
-
-/** Reply depth inside a thread (0 for the original), for indentation. */
-export function depthOf(m: HandoffMessage, byId: ReadonlyMap<string, HandoffMessage>): number {
-  let d = 0;
-  let cur: HandoffMessage | undefined = m;
-  while (cur?.reply_to && d < 8) {
-    d++;
-    cur = byId.get(cur.reply_to);
-  }
-  return d;
-}
-
-/** Replies under the message they answer (depth-first, oldest first among siblings). */
-export function conversationOrder(thread: Thread): { m: HandoffMessage; depth: number }[] {
-  const byId = new Map(thread.messages.map((m) => [m.id, m]));
-  const children = new Map<string, HandoffMessage[]>();
-  const roots: HandoffMessage[] = [];
-  for (const m of thread.messages) {
-    if (m.reply_to && byId.has(m.reply_to)) {
-      const list = children.get(m.reply_to);
-      if (list) list.push(m);
-      else children.set(m.reply_to, [m]);
-    } else roots.push(m);
-  }
-  const out: { m: HandoffMessage; depth: number }[] = [];
-  const walk = (m: HandoffMessage, depth: number) => {
-    out.push({ m, depth });
-    for (const c of children.get(m.id) ?? []) walk(c, depth + 1);
-  };
-  for (const r of roots) walk(r, depthOf(r, byId));
-  return out;
 }
 
 /** Message body without its `# title` heading (the subject is shown above). */

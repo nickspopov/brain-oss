@@ -64,7 +64,8 @@ export function Avatar({
 }
 
 /** AvatarPair (`.pair`): two overlapping `m` avatars (a conversation between two principals). */
-export function AvatarPair({ a, b }: { a: { id: string; name?: string; person?: boolean }; b: { id: string; name?: string; person?: boolean } }) {
+type PairOne = { id: string; name?: string; person?: boolean; ext?: boolean; off?: boolean };
+export function AvatarPair({ a, b }: { a: PairOne; b: PairOne }) {
   return (
     <span className="pair" aria-hidden="true">
       <Avatar size="m" {...a} />
