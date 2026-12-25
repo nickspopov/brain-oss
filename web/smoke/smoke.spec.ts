@@ -103,7 +103,12 @@ test('login, spaces, tree, read, search', async ({ page }, info) => {
     await expect(tabs).toHaveCount(0);
     await sidebar.getByRole('link', { name: 'Library', exact: true }).click();
   }
-  await expect(page.getByRole('heading', { name: 'Spaces', level: 1 })).toBeVisible();
+  if (isPhone(info)) await expect(page.getByRole('heading', { name: 'Spaces', level: 1 })).toBeVisible();
+  else {
+    // A wide screen goes on to a space, beside the list.
+    await expect(page).toHaveURL(/\/s\/[a-z0-9-]+$/);
+    await expect(page.getByRole('main').getByRole('heading', { name: 'Spaces', level: 2 })).toBeVisible();
+  }
   await a11y(page, 'spaces');
 
   if (isPhone(info)) {
@@ -169,6 +174,17 @@ test('edit with a conflict, then history and one-click revert', async ({ page },
   await page.goto(`/s/shared/history/${path}`);
   await expect(page.getByRole('heading', { name: /History/ })).toBeVisible();
   // UI v2 History panel (W8): select revision 1, then Restore it… asks before Revert to rev 1.
+  await page.getByRole('button', { name: /Revision 2\b/ }).click();
+  const changes = page.getByRole('region', { name: 'Compare revisions' });
+  await expect(changes.getByRole('group', { name: 'Difference between revisions 1 and 2' })).toBeInViewport();
+  await expect(changes.getByText(/@@|\+\+\+/)).toHaveCount(0);
+  if (isPhone(info)) {
+    // The difference is under the list: the page went there, and back.
+    await expect(changes).toBeFocused();
+    await changes.getByRole('button', { name: 'Back to the list' }).click();
+    await expect(page.getByRole('button', { name: /Revision 2\b/ })).toBeFocused();
+    await expect(page.getByRole('button', { name: /Revision 2\b/ })).toBeInViewport();
+  }
   await page.getByRole('button', { name: /Revision 1\b/ }).click();
   await page.getByRole('button', { name: 'Restore it…' }).click();
   await page.getByRole('button', { name: 'Revert to rev 1' }).click();

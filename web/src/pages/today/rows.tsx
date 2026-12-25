@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { TodayItem } from '../../api/today';
 import { tx } from '../../i18n';
-import { PersonName, useDisplayOf } from '../../lib/names';
+import { PersonName, useAvatarOf, useDisplayOf } from '../../lib/names';
 import { plainText } from '../../lib/plaintext';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
@@ -49,8 +49,7 @@ export interface RowActs {
   retryAck: () => void;
 }
 
-// An empty changed line keeps a line's height (a no-break space), so the row does not collapse around the +/− mark.
-const diffOf = (lines: string[]): DiffLine[] => lines.map((l) => ({ op: l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : 'ctx', text: l.slice(1) || '\u00a0' }));
+const diffOf = (lines: string[]): DiffLine[] => lines.map((l) => ({ op: l.startsWith('+') ? 'add' : l.startsWith('-') ? 'del' : 'ctx', text: l.slice(1) }));
 
 function Due({ it, now }: { it: TodayItem; now: number }) {
   if (it.due_at === undefined) return null;
@@ -87,6 +86,7 @@ export function TodayRow({
   selected: boolean;
 }) {
   const display = useDisplayOf();
+  const avatarOf = useAvatarOf();
   // An old row is one line; it opens to its full form while you act on it (reply, reject note, an error).
   const compact = (it.bucket === 'old' || it.bucket === 'unsorted') && !state.open && !state.error && !state.sent;
   const common = {
@@ -99,7 +99,7 @@ export function TodayRow({
   };
   if (it.kind === 'unsorted' && it.unsorted) {
     const u = it.unsorted;
-    const names = u.spaces.map((s) => (s.home_of ? t.homeOf(s.home_of) : s.name));
+    const names = u.spaces.map((s) => (s.home_of ? t.homeOf(display(s.home_of)) : s.name));
     return (
       <WaitingRow
         {...common}
@@ -121,7 +121,7 @@ export function TodayRow({
   }
   const from = it.from ?? '';
   const fromName = display(from);
-  const avatar = <Avatar id={from} name={fromName} />;
+  const avatar = <Avatar {...avatarOf(from)} />;
   const where = spaceName(it.space);
   if (it.kind === 'proposal' && it.proposal) {
     const p = it.proposal;
@@ -136,7 +136,7 @@ export function TodayRow({
         <WaitingRow
           {...common}
           compact
-          avatar={<Avatar id={from} name={fromName} size="m" />}
+          avatar={<Avatar {...avatarOf(from)} size="m" />}
           title={<span title={it.title}>{it.title}</span>}
           kicker={kicker}
           actions={
@@ -199,7 +199,7 @@ export function TodayRow({
       <WaitingRow
         {...common}
         compact
-        avatar={<Avatar id={from} name={fromName} size="m" />}
+        avatar={<Avatar {...avatarOf(from)} size="m" />}
         title={<span title={it.title}>{it.title}</span>}
         kicker={
           <>
@@ -208,9 +208,14 @@ export function TodayRow({
           </>
         }
         actions={
-          <Button icon="reply" onClick={acts.reply}>
-            {t.reply}
-          </Button>
+          <>
+            <Button icon="reply" disabled={!!state.busy} onClick={acts.reply}>
+              {t.reply}
+            </Button>
+            <Button icon="check" busy={state.busy === 'done'} disabled={!!state.busy} onClick={acts.done}>
+              {t.done}
+            </Button>
+          </>
         }
       />
     );

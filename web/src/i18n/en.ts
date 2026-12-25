@@ -68,6 +68,13 @@ export const en = {
     suggestions: 'Suggested answers',
     diffLabel: 'Proposed change',
     diffTooLong: (n: number) => `${n} changed lines: too long to show here.`,
+    diffGap: (n: number) => `… ${plural(n, 'line', 'lines')}`,
+    diffGapTitle: 'Unchanged lines, not shown',
+    diffNoEol: ' (no line break at the end)',
+    diffCreated: 'There was no text before: everything below is new.',
+    diffEmptied: 'All text was removed.',
+    diffFrontmatter: 'Only the properties at the top of the document (frontmatter) changed; its text is the same.',
+    diffShowAll: (n: number) => `Show all ${n} lines`,
     openDocument: 'Open document',
     open: 'Open',
     routine: (n: number) => `${n} routine events`,
@@ -198,6 +205,7 @@ export const en = {
     custom: 'Review: custom',
     ttl: (days: number) => `TTL: ${plural(days, 'day', 'days')}`,
     protected: (paths: string) => `protected paths: ${paths}`,
+    short: { review: 'Review', ttl: (days: number) => `TTL ${days} d`, protected: 'Protected' },
   },
 
   tree: {

@@ -145,7 +145,7 @@ describe('read', () => {
     });
     renderAt('/s/hive/d/notes/backlog.md?proposal=P1');
     expect(await screen.findByText(/A proposal by ops/)).toBeTruthy();
-    expect(within(screen.getByLabelText('Proposed change')).getByText('+item 13')).toBeTruthy();
+    expect(within(screen.getByLabelText('Proposed change')).getByText('item 13').className).toBe('add');
     expect(screen.getByRole('link', { name: 'Open the proposal to decide' }).getAttribute('href')).toBe('/proposals/P1');
   });
 
@@ -199,7 +199,7 @@ describe('history', () => {
     expect(panel.getByText('Created by ops')).toBeTruthy();
     // ?since=4: the banner and the diff 4 → 6.
     expect(screen.getByText('Showing what changed since you last read it: 2 revisions.')).toBeTruthy();
-    expect(await screen.findByText('+r6')).toBeTruthy();
+    expect((await screen.findByText('r6')).className).toBe('add');
     expect(s.of('diff')[0]).toMatchObject({ from: 4, to: 6 });
     expect(screen.getByRole('link', { name: 'Show current text' }).getAttribute('href')).toBe('/s/hive/d/notes/backlog.md');
     // history asked once with summary (1.22); this fake server ignores it, the summary is folded here.
@@ -218,6 +218,128 @@ describe('history', () => {
     const panel = within(await screen.findByRole('complementary', { name: 'History' }));
     expect(await panel.findByText('Written once, not edited')).toBeTruthy();
     expect(s.of('history').length).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe('history: what changed', () => {
+  const day = (d: number) => `2026-11-${String(d).padStart(2, '0')}T10:00:00.000Z`;
+  const DIRECTORY = {
+    admin_principal_list: () => ({
+      principals: [
+        { id: 'A', name: 'coder', display_name: 'Coding agent', kind: 'agent' },
+        { id: 'B', name: 'ops', display_name: 'Ops bot', kind: 'agent', external: { owner_label: null } },
+        { id: 'C', name: 'alex', display_name: 'Alex', kind: 'human' },
+      ],
+    }),
+  };
+  const base = (over: Record<string, Handler> = {}): Record<string, Handler> => ({
+    ...DIRECTORY,
+    read: () => ({ doc: doc({ rev: 4 }), revision: rev(4), encoding: 'utf8', truncated: false }),
+    history: () => ({ revisions: [4, 3, 2, 1].map((n) => ({ ...rev(n, n % 2 ? OPS : AGENT), kind: n === 1 ? 'create' : n === 3 ? 'move' : 'update', created_at: day(15 + n) })) }),
+    diff: (i) => (i.to === 3 ? { from: 2, to: 3, diff: '', added: 0, removed: 0, truncated: false } : { from: i.from, to: i.to, diff: `--- a/notes/backlog.md\trev\n+++ b/notes/backlog.md\trev\n@@ -41 +41 @@\n-r${String(i.from)}\n+r${String(i.to)}\n`, added: 1, removed: 1, truncated: false }),
+    ...over,
+  });
+  const scrolls: { on: string; opts: ScrollIntoViewOptions }[] = [];
+  const phone = (reduced: boolean) => {
+    const matchMedia = window.matchMedia;
+    const scroll = Element.prototype.scrollIntoView;
+    scrolls.length = 0;
+    window.matchMedia = ((query: string) => ({ matches: query.includes('reduced-motion') ? reduced : true, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+    Element.prototype.scrollIntoView = function (this: Element, opts) {
+      scrolls.push({ on: this.className, opts: opts as ScrollIntoViewOptions });
+    };
+    return () => {
+      window.matchMedia = matchMedia;
+      Element.prototype.scrollIntoView = scroll;
+    };
+  };
+
+  it('on a phone a chosen revision leads to its difference once it is there, with the focus, and back to the list', async () => {
+    const restore = phone(false);
+    try {
+      fakeServer(base());
+      renderAt('/s/hive/history/notes/backlog.md');
+      const panel = within(await screen.findByRole('complementary', { name: 'History' }));
+      const second = await panel.findByRole('button', { name: /Revision 2\b/ });
+      await screen.findByText('r4');
+      expect(scrolls).toEqual([]);
+      fireEvent.click(second);
+      // Nothing moves while the difference loads: the page would be too short to scroll there.
+      expect(scrolls).toEqual([]);
+      expect((await screen.findByText('r2')).className).toBe('add');
+      const changes = screen.getByRole('region', { name: 'Compare revisions' });
+      await waitFor(() => expect(document.activeElement).toBe(changes));
+      expect(scrolls).toEqual([{ on: changes.className, opts: { block: 'start', behavior: 'smooth' } }]);
+      fireEvent.click(within(changes).getByRole('button', { name: 'Back to the list' }));
+      expect(document.activeElement).toBe(second);
+      expect(scrolls).toHaveLength(2);
+      // The same revision again leads there again (its difference is already loaded).
+      fireEvent.click(second);
+      await waitFor(() => expect(document.activeElement).toBe(changes));
+    } finally {
+      restore();
+    }
+  });
+
+  it('with reduced motion it jumps; on a wide screen nothing scrolls and there is no way back to offer', async () => {
+    let restore = phone(true);
+    try {
+      fakeServer(base());
+      renderAt('/s/hive/history/notes/backlog.md');
+      fireEvent.click(await screen.findByRole('button', { name: /Revision 2\b/ }));
+      await waitFor(() => expect(scrolls.map((s) => s.opts.behavior)).toEqual(['auto']));
+    } finally {
+      restore();
+    }
+    cleanup();
+    restore = phone(false);
+    window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+    try {
+      fakeServer(base());
+      renderAt('/s/hive/history/notes/backlog.md');
+      fireEvent.click(await screen.findByRole('button', { name: /Revision 2\b/ }));
+      await screen.findByText('r2');
+      expect(scrolls).toEqual([]);
+      expect(screen.queryByRole('button', { name: 'Back to the list' })).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+
+  it('no raw diff headers, unchanged lines counted; a move, the first revision and a file say what they are', async () => {
+    fakeServer(base());
+    renderAt('/s/hive/history/notes/backlog.md');
+    const diff = await screen.findByRole('group', { name: 'Difference between revisions 3 and 4' });
+    expect(diff.textContent).toBe('… 40 lines−r3+r4');
+    fireEvent.click(screen.getByRole('button', { name: /Revision 3\b/ }));
+    expect(await screen.findByText('The text did not change in this revision (move).')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Revision 1\b/ }));
+    expect(await screen.findByText('This is the first revision: the document was created with it.')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: /^Difference/ })).toBeNull();
+    cleanup();
+    fakeServer(base({ read: () => ({ doc: doc({ rev: 4, kind: 'file', mime: 'image/png' }), revision: rev(4), encoding: 'base64', truncated: false }) }));
+    renderAt('/s/hive/history/notes/backlog.md');
+    expect(await screen.findByText(/^This is a file: its versions are not compared/)).toBeTruthy();
+  });
+
+  it('names people and agents by display name, with the same avatar marks as elsewhere', async () => {
+    fakeServer(base());
+    renderAt('/s/hive/history/notes/backlog.md');
+    const panel = await screen.findByRole('complementary', { name: 'History' });
+    await waitFor(() => expect(panel.textContent).toContain('Coding agent 2, Ops bot 2'));
+    expect(panel.textContent).toContain('Created by Ops bot');
+    expect(panel.textContent).not.toMatch(/coder|\bops\b/);
+    const row = within(panel).getByRole('button', { name: /Revision 3\b/ });
+    expect(within(row).getByText('Ops bot').getAttribute('title')).toBe('ops');
+    // An outside agent is an outline.
+    expect(row.parentElement!.querySelector('.av')!.className).toContain('ext');
+    cleanup();
+    fakeServer({ ...DIRECTORY, history: () => ({ revisions: [rev(3, OPS), rev(2), rev(1)] }) });
+    renderAt('/s/hive/d/notes/backlog.md');
+    const article = within(await screen.findByRole('article'));
+    expect((await article.findByText('Ops bot')).getAttribute('title')).toBe('ops');
+    expect(article.getByText('Coding agent').getAttribute('title')).toBe('coder');
+    expect(screen.getByText('by Coding agent 2, Ops bot 1')).toBeTruthy();
   });
 });
 

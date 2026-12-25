@@ -130,5 +130,11 @@ export const library = {
     more: (n: number) => `${n} older revisions are not loaded here.`,
     loading: 'Loading the history',
     failed: 'Could not load the history',
+    backToList: 'Back to the list',
+    firstRevision: 'This is the first revision: the document was created with it.',
+    sameText: (kind: string) => `The text did not change in this revision (${kind}).`,
+    fileVersions: 'This is a file: its versions are not compared line by line. Choose a revision to see it as it was.',
   },
+  /** A folder's own address (`/s/:space/d/<folder>`). */
+  folder: { label: (name: string) => `Contents of ${name}` },
 };

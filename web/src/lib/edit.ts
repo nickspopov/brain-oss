@@ -1,5 +1,5 @@
 // Editing helpers: request_id for safe retries, conflict parsing,
-// unified diff markup, cache reset after a write.
+// the client-side diff, cache reset after a write.
 import type { QueryClient } from '@tanstack/react-query';
 import { createTwoFilesPatch } from 'diff';
 import { ApiError } from '../api/client';
@@ -85,28 +85,6 @@ export function conflictText(reason: string): string {
 /** A client-side "current → mine" diff: what my version will change in the current one. */
 export function diffTexts(fromLabel: string, from: string, toLabel: string, to: string): string {
   return createTwoFilesPatch(fromLabel, toLabel, from, to, undefined, undefined, { context: 3 });
-}
-
-export type DiffLineKind = 'add' | 'del' | 'hunk' | 'meta' | 'ctx';
-
-/** Unified diff lines with a kind for highlighting. Text stays text (no HTML). */
-export function diffLines(diff: string): { kind: DiffLineKind; text: string }[] {
-  const lines = diff.split('\n');
-  if (lines[lines.length - 1] === '') lines.pop();
-  return lines
-    .filter((l) => !l.startsWith('====='))
-    .map((text) => {
-      if (text.startsWith('+++') || text.startsWith('---') || text.startsWith('Index:') || text.startsWith('\\')) return { kind: 'meta', text };
-      if (text.startsWith('@@')) return { kind: 'hunk', text };
-      if (text.startsWith('+')) return { kind: 'add', text };
-      if (text.startsWith('-')) return { kind: 'del', text };
-      return { kind: 'ctx', text };
-    });
-}
-
-/** Whether the diff has changes (not just headers). */
-export function hasChanges(diff: string): boolean {
-  return diffLines(diff).some((l) => l.kind === 'add' || l.kind === 'del');
 }
 
 /** After a write: everything that shows the space's documents is refetched. */

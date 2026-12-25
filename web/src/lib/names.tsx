@@ -27,6 +27,30 @@ export function displayOf(directory: Iterable<Named> | undefined): DisplayOf {
  * the call fails, names stay handles.
  */
 export function useDisplayOf(): DisplayOf {
+  const dir = useDirectory();
+  return useMemo(() => displayOf(dir), [dir]);
+}
+
+/** Avatar props of a handle, so a principal looks the same on every screen; `kind` and `external` where the row carries them. */
+export function useAvatarOf() {
+  const dir = useDirectory();
+  const me = useSession().data;
+  return useMemo(() => {
+    const by = new Map((dir ?? []).map((p) => [p.name, p]));
+    return (handle: string, kind?: string, external?: boolean) => {
+      const p = by.get(handle);
+      return { id: handle, name: p?.display_name || handle, person: (p?.kind ?? kind ?? (handle === me?.name ? me.kind : undefined)) === 'human', ext: !!p?.external || !!external, off: !!p?.disabled };
+    };
+  }, [dir, me]);
+}
+
+interface DirectoryEntry extends Named {
+  kind?: string;
+  external?: unknown;
+  disabled?: boolean;
+}
+
+function useDirectory(): DirectoryEntry[] | undefined {
   const session = useSession().data;
   const isAdmin = session?.admin === true;
   const principals = useQuery({
@@ -43,8 +67,7 @@ export function useDisplayOf(): DisplayOf {
     retry: false,
     staleTime: 60_000,
   });
-  const dir = isAdmin ? principals.data : recipients.data;
-  return useMemo(() => displayOf(dir), [dir]);
+  return isAdmin ? principals.data : recipients.data;
 }
 
 /** A name in a sentence: the display name in bold, the handle as its tooltip when the two differ. */

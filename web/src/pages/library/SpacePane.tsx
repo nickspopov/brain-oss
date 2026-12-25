@@ -11,6 +11,7 @@ import { UploadForm } from '../../components/UploadForm';
 import { tx } from '../../i18n';
 import { invalidateSpace, pathProblem, requestIdFor } from '../../lib/edit';
 import { baseName } from '../../lib/format';
+import { useDisplayOf } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
@@ -45,6 +46,7 @@ export function SpacePane({
 }) {
   const space = info.slug;
   const [upload, setUpload] = useState(false);
+  const display = useDisplayOf();
   const activity = useQuery({ queryKey: ['activity', { space, pane: true }], queryFn: () => api.activity({ space, limit: 100 }), retry: false });
   const name = home ? tx.library.list.homeOf(home.name) : info.name;
   const now = Date.now();
@@ -56,10 +58,10 @@ export function SpacePane({
     for (const it of activity.data?.items ?? []) {
       if (seen.has(it.doc.id) || now - new Date(it.created_at).getTime() > MONTH) continue;
       seen.add(it.doc.id);
-      out.push({ id: it.doc.id, path: it.doc.path, title: it.doc.title, who: it.author.name, at: it.created_at });
+      out.push({ id: it.doc.id, path: it.doc.path, title: it.doc.title, who: display(it.author.name), at: it.created_at });
     }
     return out;
-  }, [activity.data, now]);
+  }, [activity.data, now, display]);
 
   // Dropped files go to the top of the space (the folder this pane shows), for callers who write directly.
   const droppable = (info.role === 'write' || info.role === 'admin') && !info.archived;
@@ -258,6 +260,7 @@ function UnsortedSection({ space, items }: { space: string; items: UnsortedItem[
 /** Everything in the space: the folder tree, or every document A–Z or newest first. */
 function Everything({ space, name }: { space: string; name: string }) {
   const [order, setOrder] = useState<Order>('folders');
+  const display = useDisplayOf();
   const flat = useQuery({
     queryKey: ['list', space, '', 'flat'],
     queryFn: () => api.list({ space, depth: 5, include_messages: false, limit: 500 }),
@@ -307,7 +310,7 @@ function Everything({ space, name }: { space: string; name: string }) {
                 title={d.title || baseName(d.path)}
                 path={d.path}
                 quiet={baseName(d.path) === 'AGENTS.md'}
-                meta={<span title={isoTitle(d.updated_at)}>{t.byWhen(d.author.name, shortWhen(d.updated_at))}</span>}
+                meta={<span title={isoTitle(d.updated_at)}>{t.byWhen(display(d.author.name), shortWhen(d.updated_at))}</span>}
               />
             ))}
           </Card>

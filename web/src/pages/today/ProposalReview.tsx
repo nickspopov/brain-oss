@@ -8,16 +8,20 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError, api } from '../../api/client';
 import type { ConflictCurrent, Proposal, ProposalGetOut, SessionPrincipal } from '../../api/types';
 import { tx } from '../../i18n';
-import { diffLines, hasChanges, invalidateSpace, requestIdFor } from '../../lib/edit';
-import { formatSize, formatTime } from '../../lib/format';
+import { invalidateSpace, requestIdFor } from '../../lib/edit';
+import { baseName, formatSize, formatTime } from '../../lib/format';
+import { splitFrontmatter } from '../../lib/frontmatter';
+import { useSpaceNames } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { useSession } from '../../session';
 import { AuthorLine } from '../../ui/AuthorLine';
 import { Banner } from '../../ui/Banner';
 import { Button } from '../../ui/Button';
 import { Card } from '../../ui/Card';
+import { DiffView } from '../../ui/InlineDiff';
 import { ErrorView, errorText, InlineError, Spinner } from '../../ui/InlineError';
 import { PageHead } from '../../ui/PageHead';
+import { Path } from '../../ui/Path';
 import { Pill, Pills } from '../../ui/Pill';
 import { Scroller } from '../../ui/Scroller';
 import { Select } from '../../ui/Select';
@@ -73,6 +77,7 @@ export function ProposalHistory() {
     setF(fromUrl);
   }
   const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
+  const spaceName = useSpaceNames();
   const set = (patch: Partial<typeof f>) => {
     const n = { ...f, ...patch };
     setF(n);
@@ -139,7 +144,9 @@ export function ProposalHistory() {
                   <Tag tone={STATUS_TONE[p.status]}>{STATUS_LABEL[p.status]}</Tag>
                   {p.human_required && <Tag tone="warn">{tp.humanOnly}</Tag>}
                   {p.base_rev === 0 && <Tag>{tx.common.newDocument}</Tag>}
-                  <span className="mono dim t1">{p.space}</span>
+                  <span className="dim t1" title={p.space}>
+                    {spaceName(p.space)}
+                  </span>
                 </span>
                 <span className="prop-path">{p.path}</span>
                 {p.message && <span className="prop-msg">{p.message}</span>}
@@ -184,21 +191,8 @@ export function ProposalPage() {
   return <ProposalReview key={id} data={q.data} me={session.data} />;
 }
 
-/** The unified diff in full, lines as they are (+/− kept in the text), inside a scrolling frame. */
-function FullDiff({ diff, label }: { diff: string; label: string }) {
-  if (!hasChanges(diff)) return <p className="today-empty">{tx.editor.noDifferences}</p>;
-  return (
-    <Scroller code>
-      <pre aria-label={label} className="prop-diff">
-        {diffLines(diff).map((l, i) => (
-          <div key={i} data-kind={l.kind} className={l.kind}>
-            {l.text || ' '}
-          </div>
-        ))}
-      </pre>
-    </Scroller>
-  );
-}
+/** The heading a text opens with: the title of a document that does not exist yet. */
+const headingOf = (text: string): string | undefined => /^\s*#[ \t]+(.+)/.exec(splitFrontmatter(text).body)?.[1]?.trim();
 
 export function ProposalReview({ data, me }: { data: ProposalGetOut; me: SessionPrincipal }) {
   const qc = useQueryClient();
@@ -210,14 +204,16 @@ export function ProposalReview({ data, me }: { data: ProposalGetOut; me: Session
   const open = p.status === 'open';
   const mine = p.author.name === me.name;
   const blocker = acceptBlocker(p, me);
-  useTopBar({ crumbs: [{ label: tx.today.title, to: routes.today({ only: 'proposals' }) }, { label: p.path }], back: routes.today({ only: 'proposals' }) }, [p.path]);
+  const spaceName = useSpaceNames();
 
-  // The document's head is needed to explicitly accept a stale proposal on top of it.
+  // The document's head: its title, and its revision to explicitly accept a stale proposal on top of it.
   const head = useQuery({
-    queryKey: ['read', p.space, p.doc_id ?? '', 'head', 'meta', 'proposal'],
+    queryKey: ['read', p.space, p.doc_id ?? '', 'head', 'meta', 'proposal', data.stale],
     queryFn: () => api.read({ id: p.doc_id!, format: 'meta' }),
-    enabled: open && data.stale && p.doc_id !== undefined,
+    enabled: p.doc_id !== undefined,
   });
+  const title = head.data?.doc.title || headingOf(data.content) || baseName(p.path);
+  useTopBar({ crumbs: [{ label: tx.today.title, to: routes.today({ only: 'proposals' }) }, { label: title }], back: routes.today({ only: 'proposals' }) }, [title]);
   const headRev = head.data?.doc.rev;
 
   const decide = useMutation({
@@ -262,17 +258,14 @@ export function ProposalReview({ data, me }: { data: ProposalGetOut; me: Session
           {p.base_rev === 0 ? <Tag>{tx.common.newDocument}</Tag> : <Tag>{tp.basedOn(p.base_rev)}</Tag>}
         </div>
         <h1 className="prop-title">
-          <Link to={routes.space(p.space)} className="mono dim">
-            {p.space}
-          </Link>{' '}
-          {p.doc_id ? (
-            <Link to={routes.doc(p.space, p.path)} className="link">
-              {p.path}
-            </Link>
-          ) : (
-            p.path
-          )}
+          {p.doc_id ? <Link to={routes.doc(p.space, p.path)}>{title}</Link> : title}
         </h1>
+        <div className="prop-where">
+          <Link to={routes.space(p.space)} className="link" title={p.space}>
+            {spaceName(p.space)}
+          </Link>
+          <Path path={p.path} />
+        </div>
         <div className="prop-meta">
           <AuthorLine author={p.author} trust />
           <time dateTime={p.created_at}>{formatTime(p.created_at)}</time>
@@ -296,7 +289,7 @@ export function ProposalReview({ data, me }: { data: ProposalGetOut; me: Session
         <h2 id="prop-diff" className="prop-h2">
           {p.doc_id ? tp.diffTitle : tp.newDocText}
         </h2>
-        {data.diff_truncated ? <p className="today-empty">{tp.diffTooBig}</p> : <FullDiff diff={data.diff} label={tp.diffLabel} />}
+        {data.diff_truncated ? <p className="today-empty">{tp.diffTooBig}</p> : <DiffView diff={data.diff} label={tp.diffLabel} />}
         <details>
           <summary className="prop-summary">{tp.fullText}</summary>
           <Scroller code>

@@ -101,6 +101,18 @@ export const routes = {
  * or `null` if the link is external (a scheme, `//`) or only an anchor. `/x` is from the space root.
  */
 export function resolveDocLink(fromPath: string, href: string): { path: string; hash: string } | null {
+  const r = resolveLink(fromPath, href);
+  return r && r.space === undefined ? { path: r.path, hash: r.hash } : null;
+}
+
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,62}$/;
+
+/**
+ * As resolveDocLink, but a relative link may also climb out of the space into a neighbouring one, as in an exported
+ * tree: `../../other-space/notes/x.md` from `notes/y.md` has `space: 'other-space'` (and an empty path for the space
+ * itself). Whether the reader can see that space is not known here: the address answers for itself.
+ */
+export function resolveLink(fromPath: string, href: string): { space?: string; path: string; hash: string } | null {
   if (href === '' || href.startsWith('#') || href.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(href)) return null;
   const hashAt = href.indexOf('#');
   const hash = hashAt === -1 ? '' : href.slice(hashAt);
@@ -115,13 +127,17 @@ export function resolveDocLink(fromPath: string, href: string): { path: string; 
   }
   const base = decoded.startsWith('/') ? [] : fromPath.split('/').slice(0, -1);
   const out = [...base];
+  let outside = false;
   for (const seg of decoded.split('/')) {
     if (seg === '' || seg === '.') continue;
     if (seg === '..') {
-      if (out.length === 0) return null;
-      out.pop();
+      if (out.length > 0) out.pop();
+      else if (outside || decoded.startsWith('/')) return null;
+      else outside = true;
     } else out.push(seg);
   }
   if (out.length === 0) return null;
-  return { path: out.join('/'), hash };
+  if (!outside) return { path: out.join('/'), hash };
+  const [space, ...rest] = out as [string, ...string[]];
+  return SLUG_RE.test(space) ? { space, path: rest.join('/'), hash } : null;
 }

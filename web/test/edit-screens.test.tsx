@@ -184,8 +184,8 @@ describe('editor', () => {
     expect(box.getByLabelText('My version').textContent).toBe('# Plan\n\nmine\n');
     expect(box.getByLabelText('Current version').textContent).toBe(current.content);
     const diff = box.getByLabelText('Difference between the current version and mine');
-    expect(within(diff).getByText('+mine')).toBeTruthy();
-    expect(within(diff).getByText('-theirs')).toBeTruthy();
+    expect(within(diff).getByText('mine').className).toBe('add');
+    expect(within(diff).getByText('theirs').className).toBe('del');
     // The buttons come before the long texts.
     const keep = box.getByRole('button', { name: 'Keep editing on top of revision 3' });
     expect(keep.compareDocumentPosition(diff) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -558,14 +558,14 @@ describe('history', () => {
     expect(list.getByText('→ to revision 1')).toBeTruthy();
     expect(list.getByText('revert')).toBeTruthy();
     // By default, the latest edit (2 → 3).
-    expect(await screen.findByText('+after 3')).toBeTruthy();
+    expect((await screen.findByText('after 3')).className).toBe('add');
     expect(s.of('diff')[0]!.input).toMatchObject({ space: 'handoff', path: 'notes/plan.md', from: 2, to: 3 });
 
     fireEvent.change(screen.getByLabelText('Revision A'), { target: { value: '1' } });
-    expect(await screen.findByText('-before 1')).toBeTruthy();
+    expect((await screen.findByText('before 1')).className).toBe('del');
     // Selecting a revision shows what it changed (was: its “What changed” button).
     fireEvent.click(list.getByRole('button', { name: /Revision 2\b/ }));
-    expect(await screen.findByText('+after 2')).toBeTruthy();
+    expect((await screen.findByText('after 2')).className).toBe('add');
 
     // The head has no restore; another revision restores after a confirmation (Restore it… → Revert to rev n).
     fireEvent.click(list.getByRole('button', { name: /Revision 3\b/ }));

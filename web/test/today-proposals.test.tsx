@@ -199,8 +199,9 @@ describe('proposal queue', () => {
     const s = server({ proposals: [proposal('P1')] });
     renderAt('/proposals/P1');
     const diff = await screen.findByLabelText('Difference between the current and the proposed version');
-    expect(within(diff).getByText('+new text')).toBeTruthy();
-    expect(within(diff).getByText('-old text')).toBeTruthy();
+    expect(within(diff).getByText('new text').className).toBe('add');
+    expect(within(diff).getByText('old text').className).toBe('del');
+    expect(diff.textContent).not.toMatch(/@@|---|\+\+\+/);
     fireEvent.change(screen.getByLabelText('Comment to the author'), { target: { value: 'thanks' } });
     fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
     expect(await screen.findByText('Accepted: revision 4.')).toBeTruthy();
@@ -273,6 +274,25 @@ describe('proposal queue', () => {
     renderAt('/proposals/P2');
     fireEvent.click(await screen.findByRole('button', { name: 'Accept' }));
     expect(await screen.findByText('Not enough permissions.')).toBeTruthy();
+  });
+
+  it('the document’s title leads, the space by name and the path come second; a new document is titled by its heading', async () => {
+    const read = () => ({ doc: { id: 'D', space: 'shared', path: 'notes/plan.md', title: 'The big plan', rev: 3, kind: 'text' } });
+    server({ proposals: [proposal('P1', { path: 'notes/plan.md' })], extra: { read } });
+    renderAt('/proposals/P1');
+    const title = await screen.findByRole('heading', { level: 1, name: 'The big plan' });
+    expect(within(title).getByRole('link').getAttribute('href')).toBe('/s/shared/d/notes/plan.md');
+    const head = within(title.parentElement!);
+    expect((await head.findByRole('link', { name: 'Shared' })).getAttribute('href')).toBe('/s/shared');
+    expect(head.getByTitle('notes/plan.md')).toBeTruthy();
+    cleanup();
+    const p = proposal('P2', { path: 'notes/fresh.md', base_rev: 0 });
+    delete p.doc_id;
+    server({ proposals: [p], extra: { proposal_get: () => ({ proposal: p, content: '---\ntags: [a]\n---\n\n# Fresh start\n\nText.\n', diff: '--- a\n+++ b\n@@ -0,0 +1,1 @@\n+# Fresh start\n', stale: false }) } });
+    renderAt('/proposals/P2');
+    const fresh = await screen.findByRole('heading', { level: 1, name: 'Fresh start' });
+    expect(within(fresh).queryByRole('link')).toBeNull();
+    expect(screen.getByText('There was no text before: everything below is new.')).toBeTruthy();
   });
 
   it('unknown proposal → “Not found.”', async () => {

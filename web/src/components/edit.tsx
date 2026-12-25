@@ -1,13 +1,14 @@
-// Shared editing elements: diff, write errors, the conflict screen, the write result. Styles: pages/read/read.css.
+// Shared editing elements: write errors, the conflict screen, the write result. Styles: pages/read/read.css.
 import '../pages/read/read.css';
 import { lazy, Suspense, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../api/client';
 import type { Proposal } from '../api/types';
-import { conflictText, diffLines, diffTexts, hasChanges, type Conflict } from '../lib/edit';
+import { conflictText, diffTexts, type Conflict } from '../lib/edit';
 import { formatSize, formatTime } from '../lib/format';
 import { useDisplayOf } from '../lib/names';
 import { routes } from '../lib/routes';
+import { DiffView } from '../ui/InlineDiff';
 import { AuthorLine, errorText } from './ui';
 import { tx } from '../i18n';
 
@@ -19,20 +20,6 @@ export function Editor(props: { value: string; onChange: (v: string) => void; la
     <Suspense fallback={<div className="cm-loading">{tx.editor.loading}</div>}>
       <LazyCodeEditor {...props} />
     </Suspense>
-  );
-}
-
-/** Line-by-line unified diff with highlighting. Text only: document content never becomes HTML. */
-export function DiffView({ diff, label }: { diff: string; label: string }) {
-  if (!hasChanges(diff)) return <p className="dim">{tx.editor.noDifferences}</p>;
-  return (
-    <pre aria-label={label} className="udiff">
-      {diffLines(diff).map((l, i) => (
-        <div key={i} data-kind={l.kind}>
-          {l.text || ' '}
-        </div>
-      ))}
-    </pre>
   );
 }
 

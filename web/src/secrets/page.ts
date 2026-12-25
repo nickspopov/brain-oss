@@ -51,7 +51,8 @@ export const text = {
   notInstalled: "The receiver installs it and confirms on its side; this page can't see that.",
   declined: 'Declined.',
   // The one answer for every not_found (expired, used, never existed, not yours): it reveals nothing to outsiders.
-  notAvailable: 'This request has expired or was already used. Ask the receiver for a new one.',
+  notAvailable: 'This link does not work any more: it expired, was used, or is wrong. Ask the agent for a new one.',
+  openBrain: 'Open Brain',
   expired: 'This request has expired.',
   signIn: 'Sign in to answer this request.',
   signInLink: 'Sign in',
@@ -131,6 +132,7 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
     root.replaceChildren(el('main', { class: 'sp' }, ...children));
   };
   const notice = (msg: string) => show(el('p', { class: 'sp-notice', role: 'status' }, msg));
+  const gone = () => show(el('p', { class: 'sp-notice', role: 'status' }, text.notAvailable), el('a', { class: 'sp-btn', href: '/' }, text.openBrain));
   const signIn = (id: string) =>
     show(el('p', { class: 'sp-notice' }, text.signIn), el('a', { class: 'sp-btn sp-primary', href: `/login?next=${encodeURIComponent(`/secrets/${id}`)}` }, text.signInLink));
   /** Errors that end the page: no session, or a channel the caller may not (or no longer) answer. */
@@ -139,19 +141,19 @@ export async function mount(root: HTMLElement, deps: Deps): Promise<void> {
     if (!auth && r.code !== 'not_found') return false;
     clear(true);
     if (auth) signIn(id);
-    else notice(text.notAvailable);
+    else gone();
     return true;
   };
 
   const id = deps.channelId;
-  if (id === null) return notice(text.notAvailable);
+  if (id === null) return gone();
   const first = await deps.call<ChannelView>('secret_get', { channel_id: id });
   if (!first.ok) {
-    if (!fatal(first, id)) notice(text.notAvailable);
+    if (!fatal(first, id)) gone();
     return;
   }
   const ch = first.result;
-  if (ch.role !== 'sender') return notice(text.notAvailable);
+  if (ch.role !== 'sender') return gone();
   const expiresAt = Date.parse(ch.expires_at);
   const r = ch.receiver;
 

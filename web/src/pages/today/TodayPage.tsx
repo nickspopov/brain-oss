@@ -5,7 +5,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { api } from '../../api/client';
 import type { SessionPrincipal } from '../../api/types';
 import {
   browserTz,
@@ -23,6 +22,7 @@ import {
   type DigestOut,
 } from '../../api/today';
 import { tx } from '../../i18n';
+import { useSpaceNames } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { InlineError } from '../../ui/InlineError';
 import { PageHead } from '../../ui/PageHead';
@@ -65,9 +65,7 @@ export function TodayPage({ principal }: { principal: SessionPrincipal }) {
   const waitingIds = useMemo(() => new Set(items.flatMap((i) => [i.id, ...(i.proposal?.doc_id ? [i.proposal.doc_id] : [])])), [items]);
   const quiet = first !== undefined && first.counts.total === 0 && !only;
 
-  const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
-  const names = useMemo(() => new Map((spaces.data?.spaces ?? []).map((s) => [s.slug, s.name])), [spaces.data]);
-  const spaceName = (slug: string) => names.get(slug) ?? slug;
+  const spaceName = useSpaceNames();
 
   // Events: digest (1.22) or the existing activity, grouped here. The rail's Changed documents always use activity.
   const sinceT = Math.max(first?.visit.prev_visit_at ?? 0, now - 7 * DAY_MS);
