@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { SYNTAX } from '../src/components/CodeEditor';
 
 type Rgba = [number, number, number, number];
 type Theme = 'light' | 'dark';
@@ -133,6 +134,23 @@ describe('design tokens: contrast (WCAG 2.x)', () => {
     expect(decls.get('--shadow-field')).toBe('0 0 0 1px var(--line-field)');
     const hairline = new Map(decls).set('--line-field', decls.get('--line')!);
     expect(failures(hairline).filter((l) => l.includes('--line-field'))).toHaveLength(SURFACES.length * THEMES.length);
+  });
+
+  it('editor syntax colours are tokens and readable on the text, the active line and the selection (4.5)', () => {
+    const colours = SYNTAX.flatMap((s) => ('color' in s ? [s.color] : []));
+    expect(colours.length).toBeGreaterThan(0);
+    const low: string[] = [];
+    for (const v of colours) {
+      const name = /^var\((--[\w-]+)\)$/.exec(v!)![1]!;
+      for (const t of THEMES) {
+        const page = colour(decls, '--bg-raised', t);
+        for (const bg of [page, ...['--fill-hover', '--fill-accent'].map((f) => over(colour(decls, f, t), page))]) {
+          const c = contrast(colour(decls, name, t), bg);
+          if (c < 4.5) low.push(`${t} ${name} on ${bg.map(Math.round).join(',')}: ${c.toFixed(2)}`);
+        }
+      }
+    }
+    expect(low).toEqual([]);
   });
 
   it('the checker is strict: the mock values before the §3.2 amendments fail exactly the three status-on-tint pairs', () => {

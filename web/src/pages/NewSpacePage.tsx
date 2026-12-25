@@ -33,7 +33,7 @@ export function NewSpacePage() {
   const effective = slug ?? slugOf(name);
   const create = useAdminMutation(
     (i: { slug: string } & SpaceSettingsInput & { request_id: string }) => admin.spaceCreate(i),
-    (out) => navigate(routes.spaceMembers(out.space.slug), { state: { notice: tx.spacesAdmin.created(out.space.slug) } }),
+    (out) => navigate(routes.spaceMembers(out.space.slug), { state: { notice: tx.spacesAdmin.created(out.space.name) } }),
   );
   const submit = (e: FormEvent) => {
     e.preventDefault();

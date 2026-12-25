@@ -1,12 +1,14 @@
 // Document editor: CodeMirror 6 with a preview, saving with `expected_rev`,
 // the conflict screen. The same screen creates a new document (`expected_rev: 0`).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useBlocker, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../api/client';
 import type { WriteOut } from '../api/types';
-import { BTN, BTN_PRIMARY, ConflictView, Editor, ProposedNote, WriteError } from '../components/edit';
+import { BTN, BTN_DANGER, BTN_PRIMARY, ConflictView, Editor, ProposedNote, WriteError } from '../components/edit';
 import { Markdown } from '../components/Markdown';
+import { Banner } from '../ui/Banner';
+import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { NotFound } from '../ui/InlineError';
 import { Skeleton } from '../ui/Skeleton';
 import { useTopBar } from '../ui/TopBar';
@@ -14,7 +16,10 @@ import { baseName } from '../lib/format';
 import { docCrumbs } from './read/ReadPage';
 import '../pages/read/read.css';
 import { asConflict, folderOf, invalidateSpace, joinPath, pathProblem, requestIdFor, type Conflict } from '../lib/edit';
+import { draftKept, draftsOf, dropDraft, flushDrafts, keepDraft, newDraftKey, type StoredDraft } from '../lib/drafts';
 import { formatSize } from '../lib/format';
+import { useSpaceNames } from '../lib/names';
+import { whenWithClock } from '../lib/time';
 import { fileLink, uploadNew } from '../lib/upload';
 import { errorText } from '../ui/InlineError';
 import { useMaxFileBytes } from './library/DropUpload';
@@ -24,11 +29,13 @@ import { useSession } from '../session';
 import { UI_MAX_BYTES } from './DocPage';
 import { tx } from '../i18n';
 
-interface Draft {
+interface Edit {
   text: string;
   /** The revision the edit started from; 0 means a new document. */
   baseRev: number;
 }
+
+const APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
 
 /** Editing an existing document: `/s/{space}/edit/{path…}`. */
 export function EditPage() {
@@ -49,7 +56,8 @@ export function EditPage() {
   const title = q.data ? q.data.doc.title || baseName(q.data.doc.path) : baseName(path);
   useTopBar({ crumbs: docCrumbs(space, spaceName, path, title, tx.shell.edit), title: tx.shell.edit, back: routes.doc(space, path) }, [space, path, title, spaceName]);
   if (q.isPending) return <Skeleton rows={6} label={tx.common.loading} />;
-  if (q.isError) return <NotFound />;
+  // Only a failed first load: a failed refetch must not take the editor and its text away.
+  if (!q.data) return <NotFound />;
   const { doc } = q.data;
   if (doc.kind !== 'text') {
     return <Refusal space={space} path={path} text={tx.editPage.isFile} />;
@@ -61,6 +69,7 @@ export function EditPage() {
     <EditorScreen
       key={`${space}/${path}`}
       space={space}
+      target={doc.id}
       initialPath={path}
       initial={{ text: q.data.content ?? '', baseRev: doc.rev }}
       markdown={doc.mime === 'text/markdown'}
@@ -77,7 +86,7 @@ export function NewDocPage() {
   // For a folder the path field starts with "folder/"; a ready path is filled in as is.
   const folderPath = joinPath(folder, '');
   const initialPath = search.get('path') ?? (folderPath ? `${folderPath}/` : '');
-  return <EditorScreen key={`${space}/new/${initialPath}`} space={space} initialPath={initialPath} initial={{ text: '', baseRev: 0 }} creating />;
+  return <EditorScreen key={`${space}/new/${initialPath}`} space={space} target={`new:${space}`} initialPath={initialPath} initial={{ text: '', baseRev: 0 }} creating />;
 }
 
 function Refusal({ space, path, text }: { space: string; path: string; text: string }) {
@@ -95,6 +104,7 @@ function Refusal({ space, path, text }: { space: string; path: string; text: str
 
 function EditorScreen({
   space,
+  target,
   initialPath,
   initial,
   creating = false,
@@ -103,7 +113,9 @@ function EditorScreen({
 }: {
   space: string;
   initialPath: string;
-  initial: Draft;
+  initial: Edit;
+  /** What a kept draft belongs to: the document's id, or `new:<space>`. */
+  target: string;
   creating?: boolean;
   markdown?: boolean;
   /** What a write of this document by the caller does (`read.write_route`); unknown for a new document. */
@@ -113,7 +125,7 @@ function EditorScreen({
   const navigate = useNavigate();
   const session = useSession();
   const [path, setPath] = useState(initialPath);
-  const [draft, setDraft] = useState<Draft>(initial);
+  const [draft, setDraft] = useState<Edit>(initial);
   const [saved, setSaved] = useState(initial.text);
   const [message, setMessage] = useState('');
   const [tab, setTab] = useState<'text' | 'preview'>('text');
@@ -121,53 +133,114 @@ function EditorScreen({
   const [proposed, setProposed] = useState<WriteOut['proposal'] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const idFor = useMemo(() => requestIdFor(), []);
-  const dirty = draft.text !== saved || (creating && draft.text !== '');
+  const dirty = draft.text !== saved;
   const isMarkdown = markdown ?? /\.md$/i.test(path);
   const files = useFileDrop(space, path, writeRoute);
 
-  // An unsaved edit isn't lost when the tab is closed.
+  const spaceName = useSpaceNames()(space);
+  const notices = useRef<HTMLDivElement>(null);
+  useKeyboardFit();
+
+  // The text is kept in this browser while it is unsaved; what earlier sessions left behind is offered, never applied.
+  const [owner] = useState(session.data?.name ?? '');
+  const [slot, setSlot] = useState(() => newDraftKey(owner, target));
+  const [offers, setOffers] = useState<StoredDraft[]>(() =>
+    draftsOf(owner, target).filter((d) => d.text !== initial.text && (!creating || initialPath === '' || initialPath.endsWith('/') || d.path === initialPath)),
+  );
+  useEffect(() => {
+    if (dirty) keepDraft(slot, { ...draft, path, at: Date.now() });
+    else dropDraft(slot);
+  }, [dirty, draft, path, slot]);
+  const offer = offers[0];
+  const restore = (d: StoredDraft) => {
+    // Text typed before the click stays in its own slot and is offered in turn.
+    setOffers([...(dirty ? [{ ...draft, path, at: Date.now(), key: slot }] : []), ...offers.filter((o) => o !== d)]);
+    setSlot(d.key);
+    setDraft({ text: d.text, baseRev: d.baseRev });
+    if (creating) setPath(d.path);
+  };
+
+  // Closing the tab: the browser's own question. Leaving inside the app: ours.
   useEffect(() => {
     if (!dirty) return;
     const h = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener('beforeunload', h);
     return () => window.removeEventListener('beforeunload', h);
   }, [dirty]);
+  /** Leaving is settled (saved, or the user said so); the guard stays registered until the next screen has rendered. */
+  const done = useRef(false);
+  const blocker = useBlocker(({ currentLocation: from, nextLocation: to }) => {
+    const block = dirty && !done.current && to.pathname !== routes.login() && from.pathname + from.search !== to.pathname + to.search;
+    if (block) flushDrafts();
+    return block;
+  });
+  /** What the running save compares with when it returns: the user may have typed on, or left. */
+  const latest = useRef({ text: draft.text, blocker, mounted: true });
+  latest.current = { ...latest.current, text: draft.text, blocker };
+  useEffect(() => {
+    latest.current.mounted = true;
+    return () => void (latest.current.mounted = false);
+  }, []);
+  const stay = () => latest.current.blocker.reset?.();
 
   const save = useMutation({
-    mutationFn: (opts: { allowSecret?: boolean }) => {
+    mutationFn: ({ text, allowSecret }: { text: string; allowSecret: boolean }) => {
       const input = {
         space,
         path,
-        content: draft.text,
+        content: text,
         expected_rev: draft.baseRev,
         message: message.trim() || (creating ? tx.editPage.createMessage(path) : tx.editPage.editMessage(path)),
-        ...(opts.allowSecret ? { allow_secret: true } : {}),
+        ...(allowSecret ? { allow_secret: true } : {}),
       };
       return idFor.run(input, (request_id) => api.write({ ...input, request_id }));
     },
-    onSuccess: async (res) => {
+    onSuccess: async (res, { text }) => {
       setConflict(null);
       await invalidateSpace(qc, space);
-      if (res.status === 'proposed' && res.proposal) {
-        setSaved(draft.text);
-        setProposed(res.proposal);
-        return;
-      }
-      setSaved(draft.text);
+      setSaved(text);
+      const typedOn = latest.current.text !== text;
+      if (!typedOn) dropDraft(slot);
+      if (!latest.current.mounted) return;
+      const proposal = res.status === 'proposed' ? res.proposal : undefined;
+      if (proposal) setProposed(proposal);
+      else if (typedOn) setDraft((d) => ({ ...d, baseRev: res.doc?.rev ?? d.baseRev }));
+      if (proposal || typedOn) return stay();
+      done.current = true;
+      if (latest.current.blocker.state === 'blocked') return latest.current.blocker.proceed();
       const to = res.doc?.path ?? path;
       navigate(routes.doc(space, to), { state: { notice: res.unchanged ? tx.editPage.unchanged : tx.editPage.saved(res.doc?.rev ?? '') } });
     },
-    onError: (err) => setConflict(asConflict(err)),
+    onError: (err) => {
+      setConflict(asConflict(err));
+      stay();
+    },
   });
 
   const submit = (allowSecret = false) => {
-    if (save.isPending) return;
+    if (save.isPending || conflict) return;
     const p = pathProblem(path);
     setProblem(p);
-    if (p) return;
+    if (p) return stay();
     setProposed(null);
-    save.mutate({ allowSecret });
+    save.mutate({ text: draft.text, allowSecret });
   };
+
+  // ⌘S / Ctrl+S from anywhere on the page; inside the text CodeMirror has already handled it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 's') return;
+      e.preventDefault();
+      submit();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // Save is pressed anywhere in a long text; its answer is at the top.
+  useEffect(() => {
+    if (problem || conflict || save.isError || proposed) notices.current?.scrollIntoView?.({ block: 'start' });
+  }, [problem, conflict, save.isError, proposed]);
 
   const secretBypass =
     save.error instanceof ApiError && save.error.code === 'secret_detected' && session.data?.kind === 'human' && session.data.role === 'superadmin';
@@ -180,12 +253,58 @@ function EditorScreen({
         <h1 className="display">{creating ? tx.editPage.newDocument : tx.editPage.edit}</h1>
         {!creating && <span className="state mono">{path}</span>}
         {!creating && <span className="state">{tx.editPage.fromRevision(draft.baseRev)}</span>}
-        {dirty && <span className="state warn-t">{tx.editPage.unsaved}</span>}
       </header>
+
+      <form
+        className="edit-bar"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <input
+          aria-label={tx.editPage.revisionMessage}
+          className="inp"
+          value={message}
+          onChange={(e) => setMessage(e.target.value)}
+          maxLength={500}
+          placeholder={creating ? tx.editPage.createPlaceholder : tx.editPage.editPlaceholder}
+        />
+        <span role="status" className={dirty && !save.isPending ? 'state warn-t' : 'state'}>
+          {save.isPending ? tx.common.saving : dirty ? tx.editPage.unsaved : creating ? '' : tx.editPage.savedState}
+        </span>
+        <span className="kbd" aria-hidden="true">
+          {tx.editPage.saveKeys(APPLE)}
+        </span>
+        <Link to={backTo} className={BTN}>
+          {tx.common.close}
+        </Link>
+        <button type="submit" className={BTN_PRIMARY} disabled={save.isPending || conflict !== null}>
+          {tx.common.save}
+        </button>
+      </form>
+
+      {offer && (
+        <Banner
+          action={
+            <span className="row">
+              <button type="button" className={BTN_PRIMARY} onClick={() => restore(offer)}>
+                {tx.editPage.restore}
+              </button>
+              <button type="button" className={BTN} onClick={() => (dropDraft(offer.key), setOffers(offers.slice(1)))}>
+                {tx.editPage.discard}
+              </button>
+            </span>
+          }
+        >
+          {creating && offer.path ? tx.editPage.restorePathText(offer.path, whenWithClock(offer.at)) : tx.editPage.restoreText(whenWithClock(offer.at))}
+          {offer.baseRev < initial.baseRev && ` ${tx.editPage.draftBehind(offer.baseRev, initial.baseRev)}`}
+        </Banner>
+      )}
 
       {creating && (
         <label className="path-f">
-          <span>{tx.editPage.pathIn(space)}</span>
+          <span title={spaceName === space ? undefined : space}>{tx.editPage.pathIn(spaceName)}</span>
           <input
             value={path}
             onChange={(e) => setPath(e.target.value)}
@@ -195,44 +314,45 @@ function EditorScreen({
           />
         </label>
       )}
-      {problem && (
-        <p role="alert" className="warn-line">
-          {problem}
-        </p>
-      )}
-
-      {conflict ? (
-        <ConflictView
-          conflict={conflict}
-          mine={draft.text}
-          docPath={routes.doc(space, path)}
-          onKeepMine={conflict.current ? () => (setDraft((d) => ({ ...d, baseRev: conflict.current!.rev })), setConflict(null), save.reset()) : undefined}
-          onTakeCurrent={
-            conflict.current?.content !== undefined
-              ? () => {
-                  const cur = conflict.current!;
-                  setDraft({ text: cur.content!, baseRev: cur.rev });
-                  setSaved(cur.content!);
-                  setConflict(null);
-                  save.reset();
-                }
-              : undefined
-          }
-          onCancel={() => (setConflict(null), save.reset())}
-        />
-      ) : (
-        save.isError && (
-          <div className="panelbox">
-            <WriteError error={save.error} />
-            {secretBypass && (
-              <button type="button" className={BTN} onClick={() => submit(true)}>
-                {tx.editPage.notSecret}
-              </button>
-            )}
-          </div>
-        )
-      )}
-      {proposed && <ProposedNote proposal={proposed} />}
+      <div ref={notices} className="notices">
+        {problem && (
+          <p role="alert" className="warn-line">
+            {problem}
+          </p>
+        )}
+        {conflict ? (
+          <ConflictView
+            conflict={conflict}
+            mine={draft.text}
+            docPath={routes.doc(space, path)}
+            onKeepMine={conflict.current ? () => (setDraft((d) => ({ ...d, baseRev: conflict.current!.rev })), setConflict(null), save.reset()) : undefined}
+            onTakeCurrent={
+              conflict.current?.content !== undefined
+                ? () => {
+                    const cur = conflict.current!;
+                    setDraft({ text: cur.content!, baseRev: cur.rev });
+                    setSaved(cur.content!);
+                    setConflict(null);
+                    save.reset();
+                  }
+                : undefined
+            }
+            onCancel={() => (setConflict(null), save.reset())}
+          />
+        ) : (
+          save.isError && (
+            <div className="panelbox">
+              <WriteError error={save.error} />
+              {secretBypass && (
+                <button type="button" className={BTN} onClick={() => submit(true)}>
+                  {tx.editPage.notSecret}
+                </button>
+              )}
+            </div>
+          )
+        )}
+        {proposed && <ProposedNote proposal={proposed} />}
+      </div>
 
       <div role="tablist" aria-label={tx.editPage.view} className="seg edit-tabs">
         {(['text', 'preview'] as const).map((t) => (
@@ -265,31 +385,59 @@ function EditorScreen({
         ))}
       </div>
 
-      <form
-        className="msg"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit();
-        }}
-      >
-        <label className="field">
-          <span className="sr-only">{tx.editPage.revisionMessage}</span>
-          <input
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            maxLength={500}
-            placeholder={creating ? tx.editPage.createPlaceholder : tx.editPage.editPlaceholder}
-          />
-        </label>
-        <button type="submit" className={BTN_PRIMARY} disabled={save.isPending || conflict !== null}>
-          {save.isPending ? tx.common.saving : tx.common.save}
-        </button>
-        <Link to={backTo} className={BTN}>
-          {dirty ? tx.editPage.discard : tx.common.close}
-        </Link>
-      </form>
+      {blocker.state === 'blocked' && (
+        <ConfirmDialog
+          title={tx.editPage.leaveTitle}
+          onCancel={stay}
+          actions={
+            <>
+              <button type="button" className={BTN} onClick={stay}>
+                {tx.editPage.stay}
+              </button>
+              {!conflict && (
+                <button type="button" className={BTN_PRIMARY} disabled={save.isPending} onClick={() => submit()}>
+                  {save.isPending ? tx.common.saving : tx.editPage.saveAndLeave}
+                </button>
+              )}
+              <button type="button" className={BTN_DANGER} onClick={() => ((done.current = true), blocker.proceed())}>
+                {tx.editPage.leave}
+              </button>
+            </>
+          }
+        >
+          {draftKept(slot) ? tx.editPage.leaveKept : tx.editPage.leaveLost}
+        </ConfirmDialog>
+      )}
     </div>
   );
+}
+
+/**
+ * The on-screen keyboard lies over the page without resizing it, and the browser then moves the page to show the
+ * cursor, which would take the action bar off the screen. While it is open the shell is as tall as what is visible
+ * (read.css, `data-kb`).
+ */
+function useKeyboardFit() {
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const root = document.documentElement;
+    const fit = () => {
+      const open = vv.scale === 1 && vv.height < root.clientHeight * 0.8;
+      root.toggleAttribute('data-kb', open);
+      root.style.setProperty('--kb-visible', `${vv.height}px`);
+      if (open) window.scrollTo(0, 0);
+    };
+    fit();
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    return () => {
+      vv.removeEventListener('resize', fit);
+      vv.removeEventListener('scroll', fit);
+      root.removeAttribute('data-kb');
+      root.style.removeProperty('--kb-visible');
+    };
+  }, []);
 }
 
 /**

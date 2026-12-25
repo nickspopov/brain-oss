@@ -35,6 +35,16 @@ describe('CodeEditor (CodeMirror 6)', () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
+  it('Markdown markers take their colour from the tokens, not from CodeMirror’s fixed light-page colours', () => {
+    const { container } = render(<CodeEditor value={'## Heading\n\n- item `code` https://example.com'} onChange={() => {}} label="t" />);
+    const css = [...document.styleSheets, ...(document.adoptedStyleSheets ?? [])].flatMap((s) => [...s.cssRules].map((r) => r.cssText)).join('\n');
+    const coloursOf = (text: string) => {
+      const span = [...container.querySelectorAll('.cm-line span')].find((e) => e.childElementCount === 0 && e.textContent === text)!;
+      return [...span.classList].flatMap((c) => [...css.matchAll(new RegExp(`\\.${c} \\{[^}]*?\\bcolor: ([^;]+);`, 'g'))].map((m) => m[1]));
+    };
+    for (const marker of ['##', '-', '`']) expect(coloursOf(marker)).toEqual(['var(--text-2)']);
+  });
+
   it('pasted files go to onFiles, the paste itself inserts nothing, and the resolved text lands at the cursor', async () => {
     const onChange = vi.fn();
     let resolve: (t: string) => void = () => {};

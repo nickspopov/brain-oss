@@ -318,6 +318,10 @@ svg.i.lg{width:var(--icon-lg);height:var(--icon-lg)}
 .toc .ref .ti{display:block;color:var(--text);font-weight:500}
 .toc .ref .me{display:block;font:var(--t-small);color:var(--text-3)}
 .toc .ref svg{margin-top:1px;color:var(--text-3)}
+.confirm{max-width:min(var(--form-w),calc(100vw - 2*var(--s4)));margin:auto;padding:var(--s5);border:0;border-radius:var(--r-lg);background:var(--bg-overlay);color:var(--text);box-shadow:var(--shadow-pop);font:var(--t-body)}
+.confirm::backdrop{background:var(--scrim)}
+.confirm h2{font:var(--t-title);margin-bottom:var(--s2)}
+.confirm .row{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s2);margin-top:var(--s5)}
 .banner{display:flex;align-items:center;gap:var(--s3);padding:var(--gap-row) var(--s4);border-radius:var(--r-md);background:var(--fill-accent);color:var(--text);font:var(--t-ui);margin-top:var(--s5);flex-wrap:wrap}
 .banner p{flex:1 1 var(--flex-min);min-width:0}
 .banner .btn{margin-left:auto}
