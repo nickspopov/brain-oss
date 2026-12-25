@@ -216,6 +216,7 @@ export const en = {
 
   markdown: {
     image: (alt: string) => `[image${alt ? `: ${alt}` : ''}]`,
+    callout: { note: 'Note', tip: 'Tip', important: 'Important', warning: 'Warning', caution: 'Caution' },
   },
 
   // Uploaded files shown in the page (Read, /view, markdown embeds) and uploads by drag-and-drop or paste.
