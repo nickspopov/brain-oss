@@ -3,7 +3,7 @@
 import { Link } from 'react-router';
 import type { ChangedDoc, DigestEvent } from '../../api/today';
 import { tx } from '../../i18n';
-import { useDisplayOf } from '../../lib/names';
+import { useAvatarOf, useDisplayOf } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { ActivityRow } from '../../ui/ActivityRow';
 import { Avatar } from '../../ui/Avatar';
@@ -65,7 +65,7 @@ export function ChangedDocuments({ block, now, spaceName }: { block: Block<Chang
 }
 
 export function AgentActivity({ block, now, spaceName }: { block: Block<DigestEvent[]>; now: number; spaceName: (s: string) => string }) {
-  const display = useDisplayOf();
+  const avatarOf = useAvatarOf();
   const rows = block.data?.slice(0, AGENTS_MAX) ?? [];
   const more = (block.data?.length ?? 0) - rows.length;
   return (
@@ -80,7 +80,7 @@ export function AgentActivity({ block, now, spaceName }: { block: Block<DigestEv
       ) : (
         <ul>
           {rows.map((e) => (
-            <ActivityRow key={e.id} avatar={<Avatar id={e.actor.name} name={display(e.actor.name)} ext={!!e.actor.external} />} meta={`${activityWhen(e.last_at, now)} · ${spaceName(e.space)}`}>
+            <ActivityRow key={e.id} avatar={<Avatar {...avatarOf(e.actor.name, e.actor.kind, e.actor.external)} />} meta={`${activityWhen(e.last_at, now)} · ${spaceName(e.space)}`}>
               <Sentence e={e} spaceName={spaceName} />
             </ActivityRow>
           ))}

@@ -5,7 +5,7 @@ import { Link } from 'react-router';
 import type { DigestEvent, DigestObject, DigestOut } from '../../api/today';
 import { tx } from '../../i18n';
 import { noteText } from '../../lib/events';
-import { PersonName, useDisplayOf, type DisplayOf } from '../../lib/names';
+import { PersonName, useAvatarOf, useDisplayOf, type DisplayOf } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { Avatar } from '../../ui/Avatar';
 import { DigestDay, DigestEvent as Ev } from '../../ui/Digest';
@@ -27,10 +27,25 @@ function Obj({ o }: { o: DigestObject }) {
   return to ? <Link to={to}>{o.title}</Link> : <b>{o.title}</b>;
 }
 
+/**
+ * What a sentence names: a conversation's messages all carry its title, with or without "Re:", so it is named once (the
+ * newest message leads there) and the note below counts the messages.
+ */
+export function namedObjects(e: DigestEvent): { objects: DigestObject[]; more: number } {
+  if (e.verb !== 'mail.thread') return { objects: e.objects, more: e.objects_more };
+  const seen = new Map<string, DigestObject>();
+  for (const o of e.objects) {
+    const title = o.title.replace(/^(?:\s*re:\s*)+/i, '');
+    if (!seen.has(title.toLowerCase())) seen.set(title.toLowerCase(), { ...o, title });
+  }
+  return { objects: [...seen.values()], more: 0 };
+}
+
 /** One event as a sentence: "**Ops** edited **Backlog** 3 times in Hive." (the actor by display name, handle as tooltip) */
 export function Sentence({ e, spaceName }: { e: DigestEvent; spaceName: (slug: string) => string }) {
   const display = useDisplayOf();
-  const objs = e.objects.map((o, i) => (
+  const { objects, more } = namedObjects(e);
+  const objs = objects.map((o, i) => (
     <span key={o.id}>
       {i > 0 && ', '}
       <Obj o={o} />
@@ -40,7 +55,7 @@ export function Sentence({ e, spaceName }: { e: DigestEvent; spaceName: (slug: s
   return (
     <>
       <PersonName handle={e.actor.name} display={display(e.actor.name)} /> {t.verb[e.verb] ?? e.verb} {objs}
-      {e.objects_more > 0 && t.andMore(e.objects_more)}
+      {more > 0 && t.andMore(more)}
       {e.verb === 'doc.edited' && t.times(e.count)}
       {e.from_path && t.fromPath(e.from_path)}
       {where}.
@@ -48,7 +63,9 @@ export function Sentence({ e, spaceName }: { e: DigestEvent; spaceName: (slug: s
   );
 }
 
-const lead = (e: DigestEvent, display: DisplayOf) => <Avatar id={e.actor.name} name={display(e.actor.name)} size="m" person={e.actor.kind === 'human'} ext={!!e.actor.external} />;
+function Lead({ e }: { e: DigestEvent }) {
+  return <Avatar {...useAvatarOf()(e.actor.name, e.actor.kind, e.actor.external)} size="m" />;
+}
 
 /** Flagged first; otherwise the note in words (`noteText`: never the raw template arguments). */
 function noteOf(e: DigestEvent): ReactNode {
@@ -58,14 +75,14 @@ function noteOf(e: DigestEvent): ReactNode {
 
 /** A short phrase of an event for a folded line: "Ops edited Backlog 3 times". */
 function phrase(e: DigestEvent, display: DisplayOf): string {
-  return `${display(e.actor.name)} ${t.verb[e.verb] ?? e.verb} ${e.objects[0]?.title ?? ''}${e.verb === 'doc.edited' ? t.times(e.count) : ''}`.trim();
+  return `${display(e.actor.name)} ${t.verb[e.verb] ?? e.verb} ${namedObjects(e).objects[0]?.title ?? ''}${e.verb === 'doc.edited' ? t.times(e.count) : ''}`.trim();
 }
 
 /**
  * A folded line (`.ev.folded`, the look of DigestFolded): "3 already above · …" or "4 routine events · …"; a click
  * expands the events in place. Own component because DigestFolded's fixed label does not take the singular.
  */
-function Folded({ label, summary, events, spaceName, now, display }: { label: string; summary: string; events: DigestEvent[]; spaceName: (s: string) => string; now: number; display: DisplayOf }) {
+function Folded({ label, summary, events, spaceName }: { label: string; summary: string; events: DigestEvent[]; spaceName: (s: string) => string }) {
   const [open, setOpen] = useState(false);
   return (
     <li>
@@ -78,14 +95,14 @@ function Folded({ label, summary, events, spaceName, now, display }: { label: st
           <b>{label}</b> · {summary}
         </p>
       </button>
-      {open && <ul>{events.map((e) => row(e, spaceName, now, display))}</ul>}
+      {open && <ul>{events.map((e) => row(e, spaceName))}</ul>}
     </li>
   );
 }
 
-function row(e: DigestEvent, spaceName: (s: string) => string, _now: number, display: DisplayOf) {
+function row(e: DigestEvent, spaceName: (s: string) => string) {
   return (
-    <Ev key={e.id} time={clock(e.last_at)} timeTitle={iso(e.last_at)} lead={lead(e, display)} note={noteOf(e)} flag={e.flagged} routine={e.routine}>
+    <Ev key={e.id} time={clock(e.last_at)} timeTitle={iso(e.last_at)} lead={<Lead e={e} />} note={noteOf(e)} flag={e.flagged} routine={e.routine}>
       <Sentence e={e} spaceName={spaceName} />
     </Ev>
   );
@@ -114,10 +131,10 @@ export function SinceDays({ data, now, spaceName, waitingIds }: { data: DigestOu
         const groups = [...routine].sort((a, b) => b.count - a.count).slice(0, 2).map((e) => phrase(e, display));
         return (
           <DigestDay key={d.date} label={dayLabel(d.date, now)}>
-            {above.length > 0 && <Folded label={t.alreadyAbove(above.length)} summary={above.slice(0, 2).map((e) => phrase(e, display)).join('; ')} events={above} spaceName={spaceName} now={now} display={display} />}
-            {take.map((e) => row(e, spaceName, now, display))}
+            {above.length > 0 && <Folded label={t.alreadyAbove(above.length)} summary={above.slice(0, 2).map((e) => phrase(e, display)).join('; ')} events={above} spaceName={spaceName} />}
+            {take.map((e) => row(e, spaceName))}
             {routine.length > 0 && (
-              <Folded label={t.routineEvents(routine.reduce((n, e) => n + e.count, 0))} summary={groups.join(' · ')} events={routine} spaceName={spaceName} now={now} display={display} />
+              <Folded label={t.routineEvents(routine.reduce((n, e) => n + e.count, 0))} summary={groups.join(' · ')} events={routine} spaceName={spaceName} />
             )}
           </DigestDay>
         );
