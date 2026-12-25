@@ -4,10 +4,13 @@ import { Link, useNavigate } from 'react-router';
 import { api } from '../api/client';
 import type { SessionPrincipal } from '../api/types';
 import { tx } from '../i18n';
+import { draftsOf, dropDraftsOf } from '../lib/drafts';
 import { routes } from '../lib/routes';
 import { loadTheme, nextTheme, saveTheme, type ThemeChoice } from '../lib/theme';
 import { SESSION_KEY } from '../session';
 import { Avatar } from './Avatar';
+import { Button } from './Button';
+import { ConfirmDialog } from './ConfirmDialog';
 import { Menu, MENU_ITEM } from './Menu';
 
 /**
@@ -18,10 +21,18 @@ export function AccountMenu({ principal, compact = false }: { principal: Session
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [theme, setTheme] = useState<ThemeChoice>(loadTheme);
+  /** How many unsaved texts logging out would delete, while the owner is asked about them. */
+  const [unsaved, setUnsaved] = useState(0);
+  const askLogout = () => {
+    const n = draftsOf(principal.name).length;
+    if (n > 0) setUnsaved(n);
+    else void logout();
+  };
   const logout = async () => {
     try {
       await api.logout();
     } finally {
+      dropDraftsOf(principal.name);
       qc.clear();
       qc.setQueryData(SESSION_KEY, null);
       navigate(routes.login());
@@ -32,7 +43,7 @@ export function AccountMenu({ principal, compact = false }: { principal: Session
     saveTheme(t);
     setTheme(t);
   };
-  return (
+  const menu = (
     <Menu
       label={tx.shell.accountMenu}
       named
@@ -67,11 +78,32 @@ export function AccountMenu({ principal, compact = false }: { principal: Session
           <button role="menuitem" type="button" className={MENU_ITEM} onClick={toggleTheme}>
             {tx.shell.theme[theme]}
           </button>
-          <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => void logout()}>
+          <button role="menuitem" type="button" className={MENU_ITEM} onClick={() => (close(), askLogout())}>
             {tx.shell.logout}
           </button>
         </>
       )}
     </Menu>
+  );
+  return (
+    <>
+      {menu}
+      {unsaved > 0 && (
+        <ConfirmDialog
+          title={tx.shell.logoutUnsaved}
+          onCancel={() => setUnsaved(0)}
+          actions={
+            <>
+              <Button onClick={() => setUnsaved(0)}>{tx.shell.stay}</Button>
+              <Button variant="danger" onClick={() => void logout()}>
+                {tx.shell.logoutAnyway}
+              </Button>
+            </>
+          }
+        >
+          {tx.shell.logoutUnsavedText(unsaved)}
+        </ConfirmDialog>
+      )}
+    </>
   );
 }

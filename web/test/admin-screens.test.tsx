@@ -4,7 +4,7 @@
 // "Brain administrator" checkbox, External by Manager, legacy cards; groups; old links redirect.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { createMemoryRouter, MemoryRouter, RouterProvider, useLocation } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setFetch } from '../src/api/client';
 import type { AdminGrant, AdminGroup, AdminPrincipal, AdminSpace, AdminToken, AuditEntry, LegacyCard, Role } from '../src/api/types';
@@ -324,9 +324,7 @@ function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-      </MemoryRouter>
+      <RouterProvider router={createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: [path] })} />
     </QueryClientProvider>,
   );
 }
@@ -381,7 +379,7 @@ describe('spaces: New space → Members → Settings', () => {
     expect((within(form).getByLabelText('Address (slug)') as HTMLInputElement).value).toBe('proj-x');
     change(within(form).getByLabelText('Description'), 'An isolated project');
     fireEvent.click(within(form).getByRole('button', { name: 'Create space' }));
-    expect(await screen.findByText(/Space proj-x created/)).toBeTruthy();
+    expect(await screen.findByText(/Space Proj X created/)).toBeTruthy();
     expect(s.of('admin_space_create')[0]).toMatchObject({ slug: 'proj-x', name: 'Proj X', description: 'An isolated project' });
     expect(String(s.of('admin_space_create')[0]!.request_id)).toMatch(/^ui-/);
     // Members tab: only the superadmin so far.
@@ -580,7 +578,7 @@ describe('spaces: New space → Members → Settings', () => {
   it('new document page takes a ready path (AGENTS.md)', async () => {
     adminServer();
     renderAt('/s/shared/new?path=AGENTS.md');
-    expect(((await screen.findByLabelText('Path in space shared')) as HTMLInputElement).value).toBe('AGENTS.md');
+    expect(((await screen.findByLabelText('Path in space Shared')) as HTMLInputElement).value).toBe('AGENTS.md');
   });
 
   it('non-admins see no Members or Settings tab', async () => {

@@ -3,8 +3,10 @@
 // are attached via adoptedStyleSheets, which CSP `default-src 'self'` doesn't forbid. In the document
 // style-mod would insert a <style> itself, which CSP blocks; the plugin in vite.config.ts fixes that.
 import { markdown } from '@codemirror/lang-markdown';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { tags as t } from '@lezer/highlight';
 import { basicSetup } from 'codemirror';
 import { useEffect, useRef } from 'react';
 
@@ -34,6 +36,22 @@ const theme = EditorView.theme({
   '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': { backgroundColor: 'var(--fill-accent)' },
   '.cm-panels': { backgroundColor: 'var(--bg-overlay)', color: 'var(--text)' },
 });
+
+/** Syntax colours, tokens only: basicSetup's own fixed colours are for a light page (`##` was 1.66:1 on the dark one). */
+export const SYNTAX = [
+  { tag: [t.meta, t.contentSeparator, t.labelName, t.comment], color: 'var(--text-2)' },
+  { tag: [t.url, t.keyword, t.atom, t.typeName, t.className, t.propertyName], color: 'var(--accent)' },
+  { tag: [t.string, t.literal], color: 'var(--ok)' },
+  { tag: [t.escape, t.regexp, t.invalid], color: 'var(--err)' },
+  { tag: t.heading, fontWeight: 'bold', textDecoration: 'underline' },
+  { tag: t.link, textDecoration: 'underline' },
+  { tag: t.emphasis, fontStyle: 'italic' },
+  { tag: t.strong, fontWeight: 'bold' },
+  { tag: t.strikethrough, textDecoration: 'line-through' },
+];
+
+/** The sticky action bar (`.edit-bar`) covers the top of the page: the cursor is kept below it. */
+const underBar = EditorView.scrollMargins.of((v) => ({ top: v.dom.closest('.editp')?.querySelector<HTMLElement>('.edit-bar')?.offsetHeight ?? 0 }));
 
 export default function CodeEditor({ value, onChange, label, onSave, onFiles }: CodeEditorProps) {
   const host = useRef<HTMLDivElement>(null);
@@ -66,6 +84,8 @@ export default function CodeEditor({ value, onChange, label, onSave, onFiles }: 
           markdown(),
           EditorView.lineWrapping,
           theme,
+          syntaxHighlighting(HighlightStyle.define(SYNTAX)),
+          underBar,
           EditorView.contentAttributes.of({ 'aria-label': label, 'aria-multiline': 'true' }),
           EditorView.domEventHandlers({
             drop: (e, v) => {
@@ -96,7 +116,12 @@ export default function CodeEditor({ value, onChange, label, onSave, onFiles }: 
       }),
     });
     view.current = v;
+    // The on-screen keyboard took part of the page: the cursor may be behind it.
+    const vv = window.visualViewport;
+    const reveal = () => requestAnimationFrame(() => view.current === v && v.hasFocus && v.dispatch({ effects: EditorView.scrollIntoView(v.state.selection.main.head) }));
+    vv?.addEventListener('resize', reveal);
     return () => {
+      vv?.removeEventListener('resize', reveal);
       v.destroy();
       view.current = null;
     };

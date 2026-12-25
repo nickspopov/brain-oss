@@ -87,14 +87,21 @@
 .editp .bar{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap}
 .editp .bar .display{margin:0}
 .editp .bar .state{font:var(--t-small);color:var(--text-3);overflow-wrap:anywhere;min-width:0}
-.editp .bar .grow{flex:1 1 auto}
+.editp .edit-bar{position:sticky;top:0;z-index:4;display:flex;align-items:center;gap:var(--s2);margin:0 calc(-1*var(--s6));padding:var(--s2) var(--s6);background:var(--bg-canvas);border-bottom:1px solid var(--line)}
+.editp .edit-bar .inp{flex:1 1 var(--flex-min);width:auto;min-width:0}
+.editp .edit-bar .state{font:var(--t-small);color:var(--text-2);white-space:nowrap}
+.editp .edit-bar .state.warn-t{color:var(--warn)}
+.editp .edit-bar .kbd{margin-left:0}
+@media (pointer:coarse){.editp .edit-bar .kbd{display:none}}
+.editp .banner{margin-top:0}
+.editp .banner .row{display:flex;gap:var(--s2);margin-left:auto}
+.editp .notices{display:flex;flex-direction:column;gap:var(--s4);scroll-margin-top:calc(var(--bar) + var(--bar) + var(--s4))}
+.editp .notices:empty{display:none}
 .editp .panes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s4);align-items:start}
 .editp .panes.one{grid-template-columns:minmax(0,1fr)}
 .editp .pv{padding:var(--s4);border-radius:var(--r-lg);background:var(--bg-raised);box-shadow:var(--shadow-card);min-width:0;overflow-wrap:anywhere}
-.editp .msg{display:flex;gap:var(--s2);flex-wrap:wrap;align-items:center}
-.editp .msg .field{flex:1 1 var(--flex-min)}
 .editp .path-f{display:flex;flex-direction:column;gap:var(--s1);color:var(--text-2)}
-.cm-host{min-height:50vh;border-radius:var(--r-lg);background:var(--bg-raised);box-shadow:var(--shadow-card);overflow:hidden}
+.cm-host{min-height:50vh;border-radius:var(--r-lg);background:var(--bg-raised);box-shadow:var(--shadow-card);overflow:hidden;isolation:isolate}
 .cm-loading{min-height:50vh;padding:var(--s3);border-radius:var(--r-lg);background:var(--bg-sunken);color:var(--text-3)}
 .conflict{display:flex;flex-direction:column;gap:var(--s4);padding:var(--s4);border-radius:var(--r-lg);background:var(--bg-raised);box-shadow:0 0 0 1px var(--warn);min-width:0}
 .conflict h2{font:var(--t-title)}
@@ -119,8 +126,16 @@
   .with-panel .read{padding:var(--s5) var(--s4) var(--tabbar-clear)}
   .with-panel>.panel{position:static;width:auto;box-shadow:none;order:-1;padding-bottom:var(--s5)}
   .editp{padding:var(--s4) var(--s4) var(--tabbar-clear)}
+  .editp .edit-bar{flex-wrap:wrap;margin:0 calc(-1*var(--s4));padding:var(--s2) var(--s4)}
+  .editp .edit-bar .state{flex:1 1 0;min-width:0}
+  .editp .edit-bar .inp{order:1;flex-basis:100%}
+  /* the on-screen keyboard is open (useKeyboardFit): the room left is for the text */
+  :root[data-kb] .editp .edit-bar .inp:not(:focus){display:none}
+  :root[data-kb] .tabbar{display:none}
   .conflict .two{grid-template-columns:minmax(0,1fr)}
 }
+
+:root[data-kb] .app{height:var(--kb-visible)}
 
 /* the short note after a task checkbox could not be saved (role=status: always in the tree, hidden while empty) */
 .read .toast{position:fixed;left:50%;bottom:var(--s6);transform:translateX(-50%);z-index:7;max-width:min(var(--form-w),calc(100vw - 2 * var(--s4)));padding:var(--s3) var(--s4);border-radius:var(--r-md);background:var(--bg-overlay);box-shadow:var(--shadow-pop);font:var(--t-ui);color:var(--text)}

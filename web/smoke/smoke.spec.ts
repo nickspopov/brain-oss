@@ -178,6 +178,41 @@ test('edit with a conflict, then history and one-click revert', async ({ page },
   await expect(page.getByText('My line from the browser.')).toHaveCount(0);
 });
 
+test('the editor: Save stays in sight in a long text, leaving asks, the text survives a reload', async ({ page }, info) => {
+  const path = `long-${info.project.name}.md`;
+  const s = state();
+  const content = '# Long\n' + Array.from({ length: 300 }, (_, i) => `\nParagraph ${i + 1}.\n`).join('');
+  const created = await page.request.post(`${s.origin}/api/v1/ops/write`, { headers: { Authorization: `Bearer ${s.tokens['alice-assistant']}` }, data: { space: 'shared', path, content, message: 'seed' } });
+  expect(created.status()).toBe(200);
+  await login(page, `/s/shared/edit/${path}`);
+  const save = page.getByRole('button', { name: 'Save', exact: true });
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('ControlOrMeta+End');
+  await page.keyboard.type('My unsaved line.');
+  await expect(page.getByText('My unsaved line.').first()).toBeInViewport();
+  await expect(page.getByText('Unsaved changes')).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click({ trial: true }); // nothing covers it
+
+  await page.getByRole('link', { name: 'Library' }).first().click();
+  const ask = page.getByRole('dialog', { name: 'Leave without saving?' });
+  await expect(ask).toBeVisible();
+  await expect(ask.getByRole('button', { name: 'Stay' })).toBeFocused();
+  await a11y(page, 'leave question');
+  await page.keyboard.press('Escape');
+  await expect(ask).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`/s/shared/edit/${path}`));
+
+  page.once('dialog', (d) => void d.accept()); // the browser's own question
+  await page.reload();
+  await expect(page.getByText(/^Restore your unsaved text from \d\d:\d\d\?$/)).toBeVisible();
+  await a11y(page, 'draft offer');
+  await page.getByRole('button', { name: 'Restore' }).click();
+  await page.keyboard.press('ControlOrMeta+s');
+  await expect(page).toHaveURL(new RegExp(`/s/shared/d/${path}`));
+  await expect(page.getByText('My unsaved line.')).toBeVisible();
+});
+
 test('task-list checkboxes: click and Space flip that item in the source, a stale page reloads, old revisions are read-only', async ({ page }, info) => {
   const path = `tasks-${info.project.name}.md`;
   const s = state();

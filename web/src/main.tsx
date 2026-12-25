@@ -1,14 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter } from 'react-router';
+import { createBrowserRouter, RouterProvider } from 'react-router';
 import { ApiError, setUnauthenticatedHandler } from './api/client';
 import { App } from './App';
-import { SESSION_KEY } from './session';
+import { endSession } from './session';
+import { dropExpiredDrafts } from './lib/drafts';
 import { applyTheme, loadTheme } from './lib/theme';
 import './styles.css';
 
 applyTheme(loadTheme());
+dropExpiredDrafts();
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -21,18 +23,15 @@ const queryClient = new QueryClient({
   },
 });
 
-// The session expired or was revoked: forget the data and show login.
-setUnauthenticatedHandler(() => {
-  queryClient.clear();
-  queryClient.setQueryData(SESSION_KEY, null);
-});
+setUnauthenticatedHandler(() => endSession(queryClient));
+
+// A data router, because the editor's leave guard (useBlocker) needs one; the routes themselves are in App.
+const router = createBrowserRouter([{ path: '*', element: <App /> }]);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>
   </StrictMode>,
 );

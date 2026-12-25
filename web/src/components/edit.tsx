@@ -6,6 +6,7 @@ import { ApiError } from '../api/client';
 import type { Proposal } from '../api/types';
 import { conflictText, diffLines, diffTexts, hasChanges, type Conflict } from '../lib/edit';
 import { formatSize, formatTime } from '../lib/format';
+import { useDisplayOf } from '../lib/names';
 import { routes } from '../lib/routes';
 import { AuthorLine, errorText } from './ui';
 import { tx } from '../i18n';
@@ -132,6 +133,7 @@ export function ConflictView({
 }) {
   const cur = conflict.current;
   const curText = cur?.content;
+  const displayOf = useDisplayOf();
   return (
     <section aria-labelledby="conflict-h" className="conflict">
       <header>
@@ -141,10 +143,36 @@ export function ConflictView({
         <p>{conflictText(conflict.reason)}</p>
         {cur && (
           <p className="dim">
-            {tx.editor.nowRevision(cur.rev)} <AuthorLine author={cur.author} />, {formatTime(cur.updated_at)}
+            {tx.editor.nowRevision(cur.rev)} <AuthorLine author={{ ...cur.author, name: displayOf(cur.author.name) }} />, {formatTime(cur.updated_at)}
           </p>
         )}
       </header>
+
+      <div className="row">
+        {onKeepMine && cur && (
+          <button type="button" className={BTN_PRIMARY} onClick={onKeepMine}>
+            {tx.editor.keepEditing(cur.rev)}
+          </button>
+        )}
+        {onTakeCurrent && curText !== undefined && (
+          <button type="button" className={BTN} onClick={onTakeCurrent}>
+            {tx.editor.takeCurrent}
+          </button>
+        )}
+        {docPath && cur?.content_truncated && (
+          <Link className={BTN} to={docPath} target="_blank">
+            {tx.editor.openCurrent}
+          </Link>
+        )}
+        <button type="button" className={BTN} onClick={onCancel}>
+          {tx.common.close}
+        </button>
+      </div>
+      {onKeepMine && cur && (
+        <p className="hint">
+          {tx.editor.keepEditingHint(cur.rev)}
+        </p>
+      )}
 
       {cur && curText !== undefined && (
         <div>
@@ -182,32 +210,6 @@ export function ConflictView({
 
       {conflict.diff_truncated && (
         <p>{tx.editor.tooManyChanges}</p>
-      )}
-
-      <div className="row">
-        {onKeepMine && cur && (
-          <button type="button" className={BTN_PRIMARY} onClick={onKeepMine}>
-            {tx.editor.keepEditing(cur.rev)}
-          </button>
-        )}
-        {onTakeCurrent && curText !== undefined && (
-          <button type="button" className={BTN} onClick={onTakeCurrent}>
-            {tx.editor.takeCurrent}
-          </button>
-        )}
-        {docPath && cur?.content_truncated && (
-          <Link className={BTN} to={docPath}>
-            {tx.editor.openCurrent}
-          </Link>
-        )}
-        <button type="button" className={BTN} onClick={onCancel}>
-          {tx.common.close}
-        </button>
-      </div>
-      {onKeepMine && cur && (
-        <p className="hint">
-          {tx.editor.keepEditingHint(cur.rev)}
-        </p>
       )}
     </section>
   );
