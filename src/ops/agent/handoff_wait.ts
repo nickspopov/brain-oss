@@ -19,6 +19,7 @@ import {
 } from '../../core/watch.js';
 import { contextFor, type AccessContext } from '../../core/guard.js';
 import { defineOp } from '../define.js';
+import { readerKey } from './common.js';
 
 export const HANDOFF_WAIT_DESCRIPTION = [
   'Wait for mail. Blocks up to 50 seconds and returns the moment a message arrives for you or one you sent is answered.',
@@ -157,8 +158,8 @@ export const handoffWaitOp = defineOp({
       const left = Math.max(0, Math.ceil((until - now) / MINUTE));
       const over = until - now <= 0;
       if (status === 'over') forgetWatch(core, me.id);
-      // Both texts name the unseen answers.
-      if (status === 'mail' || status === 'answered') rememberReported(core, me.id, sn.st.answered);
+      // Both texts name the unseen answers; a wait for the inbox alone leaves them to the wait that asks for them.
+      if ((status === 'mail' || status === 'answered') && filter !== 'inbox') rememberReported(core, readerKey(ctx.caller), sn.st.answered);
       const mail = status === 'answered' || filter === 'answers' ? null : newestMail(sn.st);
       const newest = mail ?? (status === 'mail' || filter === 'inbox' ? null : newestAnswer(sn.st));
       const more = [since !== undefined ? `since="${sn.cursor}"` : '', input.events !== undefined ? `events="${filter}"` : ''].filter(Boolean).join(', ');
@@ -197,7 +198,7 @@ export const handoffWaitOp = defineOp({
       return result(eventStatus(sn) ?? (until - core.now() <= 0 ? 'over' : 'no_mail'), sn);
     }
     /** Why a wait ends now: unread mail, or an answer no wait has reported yet. */
-    const fresh = (answered: MailState['answered']) => unreportedAnswers(core, me.id, answered);
+    const fresh = (answered: MailState['answered']) => unreportedAnswers(core, readerKey(ctx.caller), answered);
     const levelStatus = (st: MailState, now: number): WaitOut['status'] | undefined => {
       const w = filter === 'answers' ? undefined : st.waiting[0];
       if (w) return repeatedMail(core, me.id, `${w.doc_id}:${w.content_rev}`, now) ? 'unhandled' : 'mail';

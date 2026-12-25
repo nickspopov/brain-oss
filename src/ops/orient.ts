@@ -6,6 +6,7 @@ import type { AnyOp, Caller, OpContext } from './define.js';
 import { orientKey } from './agent/start_here.js';
 import { presentationOf, visibleOps } from './registry.js';
 import { isCuratorMember } from '../core/access/snapshot.js';
+import type { DocAtRev } from '../core/orient.js';
 import type { SpaceRow } from '../core/types.js';
 import { orientationText, RULES_MAX, rulesBlock, rulesReminder, type RulesBlock } from './orientation.js';
 
@@ -25,19 +26,19 @@ interface Touched {
   touched: string[];
   /** Spaces whose AGENTS.md is in this very payload, in any form. */
   agentsRead: string[];
-  /** Those where the payload has all of its current text. */
-  agentsWhole: string[];
+  /** The AGENTS.md whose text is whole in this payload, by space. */
+  agentsWhole: Map<string, DocAtRev>;
 }
 
 function slugsTouched(op: AnyOp, input: unknown, result: unknown): Touched {
   const touched = new Set<string>();
   const agentsRead = new Set<string>();
-  const agentsWhole = new Set<string>();
+  const agentsWhole: Touched['agentsWhole'] = new Map();
   const i = (input ?? {}) as { space?: unknown };
   const r = (result ?? {}) as {
-    doc?: DocLike & { rev?: unknown };
+    doc?: DocLike & { id?: unknown; rev?: unknown };
     results?: { doc?: DocLike }[];
-    spaces?: { slug?: unknown; agents_md?: { truncated?: unknown } }[];
+    spaces?: { slug?: unknown; agents_md?: unknown }[];
     proposal?: DocLike;
     revision?: { rev?: unknown };
     content?: unknown;
@@ -46,22 +47,21 @@ function slugsTouched(op: AnyOp, input: unknown, result: unknown): Touched {
   };
   if (op.name === 'spaces') {
     // `spaces` carries AGENTS.md of every space the caller can read it in.
-    for (const s of r.spaces ?? []) {
-      if (typeof s.slug !== 'string' || !s.agents_md) continue;
-      agentsRead.add(s.slug);
-      if (s.agents_md.truncated === false) agentsWhole.add(s.slug);
-    }
-    return { touched: [], agentsRead: [...agentsRead], agentsWhole: [...agentsWhole] };
+    // Its text form leaves them out, so they do not count as delivered.
+    for (const s of r.spaces ?? []) if (typeof s.slug === 'string' && s.agents_md) agentsRead.add(s.slug);
+    return { touched: [], agentsRead: [...agentsRead], agentsWhole };
   }
-  if (!SPACE_OPS.has(op.name)) return { touched: [], agentsRead: [], agentsWhole: [] };
+  if (!SPACE_OPS.has(op.name)) return { touched: [], agentsRead: [], agentsWhole };
   if (typeof i.space === 'string') touched.add(i.space);
   const docs: DocLike[] = [r.doc, r.proposal, ...(r.results ?? []).map((h) => h.doc)].filter((d): d is DocLike => !!d);
   for (const d of docs) if (typeof d.space === 'string') touched.add(d.space);
   if (op.name === 'read' && r.doc && typeof r.doc.space === 'string' && typeof r.doc.path === 'string' && r.doc.path.toLowerCase() === AGENTS_MD) {
     agentsRead.add(r.doc.space);
-    if (r.content !== undefined && r.truncated === false && r.partial === undefined && r.revision?.rev === r.doc.rev) agentsWhole.add(r.doc.space);
+    if (r.content !== undefined && r.truncated === false && r.partial === undefined && typeof r.doc.id === 'string' && typeof r.revision?.rev === 'number') {
+      agentsWhole.set(r.doc.space, { id: r.doc.id, rev: r.revision.rev });
+    }
   }
-  return { touched: [...touched], agentsRead: [...agentsRead], agentsWhole: [...agentsWhole] };
+  return { touched: [...touched], agentsRead: [...agentsRead], agentsWhole };
 }
 
 /** Notes to append to an MCP tool result; updates the session state. */
@@ -136,6 +136,8 @@ export interface Attachments {
 
 const NONE: Attachments = { blocks: [], rules: [] };
 
+const isAt = (got: DocAtRev | undefined, doc: { id: string; head_rev: number }): boolean => got?.id === doc.id && got.rev === doc.head_rev;
+
 /**
  * Contract 1.14 attachments to an MCP result: the orientation block once per session, each touched
  * space's AGENTS.md once per session (again when its rev changed), and one `Next:` line when the next
@@ -157,11 +159,11 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
     out.blocks.push(orientationText(ctx, { owner: ctx.core.config.owner, firstResult: true }));
   }
   const { touched, agentsWhole } = slugsTouched(op, input, result);
-  // The whole AGENTS.md in this very payload (read of it, or `spaces`): counts as delivered at its current rev.
-  for (const slug of agentsWhole) {
+  // The whole AGENTS.md read in this very payload counts as delivered.
+  for (const [slug, got] of agentsWhole) {
     const s = ctx.snapshot.spaceBySlug.get(slug);
     const doc = s ? readableAgentsMd(ctx, s) : undefined;
-    if (s && doc) st.rulesDelivered.set(s.id, doc.head_rev);
+    if (s && doc && isAt(got, doc)) st.rulesDelivered.set(s.id, got);
   }
   let left = RULES_MAX;
   let cut: { space: SpaceRow; block: RulesBlock } | undefined;
@@ -172,25 +174,26 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
     if (!s || !doc) continue;
     const had = st.rulesDelivered.get(s.id);
     const seen = st.rulesPartial.get(s.id);
-    if (had === doc.head_rev) continue;
-    if (seen === doc.head_rev) {
+    if (isAt(had, doc)) continue;
+    if (isAt(seen, doc)) {
       reminders.push(rulesReminder(s, doc));
       continue;
     }
-    const block = rulesBlock(ctx, s, Math.max(had ?? 0, seen ?? 0) || undefined);
+    const block = rulesBlock(ctx, s, seen ?? had);
     if (!block) continue;
     if (block.partial) {
       cut ??= { space: s, block };
       continue;
     }
     if (block.bytes > left) continue;
-    st.rulesDelivered.set(s.id, block.rev);
+    st.rulesDelivered.set(s.id, block.doc);
+    st.rulesPartial.delete(s.id);
     out.blocks.push(block.text);
-    out.rules.push({ space: s.slug, rev: block.rev });
+    out.rules.push({ space: s.slug, rev: block.doc.rev });
     left -= block.bytes;
   }
   if (cut && out.rules.length === 0) {
-    st.rulesPartial.set(cut.space.id, cut.block.rev);
+    st.rulesPartial.set(cut.space.id, cut.block.doc);
     out.blocks.push(cut.block.text);
   }
   out.blocks.push(...reminders);

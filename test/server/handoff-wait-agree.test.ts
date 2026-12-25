@@ -1,7 +1,8 @@
 // handoff_wait and handoff_inbox tell one story: for every inbox x outbox state the wait text names mail only when the
 // inbox holds it, always says which call comes next, and an answer it has reported once does not end the next wait.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { Client } from '../helpers/clients/index.js';
+import { issueToken } from '../../src/core/tokens.js';
+import { makeClient, type Client } from '../helpers/clients/index.js';
 import { buildWorld, type World } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
 
@@ -108,6 +109,24 @@ describe('handoff_wait: answers', () => {
     // The answers are still listed until the agent looks.
     expect((await me.call<{ messages: Msg[] }>('handoff_inbox', { box: 'out' })).messages).toHaveLength(3);
   }, 20_000);
+
+  it('a wait for the inbox alone, or by another token, leaves an answer to the wait that asks for it', async () => {
+    await answerOne();
+    const m = await send(peer, 'alphabot', 'Task');
+    expect((await wait({ minutes: 5, events: 'inbox' })).status).toBe('mail');
+    expect((await wait({ minutes: 5, events: 'answers' })).status).toBe('answered');
+    await ack(me, m, 'done');
+    expect((await wait()).status).toBe('no_mail');
+    me = makeClient('mcp', h, issueToken(h.core, w.principals.alphabot.id, { label: 'second', createdBy: w.principals.alice.id }).token);
+    expect((await wait()).status).toBe('answered');
+  }, 20_000);
+
+  it('an unseen answer is on the outbox page that marks it seen, also behind 50 open messages', async () => {
+    const asked = await send(me, 'alice-helper', 'Question');
+    for (let i = 0; i < 50; i++) await send(me, 'alice-helper', `Open ${i}`);
+    await ack(peer, asked, 'done');
+    expect((await me.call<{ messages: Msg[] }>('handoff_inbox', { box: 'out' })).messages[0]).toMatchObject({ id: asked.id, status: 'done' });
+  }, 60_000);
 
   it('the end of a watch names what is left; the level poll keeps counting reported answers', async () => {
     await answerOne();

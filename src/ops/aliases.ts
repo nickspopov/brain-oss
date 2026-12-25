@@ -34,14 +34,15 @@ function splitAddress(v: unknown): { space: string; path: string } | undefined {
 
 /**
  * Other spellings of `{ space, path }`: `path: "space/a.md"` without `space`, `id: "space/a.md"`, and `id: "a.md"` next
- * to `space`. The split is textual: whether the space exists for the caller is decided by the operation.
+ * to `space`. `id: "x/a.md"` next to `space: "x"` could mean `a.md` or `x/a.md`, so it is refused. The split is textual: whether the space exists for the caller is decided by the operation.
  */
 export const documentAddress: InputAlias = (input) => {
   const { id, ...rest } = input;
   if (typeof id === 'string' && !DOC_ID_RE.test(id)) {
     const address = splitAddress(id);
     if (typeof input.space === 'string') {
-      setField(rest, 'id', 'path', address?.space === input.space ? address.path : id);
+      if (address?.space === input.space) throw invalidInput('id', 'is ambiguous next to space: pass space and path, the path without the space');
+      setField(rest, 'id', 'path', id);
       return rest;
     }
     if (address && input.space === undefined) {

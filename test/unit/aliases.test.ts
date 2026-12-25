@@ -37,7 +37,6 @@ describe('documentAddress', () => {
     [{ id: 'proj-hive/a.md', path: 'a.md' }, { space: 'proj-hive', path: 'a.md' }],
     [{ space: 'proj-hive', id: 'notes/a.md' }, { space: 'proj-hive', path: 'notes/a.md' }],
     [{ space: 'proj-hive', id: 'a.md' }, { space: 'proj-hive', path: 'a.md' }],
-    [{ space: 'proj-hive', id: 'proj-hive/a.md' }, { space: 'proj-hive', path: 'a.md' }],
   ])('%j → %j', (input, canonical) => {
     expect(documentAddress(input)).toEqual(canonical);
   });
@@ -56,6 +55,8 @@ describe('documentAddress', () => {
   });
 
   it('an address in id that contradicts path is an error', () => {
+    // a.md of the space, or proj-hive/a.md in it: a delete must not guess.
+    expect(problem(() => documentAddress({ space: 'proj-hive', id: 'proj-hive/a.md' }))).toBe('invalid_input: Input is invalid: id: is ambiguous next to space: pass space and path, the path without the space.');
     expect(problem(() => documentAddress({ id: 'proj-hive/a.md', path: 'b.md' }))).toBe('invalid_input: Input is invalid: id: contradicts path; pass only one of them.');
   });
 });

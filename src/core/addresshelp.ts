@@ -16,7 +16,7 @@ import {
   type AccessContext,
   type DocRefInput,
 } from './guard.js';
-import { normalizePath, pathKey } from './paths.js';
+import { normalizePath, pathKey, shownPath } from './paths.js';
 import { routeWrite } from './review.js';
 
 /** Readable paths of a space considered for a suggestion. */
@@ -27,8 +27,14 @@ const SPACES_MAX = 8;
 const UNKNOWN_ID = 'No document with this id that you can read.';
 
 /** A path the caller can read. The address that was not found is never repeated: it may be the name of something hidden. */
-const name = (path: string): string => `\`${path}\``;
-const arg = (s: string): string => JSON.stringify(s);
+const name = (path: string): string => {
+  const shown = shownPath(path);
+  return shown === path ? `\`${path}\`` : shown;
+};
+const arg = (s: string): string => {
+  const shown = shownPath(s);
+  return shown === s ? JSON.stringify(s) : shown;
+};
 
 export interface AddressHelp {
   ref: DocRefInput;
@@ -139,10 +145,12 @@ function liveAt(ctx: AccessContext, space: SpaceRow, key: string): DocumentView 
 
 /** The last deleted document at a path, under the condition `list include_deleted` shows it. */
 function deletedAt(ctx: AccessContext, space: SpaceRow, key: string): DocumentView | undefined {
-  const ids = ctx.core.db
-    .prepare('SELECT id FROM documents WHERE space_id = ? AND path_key = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC, num DESC')
-    .all(space.id, key) as { id: string }[];
-  return readableDocViews(ctx, ids.map((r) => r.id))[0];
+  const filter = readableDocsFilter(ctx, [space.id]);
+  const id = ctx.core.db
+    .prepare(`SELECT d.id FROM documents d WHERE d.space_id = ? AND d.path_key = ? AND d.deleted_at IS NOT NULL AND (${filter.sql}) ORDER BY d.deleted_at DESC, d.num DESC LIMIT 1`)
+    .pluck()
+    .get(space.id, key, ...filter.params) as string | undefined;
+  return id === undefined ? undefined : readableDocViews(ctx, [id])[0];
 }
 
 function deletedText(ctx: AccessContext, space: SpaceRow, doc: DocumentView): string {

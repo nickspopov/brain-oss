@@ -129,14 +129,16 @@ export function recipientFor(core: Core, space: SpaceRow, path: string): Recipie
   return folder === undefined ? undefined : recipientNamed(core, space, folder);
 }
 
-function holdsDocuments(core: Core, space: SpaceRow, folder: string, path: string): boolean {
+/** Whether the caller can read another document (not a message) in that folder. */
+function holdsDocuments(ctx: AccessContext, space: SpaceRow, folder: string, path: string): boolean {
   const prefix = `${pathKey(folder)}/`;
-  const row = core.db
+  const readable = readableDocsFilter(ctx, [space.id]);
+  const row = ctx.core.db
     .prepare(
       `SELECT 1 FROM documents d WHERE d.space_id = ? AND d.deleted_at IS NULL AND substr(d.path_key, 1, ?) = ? AND d.path_key <> ?
-         AND NOT EXISTS (SELECT 1 FROM handoff_messages m WHERE m.doc_id = d.id) LIMIT 1`,
+         AND NOT EXISTS (SELECT 1 FROM handoff_messages m WHERE m.doc_id = d.id) AND (${readable.sql}) LIMIT 1`,
     )
-    .get(space.id, [...prefix].length, prefix, pathKey(path));
+    .get(space.id, [...prefix].length, prefix, pathKey(path), ...readable.params);
   return row !== undefined;
 }
 
@@ -181,7 +183,7 @@ export function recipientCheck(ctx: AccessContext, space: SpaceRow, path: string
     .filter((n) => atLeast(roleAt(ctx, space, `${n.toLowerCase()}/`), 'write'));
   const match = misspelt(names, folder) ?? (space.slug === HANDOFF_SPACE ? closestName(names, folder) : undefined);
   // A folder that already holds other documents (not messages) is not a mistyped address.
-  if (match === undefined || holdsDocuments(ctx.core, space, folder, path)) return undefined;
+  if (match === undefined || holdsDocuments(ctx, space, folder, path)) return undefined;
   return recipientNote(folder, match);
 }
 

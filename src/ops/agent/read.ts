@@ -133,7 +133,7 @@ export const readOp = defineOp({
     const route = writeRouteFor(ctx, out.doc.id);
     const space = ctx.snapshot.spaceBySlug.get(out.doc.space);
     // The same conditions as for the attached rules (ops/orient.ts): the live root AGENTS.md, no external callers.
-    const rules = head && ctx.principal.external !== true && space !== undefined && readableAgentsMd(ctx, space)?.id === out.doc.id;
+    const rules = head && out.doc.kind === 'text' && ctx.principal.external !== true && space !== undefined && readableAgentsMd(ctx, space)?.id === out.doc.id;
     return { ...out, ...(handoff ? { handoff } : {}), ...(rules ? { space_rules: true as const } : {}), ...mark, ...(route ? { write_route: route } : {}) };
   },
   render: renderRead,

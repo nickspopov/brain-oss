@@ -29,6 +29,12 @@ export function setGuideText(core: Core, text: string | null): void {
 }
 
 /** Orientation state of one token (or MCP session). */
+/** A document at a revision: one deleted and created again starts at revision 1 under another id. */
+export interface DocAtRev {
+  id: string;
+  rev: number;
+}
+
 export interface OrientState {
   /** start_here was called within the TTL. */
   oriented: boolean;
@@ -40,10 +46,10 @@ export interface OrientState {
   agentsHinted: Set<string>;
   /** The orientation block was attached to a result (contract 1.14). */
   orientationShown: boolean;
-  /** Space id → AGENTS.md rev this session has got whole: attached to a result, or read. */
-  rulesDelivered: Map<string, number>;
-  /** Space id → AGENTS.md rev of which only the first part was attached (over the budget). */
-  rulesPartial: Map<string, number>;
+  /** Space id → the AGENTS.md this session has got whole: attached to a result, or read. */
+  rulesDelivered: Map<string, DocAtRev>;
+  /** Space id → the AGENTS.md of which only the first part was attached (over the budget). */
+  rulesPartial: Map<string, DocAtRev>;
   /** The outbox state (newest answer and count) whose hint line was already shown. */
   outboxShown?: string;
   expiresAt: number;

@@ -224,6 +224,17 @@ describe.each(ADAPTERS)('address help via %s', (adapter) => {
       });
     });
 
+    it('a document hidden by itself in a space the caller only reads', async () => {
+      const at = { space: 'shared', path: HIDDEN, content: 'x', message: 'm' };
+      const questions: [string, Input][] = [['write', at], ['write', { ...at, expected_rev: 0 }], ['propose', at], ['propose', { ...at, base_rev: 0 }]];
+      expect(await answer(bot, 'write', at, 'forbidden')).toContain('Your role on shared/board/salary-plan.md is read');
+      await sameAnswers(bot, questions, async () => {
+        const id = await put('shared', HIDDEN);
+        w.grant('shared', { principal: 'alphabot' }, 'none', { docId: id });
+        return id;
+      });
+    });
+
     it('a closed folder', async () => {
       await put('proj-alpha', 'readme.md');
       w.grant('proj-alpha', { principal: 'alphabot' }, 'none', { path: 'board/' });

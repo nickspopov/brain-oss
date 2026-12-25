@@ -91,7 +91,7 @@ async function parkUntil(
 
 // --- handoff_wait bookkeeping ---------------------------------------------------------------------
 // Stateless for the client (the deadline travels in `until`); the server keeps three small maps per
-// principal: the length of the watch ("Watch over (30 min)"), how often the same unhandled mail was
+// principal (the last one per token): the length of the watch ("Watch over (30 min)"), how often the same unhandled mail was
 // returned (three times within 60 s → stop waiting, handle it) and which answers a wait has reported.
 // A reported answer stays unseen in the outbox (hints, the poll and handoff_inbox still show it); it only
 // no longer ends the next wait. After a restart it is reported once more.
@@ -153,13 +153,13 @@ export function repeatedMail(core: Core, principalId: string, key: string, now: 
 
 const answerKey = (r: MessageListRow): string => `${r.doc_id}:${r.resolved_at}`;
 
-/** The unseen answers no handoff_wait of this principal has reported yet. */
-export function unreportedAnswers(core: Core, principalId: string, answered: MessageListRow[]): MessageListRow[] {
-  const known = memoOf(core).reported.get(principalId);
+/** The unseen answers no handoff_wait of this reader (a token: two agents may share a principal) has reported yet. */
+export function unreportedAnswers(core: Core, reader: string, answered: MessageListRow[]): MessageListRow[] {
+  const known = memoOf(core).reported.get(reader);
   return known ? answered.filter((r) => !known.has(answerKey(r))) : answered;
 }
 
 /** A result named these answers (all that are unseen now): they no longer end a wait. */
-export function rememberReported(core: Core, principalId: string, answered: MessageListRow[]): void {
-  memoOf(core).reported.set(principalId, new Set(answered.map(answerKey)));
+export function rememberReported(core: Core, reader: string, answered: MessageListRow[]): void {
+  memoOf(core).reported.set(reader, new Set(answered.map(answerKey)));
 }

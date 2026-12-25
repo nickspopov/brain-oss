@@ -34,7 +34,7 @@ import {
 import { isAgentCard, isInboxSpace } from './handoff.js';
 import { applyMessagePlan, getMessage, isResolved, planMessage, statusOf } from './inbox.js';
 import { newId } from './ids.js';
-import { normalizePath, pathKey } from './paths.js';
+import { normalizePath, pathKey, shownPath } from './paths.js';
 import { proposalOut, type ProposalOut } from './proposalview.js';
 import { checkQuota } from './quota.js';
 import { needsAttention, requireDirectWrite, reviewRequired, routeWrite } from './review.js';
@@ -413,7 +413,7 @@ function currentOf(ctx: AccessContext, doc: DocumentView): Record<string, unknow
 
 /** What to pass next; the caller can read the document (DocAccess), so its path and revision are not a leak. */
 function conflictStep(access: DocAccess, reason: string, expectedRev: number | undefined, param: string): string {
-  const at = `${access.space.slug}/${access.doc.path}`;
+  const at = shownPath(`${access.space.slug}/${access.doc.path}`);
   const head = access.doc.head_rev;
   if (reason === 'stale') return `${at} is at rev ${head}, you passed ${expectedRev}; read it again, then pass ${param}=${head}.`;
   if (reason === 'stale_proposal') {
@@ -450,7 +450,7 @@ function conflictAt(ctx: AccessContext, access: DocAccess, reason: string, expec
 function caseNote(requested: string, existing: { path: string }): { message: string; extra: Record<string, unknown> } | undefined {
   if (requested === existing.path) return undefined;
   return {
-    message: `Path conflicts with existing '${existing.path}' (paths are case-insensitive).`,
+    message: `Path conflicts with existing ${shownPath(existing.path)} (paths are case-insensitive).`,
     extra: { existing_path: existing.path, case_insensitive: true },
   };
 }
@@ -458,7 +458,7 @@ function caseNote(requested: string, existing: { path: string }): { message: str
 /** The target path is taken by a document the caller can read; plus the case-insensitive note when the paths differ only by case. */
 function pathTaken(space: SpaceRow, requested: string, existing: { path: string }): OpError {
   const note = caseNote(requested, existing);
-  const step = `${space.slug}/${existing.path} already exists; choose another path.`;
+  const step = `${shownPath(`${space.slug}/${existing.path}`)} already exists; choose another path.`;
   return new OpError('conflict', { reason: 'path_taken', ...(note?.extra ?? {}) }, note ? `${note.message} ${step}` : step);
 }
 

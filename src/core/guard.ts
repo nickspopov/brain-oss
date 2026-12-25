@@ -17,7 +17,7 @@ import { aclSnapshot, type AclSnapshot } from './access/snapshot.js';
 import type { Core } from './context.js';
 import { forbidden, invalidInput, notFound, OpError } from './errors.js';
 import { isInboxSpace } from './handoff.js';
-import { normalizePath, pathKey } from './paths.js';
+import { normalizePath, pathKey, shownPath } from './paths.js';
 import { parseProtectedPaths } from './spaces.js';
 import type { AuthenticatedPrincipal } from './tokens.js';
 
@@ -224,7 +224,7 @@ export function requireSpace(ctx: AccessContext, slug: string, min: Role): Visib
  */
 export function forbiddenAt(ctx: AccessContext, space: SpaceRow, role: Role, min: Role, path?: string): OpError {
   if (!visibility(ctx, space)) return forbidden(min);
-  const where = path === undefined ? `in ${space.slug}` : `on ${space.slug}/${path}`;
+  const where = path === undefined ? `in ${space.slug}` : `on ${shownPath(`${space.slug}/${path}`)}`;
   return new OpError('forbidden', { required_role: min, your_role: role }, `Your role ${where} is ${role}; this needs ${min}. Ask an admin of this space for it.`);
 }
 
@@ -331,11 +331,14 @@ export function requireWriteTarget(ctx: AccessContext, slug: string, rawPath: st
 export function requirePathIn(ctx: AccessContext, space: SpaceRow, rawPath: string, min: Role, field = 'path', hiddenAsMissing = false): WriteTarget {
   const path = normalizePath(rawPath, field);
   const key = pathKey(path);
-  let existing = getLiveDocViewByPathKey(ctx.core.db, space.id, key);
-  if (hiddenAsMissing && existing && !atLeast(roleAt(ctx, space, key, existing.id), 'read')) existing = undefined;
+  const found = getLiveDocViewByPathKey(ctx.core.db, space.id, key);
+  const hidden = found !== undefined && !atLeast(roleAt(ctx, space, key, found.id), 'read');
+  const existing = hidden ? undefined : found;
   const role = roleAt(ctx, space, key, existing?.id);
   if (!atLeast(role, 'read')) throw notFound();
   if (!atLeast(role, min)) throw forbiddenAt(ctx, space, role, min, path);
+  // Only a caller who could create a document here learns that the path is not free for it.
+  if (hidden && !hiddenAsMissing) throw notFound();
   return { space, path, pathKey: key, existing, role };
 }
 

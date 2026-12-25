@@ -14,6 +14,7 @@ import {
   MESSAGE_STATUSES,
   messageOut,
   setOutboxSeen,
+  type MessageListRow,
   type MessageOut,
 } from '../../core/inbox.js';
 import { ackMessage, mailExtras, sendableRecipients, sendMessage } from '../../core/messages.js';
@@ -276,7 +277,10 @@ export const handoffInboxOp = defineOp({
     // An unknown or hidden space is an empty list, like a space without messages.
     const named = input.space !== undefined ? ctx.snapshot.spaceBySlug.get(input.space) : undefined;
     const only = input.space !== undefined ? (named?.id ?? '') : undefined;
-    const rows = byStatus(boxMessages(ctx, box, input.include_done ?? false, seen, only).map((r) => messageOut(ctx, r)));
+    const found = boxMessages(ctx, box, input.include_done ?? false, seen, only);
+    // Unseen answers come first: this look marks them seen, so they must be on the page.
+    const isNew = (r: MessageListRow) => seen !== undefined && r.resolved_at !== null && r.resolved_at > seen;
+    const rows = [...found.filter(isNew).map((r) => messageOut(ctx, r)), ...byStatus(found.filter((r) => !isNew(r)).map((r) => messageOut(ctx, r)))];
     // The outbox "seen" time is one per principal: only a full outbox look moves it.
     if (box === 'out' && only === undefined) setOutboxSeen(db, ctx.principal.id, ctx.core.now());
     // 1.21 fields only for the rows shown, each from that exact visible row (links resolved for this reader).

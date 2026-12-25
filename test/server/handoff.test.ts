@@ -192,6 +192,10 @@ describe('recipient name check', () => {
     for (const folder of ['atlas-led', 'atlas_lead', 'altas-lead', 'AtlasLead']) {
       expect(await call('write', { path: `${folder}/x.md`, content: '# X\n' }), folder).toContain(`Note: '${folder}' is not an agent name; recipients find documents only under their exact name (e.g. 'atlas-lead').`);
     }
+    // A document the caller cannot read does not silence the note.
+    const hidden = await w.client('alice').call<{ doc: { id: string } }>('write', { space: 'proj-alpha', path: 'atlas-laed/hidden.md', content: 'x', message: 'm' });
+    w.grant('proj-alpha', { principal: 'alice-helper' }, 'none', { docId: hidden.doc.id });
+    expect(await call('write', { path: 'atlas-laed/x.md', content: '# X\n' })).toContain("(e.g. 'atlas-lead')");
     // A recipient whose folder the caller cannot write is not suggested.
     w.grant('proj-alpha', { principal: 'alice-helper' }, 'none', { path: 'atlas-lead/' });
     expect(await call('write', { path: 'atlaslaed/x.md', content: '# X\n' })).not.toContain('atlas-lead');
