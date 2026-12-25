@@ -23,12 +23,11 @@ import { routeWrite } from './review.js';
 const SCAN_MAX = 5000;
 const CLOSE_MAX = 3;
 const SPACES_MAX = 8;
-const ECHO_MAX = 200;
 
 const UNKNOWN_ID = 'No document with this id that you can read.';
 
-/** The caller's own text, on one line and bounded. */
-const echo = (s: string): string => `\`${(s.length > ECHO_MAX ? `${s.slice(0, ECHO_MAX)}…` : s).replace(/[\p{Cc}`]/gu, ' ')}\``;
+/** A path the caller can read. The address that was not found is never repeated: it may be the name of something hidden. */
+const name = (path: string): string => `\`${path}\``;
 const arg = (s: string): string => JSON.stringify(s);
 
 export interface AddressHelp {
@@ -37,8 +36,8 @@ export interface AddressHelp {
   folder?: { includeDeleted: boolean };
   /** `write`: the document need not exist. */
   create?: true;
-  /** `move`, `restore`: the path the document should get. */
-  target?: string | undefined;
+  /** `move`: the refusal may be about the target path. */
+  moves?: true;
   /** `restore`, `revert`: a deleted document is a valid address. */
   restores?: true;
 }
@@ -64,17 +63,17 @@ function messageOnlyCaller(ctx: AccessContext): boolean {
 }
 
 function explain(ctx: AccessContext, help: AddressHelp): string {
-  const { ref, folder, create, target } = help;
+  const { ref, folder, create, moves } = help;
   if (ref.id !== undefined) return explainId(ctx, ref.id, help);
   const space = findVisible(ctx, ref.space!);
   if (!space) return unknownSpace(ctx, ref.space!);
   if (folder) return explainFolder(ctx, space, ref.path!, folder.includeDeleted);
-  if (create) return unavailable(space, ref.path!);
-  if (target !== undefined && liveAt(ctx, space, pathKey(normalizePath(ref.path!)))) return unavailable(space, target);
+  if (create) return unavailable(space);
+  if (moves && liveAt(ctx, space, pathKey(normalizePath(ref.path!)))) return unavailable(space);
   return explainPath(ctx, space, ref.path!);
 }
 
-function explainId(ctx: AccessContext, id: string, { target, restores }: AddressHelp): string {
+function explainId(ctx: AccessContext, id: string, { moves, restores }: AddressHelp): string {
   // `restore` takes only an id: for `space/path` name the id of what was deleted there.
   const slash = id.indexOf('/');
   if (slash > 0) {
@@ -86,7 +85,7 @@ function explainId(ctx: AccessContext, id: string, { target, restores }: Address
   if (!doc) return UNKNOWN_ID;
   const space = ctx.snapshot.spaceById.get(doc.space_id)!;
   if (doc.deleted_at !== null && !restores) return deletedText(ctx, space, doc);
-  return target !== undefined || restores ? unavailable(space, target ?? doc.path) : ERROR_MESSAGES.not_found;
+  return moves || restores ? unavailable(space) : ERROR_MESSAGES.not_found;
 }
 
 // --- Spaces --------------------------------------------------------------------------------------
@@ -109,7 +108,7 @@ function unknownSpace(ctx: AccessContext, slug: string): string {
     .sort((a, b) => a.rank - b.rank || (a.slug < b.slug ? -1 : 1))
     .map((s) => s.slug);
   const more = slugs.length > SPACES_MAX ? ` and ${slugs.length - SPACES_MAX} more (list without arguments shows all)` : '';
-  return `No space ${echo(slug)} that you can see. Your spaces: ${slugs.slice(0, SPACES_MAX).join(', ')}${more}.`;
+  return `No space with this name that you can see (path without space starts with the space). Your spaces: ${slugs.slice(0, SPACES_MAX).join(', ')}${more}.`;
 }
 
 // --- Paths ---------------------------------------------------------------------------------------
@@ -152,21 +151,21 @@ function deletedText(ctx: AccessContext, space: SpaceRow, doc: DocumentView): st
   // `restore` is outside the tool set of a plain agent; `revert` does the same there.
   const plainAgent = ctx.principal.kind === 'agent' && !hasAdminCapability(ctx.principal);
   const call = plainAgent ? `revert(id=${arg(doc.id)}, to_rev=${doc.head_rev - 1}, message="…")` : `restore(id=${arg(doc.id)})`;
-  return `${echo(doc.path)} was deleted at ${iso(doc.deleted_at!)}; read(id=${arg(doc.id)}) still shows it${mayRestore ? `, ${call} brings it back` : ''}.`;
+  return `${name(doc.path)} was deleted at ${iso(doc.deleted_at!)}; read(id=${arg(doc.id)}) still shows it${mayRestore ? `, ${call} brings it back` : ''}.`;
 }
 
 /** The same for a folder closed to the caller and for a path taken by a document it cannot read. */
-const unavailable = (space: SpaceRow, path: string): string => `The path ${echo(path)} in ${space.slug} is not available to you; use another path.`;
+const unavailable = (space: SpaceRow): string => `The target path is not available to you in ${space.slug}; use another one.`;
 
 function explainPath(ctx: AccessContext, space: SpaceRow, rawPath: string): string {
   const key = pathKey(normalizePath(rawPath));
   const rows = readablePaths(ctx, space);
   if (rows.some((r) => r.path_key.startsWith(`${key}/`))) {
-    return `${echo(rawPath)} is a folder; use list(space=${arg(space.slug)}, path=${arg(rawPath)}).`;
+    return `${name(rawPath)} is a folder; use list(space=${arg(space.slug)}, path=${arg(rawPath)}).`;
   }
   const deleted = deletedAt(ctx, space, key);
   if (deleted) return deletedText(ctx, space, deleted);
-  const head = `No document ${echo(rawPath)} in ${space.slug} that you can read.`;
+  const head = `No document at this path in ${space.slug} that you can read.`;
   const close = closest(rows.map((r) => r.path), key, space.slug);
   if (close.length) return `${head} Did you mean ${close.map(arg).join(' or ')}?`;
   const elsewhere = visibleSpaces(ctx)
@@ -182,17 +181,17 @@ function explainFolder(ctx: AccessContext, space: SpaceRow, rawPath: string, inc
   const key = pathKey(path);
   const rows = readablePaths(ctx, space);
   const call = `list(space=${arg(space.slug)}, path=${arg(path)}`;
-  if (rows.some((r) => r.path_key.startsWith(`${key}/`))) return `${echo(path)} holds only messages; use handoff_inbox, or list with include_messages: true.`;
-  if (rows.some((r) => r.path_key === key)) return `${echo(path)} is a document; use read(space=${arg(space.slug)}, path=${arg(path)}).`;
+  if (rows.some((r) => r.path_key.startsWith(`${key}/`))) return `${name(path)} holds only messages; use handoff_inbox, or list with include_messages: true.`;
+  if (rows.some((r) => r.path_key === key)) return `${name(path)} is a document; use read(space=${arg(space.slug)}, path=${arg(path)}).`;
   if (!includeDeleted && readablePaths(ctx, space, true).some((r) => r.path_key.startsWith(`${key}/`))) {
-    return `Everything you can read in ${echo(path)} was deleted; ${call}, include_deleted=true) shows it.`;
+    return `Everything you can read in ${name(path)} was deleted; ${call}, include_deleted=true) shows it.`;
   }
   const folders = new Map<string, string>();
   for (const { path: p } of rows) {
     for (let i = p.indexOf('/'); i !== -1; i = p.indexOf('/', i + 1)) folders.set(pathKey(p.slice(0, i)), p.slice(0, i));
   }
   const close = closest([...folders.values()], key, space.slug);
-  return `No folder ${echo(path)} in ${space.slug} that you can see. ${close.length ? `Did you mean ${close.map(arg).join(' or ')}?` : `list(space=${arg(space.slug)}) shows the top level.`}`;
+  return `No folder at this path in ${space.slug} that you can see. ${close.length ? `Did you mean ${close.map(arg).join(' or ')}?` : `list(space=${arg(space.slug)}) shows the top level.`}`;
 }
 
 // --- Closeness -----------------------------------------------------------------------------------

@@ -156,8 +156,8 @@ describe('MCP over streamable HTTP with the SDK client', () => {
     const c = await sdk('alphabot');
     const missing = (await c.callTool({ name: 'read', arguments: { id: RANDOM_ID } })) as CallToolResult;
     expect(missing.isError).toBe(true);
-    expect(textOf(missing)).toBe('ERROR not_found: Not found.');
-    expect(missing.structuredContent).toEqual({ error: { code: 'not_found', message: 'Not found.', retryable: false } });
+    expect(textOf(missing)).toBe('ERROR not_found: No document with this id that you can read.');
+    expect(missing.structuredContent).toEqual({ error: { code: 'not_found', message: 'No document with this id that you can read.', retryable: false } });
     // An unknown tool and an invisible admin tool are indistinguishable.
     const unknown = (await c.callTool({ name: 'no_such_tool', arguments: {} })) as CallToolResult;
     const hiddenAdmin = (await c.callTool({ name: 'admin_purge', arguments: {} })) as CallToolResult;

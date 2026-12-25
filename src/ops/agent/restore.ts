@@ -20,7 +20,7 @@ export const restoreOp = defineOp({
   featureSet: 'brain.write',
   idempotent: true,
   handler: (ctx, input) =>
-    withAddressHelp(ctx, { ref: { id: input.id }, target: input.path, restores: true }, () =>
+    withAddressHelp(ctx, { ref: { id: input.id }, restores: true }, () =>
       restoreDocument(writeCtx(ctx, 'restore', input.request_id), input.id, input.path, input.message ?? ''),
     ),
   replayCheck: recheckDocReplay,

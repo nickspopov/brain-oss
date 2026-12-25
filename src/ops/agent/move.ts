@@ -34,7 +34,7 @@ export const moveOp = defineOp({
   featureSet: 'brain.write',
   idempotent: true,
   handler: (ctx, input) =>
-    withAddressHelp(ctx, { ref: refOf(input), target: input.to_path }, () =>
+    withAddressHelp(ctx, { ref: refOf(input), moves: true }, () =>
       moveDocument(writeCtx(ctx, 'move', input.request_id), {
         ref: refOf(input),
         toSpace: input.to_space,

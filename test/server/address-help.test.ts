@@ -72,26 +72,26 @@ describe.each(ADAPTERS)('address help via %s', (adapter) => {
       ['proj-alpha/backlog.md', 'backlog.md'],
       ['decision/0007-storage.md', 'decisions/0007-storage.md'],
     ])('%s: did you mean %s', async (path, real) => {
-      expect(await read(path)).toBe(`No document \`${path}\` in proj-alpha that you can read. Did you mean "${real}"?`);
+      expect(await read(path)).toBe(`No document at this path in proj-alpha that you can read. Did you mean "${real}"?`);
     });
 
     it('at most three suggestions, the closest first', async () => {
       for (const f of ['a', 'b', 'c', 'd']) await put('proj-alpha', `${f}/backlog.md`);
-      expect(await read('backlog.txt')).toBe('No document `backlog.txt` in proj-alpha that you can read. Did you mean "backlog.md" or "a/backlog.md" or "b/backlog.md"?');
+      expect(await read('backlog.txt')).toBe('No document at this path in proj-alpha that you can read. Did you mean "backlog.md" or "a/backlog.md" or "b/backlog.md"?');
     });
 
     it('the same path in another space, only when this one has nothing close', async () => {
-      expect(await read('backlog.md', 'shared')).toBe('No document `backlog.md` in shared that you can read. The same path exists in proj-alpha.');
+      expect(await read('backlog.md', 'shared')).toBe('No document at this path in shared that you can read. The same path exists in proj-alpha.');
       await put('shared', 'back-log.md');
-      expect(await read('backlog.md', 'shared')).toBe('No document `backlog.md` in shared that you can read. Did you mean "back-log.md"?');
-      expect(await read('quite/other.md')).toBe('No document `quite/other.md` in proj-alpha that you can read. list(space="proj-alpha") or search shows what is there.');
+      expect(await read('backlog.md', 'shared')).toBe('No document at this path in shared that you can read. Did you mean "back-log.md"?');
+      expect(await read('quite/other.md')).toBe('No document at this path in proj-alpha that you can read. list(space="proj-alpha") or search shows what is there.');
     });
 
     it('an unknown space: your spaces, close ones first, a bounded list', async () => {
-      expect(await read('x.md', 'recipe')).toBe('No space `recipe` that you can see. Your spaces: recipes, handoff, proj-alpha, shared.');
-      expect(await read('x.md', 'zzz')).toBe('No space `zzz` that you can see. Your spaces: handoff, proj-alpha, recipes, shared.');
+      expect(await read('x.md', 'recipe')).toBe('No space with this name that you can see (path without space starts with the space). Your spaces: recipes, handoff, proj-alpha, shared.');
+      expect(await read('x.md', 'zzz')).toBe('No space with this name that you can see (path without space starts with the space). Your spaces: handoff, proj-alpha, recipes, shared.');
       for (let i = 0; i < 6; i++) await alice.call('admin_space_create', { slug: `team-${i}`, name: 'T' });
-      expect(await answer(alice, 'list', { space: 'zzz' })).toMatch(/^No space `zzz` that you can see\. Your spaces: (\S+, ){7}\S+ and 3 more \(list without arguments shows all\)\.$/);
+      expect(await answer(alice, 'list', { space: 'zzz' })).toMatch(/^No space with this name that you can see \(path without space starts with the space\)\. Your spaces: (\S+, ){7}\S+ and 3 more \(list without arguments shows all\)\.$/);
     });
 
     it('an id: only that it is not readable', async () => {
@@ -111,8 +111,8 @@ describe.each(ADAPTERS)('address help via %s', (adapter) => {
 
     it('list: close folders, a document, a deleted folder, only messages', async () => {
       const list = (input: Input) => answer(bot, 'list', { space: 'proj-alpha', ...input });
-      expect(await list({ path: 'note' })).toBe('No folder `note` in proj-alpha that you can see. list(space="proj-alpha") shows the top level.');
-      expect(await list({ path: 'desing' })).toBe('No folder `desing` in proj-alpha that you can see. Did you mean "design"?');
+      expect(await list({ path: 'note' })).toBe('No folder at this path in proj-alpha that you can see. list(space="proj-alpha") shows the top level.');
+      expect(await list({ path: 'desing' })).toBe('No folder at this path in proj-alpha that you can see. Did you mean "design"?');
       expect(await list({ path: 'backlog.md' })).toBe('`backlog.md` is a document; use read(space="proj-alpha", path="backlog.md").');
       await alice.call('delete', { space: 'proj-alpha', path: 'design/plan.md' });
       expect(await list({ path: 'design' })).toBe('Everything you can read in `design` was deleted; list(space="proj-alpha", path="design", include_deleted=true) shows it.');
@@ -126,7 +126,7 @@ describe.each(ADAPTERS)('address help via %s', (adapter) => {
       expect(r.body).toMatchObject({
         error: {
           code: 'conflict',
-          message: 'No document `notes/kitchensink.md` in proj-alpha that you can read. Did you mean "notes/kitchen-sink.md"? To create a document, omit expected_rev.',
+          message: 'No document at this path in proj-alpha that you can read. Did you mean "notes/kitchen-sink.md"? To create a document, omit expected_rev.',
           details: { reason: 'not_found_at_rev' },
         },
       });
@@ -134,7 +134,7 @@ describe.each(ADAPTERS)('address help via %s', (adapter) => {
 
     it('move and write to a place closed to the caller say so', async () => {
       w.grant('proj-alpha', { principal: 'alphabot' }, 'none', { path: 'board/' });
-      const closed = 'The path `board/x.md` in proj-alpha is not available to you; use another path.';
+      const closed = 'The target path is not available to you in proj-alpha; use another one.';
       expect(await answer(bot, 'move', { space: 'proj-alpha', path: 'backlog.md', to_path: 'board/x.md' })).toBe(closed);
       expect(await answer(bot, 'write', { space: 'proj-alpha', path: 'board/x.md', content: 'x', message: 'm' })).toBe(closed);
       expect(await answer(bot, 'move', { space: 'proj-alpha', path: 'backlg.md', to_path: 'board/x.md' })).toContain('Did you mean "backlog.md"?');
