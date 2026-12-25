@@ -206,9 +206,9 @@ md.renderer.rules.callout_title = (tokens, idx) => `<p class="callout-title">${e
 
 // Column alignment as a class: markdown-it writes an inline style, which the sanitiser and the page's CSP drop.
 md.renderer.rules.th_open = md.renderer.rules.td_open = (tokens, idx) => {
-  const { tag, attrs } = tokens[idx]!;
-  const align = /^text-align:(center|right)$/.exec(attrs?.[0]?.[1] ?? '')?.[1];
-  return align ? `<${tag} class="col-${align}">` : `<${tag}>`;
+  const token = tokens[idx]!;
+  const align = /^text-align:(center|right)$/.exec(String(token.attrGet('style') ?? ''))?.[1];
+  return align ? `<${token.tag} class="col-${align}">` : `<${token.tag}>`;
 };
 
 // Tables and code scroll inside a frame (spec §5: `.scroller`, a declared scroller for the overflow probe); the

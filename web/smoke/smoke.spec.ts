@@ -307,8 +307,7 @@ test('markdown extras: alignment, h4, strike and callouts look the same in the r
   await check('.prose');
   await a11y(page, 'markdown extras');
   await page.goto(`/s/shared/edit/${path}`);
-  const tab = page.getByRole('tab', { name: 'Preview' });
-  if (await tab.isVisible()) await tab.click();
+  if (info.project.name === 'phone') await page.getByRole('tab', { name: 'Preview' }).click();
   await check('.pane.pv .md');
 });
 
