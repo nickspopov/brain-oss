@@ -452,8 +452,9 @@ function conflictAt(ctx: AccessContext, access: DocAccess, reason: string, expec
  */
 function caseNote(requested: string, existing: { path: string }): { message: string; extra: Record<string, unknown> } | undefined {
   if (requested === existing.path) return undefined;
+  const shown = shownPath(existing.path);
   return {
-    message: `Path conflicts with existing ${shownPath(existing.path)} (paths are case-insensitive).`,
+    message: `Path conflicts with existing ${shown === existing.path ? `'${shown}'` : shown} (paths are case-insensitive).`,
     extra: { existing_path: existing.path, case_insensitive: true },
   };
 }
