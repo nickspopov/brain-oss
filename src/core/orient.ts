@@ -42,6 +42,8 @@ export interface OrientState {
   orientationShown: boolean;
   /** Space id → AGENTS.md rev attached to a result in this session. */
   rulesDelivered: Map<string, number>;
+  /** The outbox state (newest answer and count) whose hint line was already shown. */
+  outboxShown?: string;
   expiresAt: number;
 }
 

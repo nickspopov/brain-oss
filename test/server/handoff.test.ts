@@ -7,9 +7,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { buildAgentsMd } from '../../src/adapters/http/discovery.js';
 import { readOpNames } from '../../src/app.js';
 import { setGrant } from '../../src/core/grants.js';
+import { contextFor } from '../../src/core/guard.js';
 import { recipientCheck } from '../../src/core/inbox.js';
 import { runJanitor } from '../../src/core/janitor.js';
 import { createPrincipal } from '../../src/core/principals.js';
+import { toAuthenticated } from '../../src/core/tokens.js';
 import { loadMigrations } from '../../src/db/migrate.js';
 import { READ_INBOX_STEP } from '../../src/ops/agent/start_here.js';
 import type { WriteResult } from '../helpers/api.js';
@@ -132,7 +134,7 @@ describe('recipient name check', () => {
     ]);
   });
 
-  it('no note for exact names, _agents, root files, updates; a note without example when nothing is close', async () => {
+  it('no note for exact names, _agents, root files, updates, or a folder that resembles no recipient', async () => {
     const c = await oriented(w.tokens['alice-helper']);
     const write = async (path: string, extra: Record<string, unknown> = {}) =>
       blocks((await c.callTool({ name: 'write', arguments: { space: 'handoff', path, content: '# X\n', message: 'm', ...extra } })) as CallToolResult);
@@ -141,10 +143,9 @@ describe('recipient name check', () => {
     expect(await write('Betabot/b.md')).toHaveLength(2);
     expect(await write('_agents/alice-helper.md')).toHaveLength(1);
     expect(await write('readme.md')).toHaveLength(1);
-    expect((await write('zzz/a.md')).slice(1)).toEqual([
-      "Note: 'zzz' is not an agent name; recipients find documents only under their exact name.",
-    ]);
-    expect(await write('zzz/a.md', { expected_rev: 1, content: '# Y\n' })).toHaveLength(1); // not a creation
+    for (const path of ['zzz/a.md', 'design/x.md', 'notes/x.md', 'archive/x.md']) expect(await write(path), path).toHaveLength(1);
+    expect(await write('betabto/a.md')).toHaveLength(2);
+    expect(await write('betabto/a.md', { expected_rev: 1, content: '# Y\n' })).toHaveLength(1); // not a creation
     // Other spaces are never checked.
     const other = (await c.callTool({ name: 'write', arguments: { space: 'shared', path: 'zzz/a.md', content: '# X\n', message: 'm' } })) as CallToolResult;
     expect(blocks(other)).toHaveLength(1);
@@ -159,12 +160,41 @@ describe('recipient name check', () => {
     expect(blocks(m)[1]).toContain("(e.g. 'betabot')");
     const p = createPrincipal(h.core, { name: 'gone-bot', kind: 'agent', trust: 'limited', ownerId: w.principals.alice.id }, w.principals.alice.id);
     const space = w.spaces.handoff;
-    // Without read on its folder the principal is not a recipient.
-    expect(recipientCheck(h.core, space, 'gone-bot/a.md')).toContain("'gone-bot' is not an agent name");
+    const check = (path: string) => recipientCheck(contextFor(h.core, toAuthenticated(w.principals['alice-helper'])), space, path);
+    // Without read on its folder the principal is not a recipient: nothing suggests it.
+    expect(check('gone-bto/a.md')).toBeUndefined();
     setGrant(h.core, { spaceId: space.id, scope: 'space', pathPrefix: null, docId: null, role: 'read', subjectType: 'principal', subjectId: p.id }, w.principals.alice.id);
-    expect(recipientCheck(h.core, space, 'gone-bot/a.md')).toBeUndefined();
+    expect(check('gone-bot/a.md')).toBeUndefined();
+    expect(check('gone-bto/a.md')).toContain("(e.g. 'gone-bot')");
     h.core.db.prepare('UPDATE principals SET disabled_at = 1 WHERE id = ?').run(p.id);
-    expect(recipientCheck(h.core, space, 'gone-bot/a.md')).toContain("'gone-bot' is not an agent name");
+    expect(check('gone-bto/a.md')).toBeUndefined();
+  });
+
+  it('a project space with messages on: ordinary folders never get the note, a misspelt recipient does', async () => {
+    const by = w.principals.alice.id;
+    h.core.db.prepare("UPDATE spaces SET inbox = 1 WHERE slug = 'proj-alpha'").run();
+    w.grant('proj-alpha', { principal: 'alice-helper' }, 'write');
+    for (const name of ['atlas-lead', 'archiver', 'design-bot', 'notes-keeper']) {
+      const p = createPrincipal(h.core, { name, kind: 'agent', trust: 'trusted', ownerId: by }, by);
+      setGrant(h.core, { spaceId: w.spaces['proj-alpha'].id, scope: 'space', pathPrefix: null, docId: null, role: 'read', subjectType: 'principal', subjectId: p.id }, by);
+    }
+    const c = await oriented(w.tokens['alice-helper']);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const r = (await c.callTool({ name, arguments: { space: 'proj-alpha', message: 'm', ...args } })) as CallToolResult;
+      expect(r.isError, JSON.stringify(args)).toBeFalsy();
+      return blocks(r).join('\n');
+    };
+    for (const folder of ['design', 'notes', 'archive', 'atlas', 'ops', 'specs']) {
+      expect(await call('write', { path: `${folder}/x.md`, content: '# X\n' }), folder).not.toContain('is not an agent name');
+    }
+    await call('write', { path: 'plan.md', content: '# Plan\n' });
+    expect(await call('move', { path: 'plan.md', to_path: 'done/plan.md', expected_rev: 1 })).not.toContain('is not an agent name');
+    for (const folder of ['atlas-led', 'atlas_lead', 'altas-lead', 'AtlasLead']) {
+      expect(await call('write', { path: `${folder}/x.md`, content: '# X\n' }), folder).toContain(`Note: '${folder}' is not an agent name; recipients find documents only under their exact name (e.g. 'atlas-lead').`);
+    }
+    // A recipient whose folder the caller cannot write is not suggested.
+    w.grant('proj-alpha', { principal: 'alice-helper' }, 'none', { path: 'atlas-lead/' });
+    expect(await call('write', { path: 'atlaslaed/x.md', content: '# X\n' })).not.toContain('atlas-lead');
   });
 });
 
