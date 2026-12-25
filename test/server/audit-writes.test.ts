@@ -60,6 +60,14 @@ const STEPS: { op: string; who: PrincipalName; run: (c: Client, s: State) => Pro
   // The curator agent (admin of shared through curators) decides with its curator tools.
   { op: 'proposal_decide', who: 'alice-assistant', run: (c, s) => c.call('proposal_decide', { id: s.proposal2, decision: 'accept' }) },
   {
+    op: 'space_rules_approve',
+    who: 'alice',
+    run: async (c) => {
+      const { doc } = await w.client('alphabot').call<WriteResult>('write', { space: 'proj-alpha', path: 'AGENTS.md', content: '# Rules\n', message: 'rules' });
+      return c.call('space_rules_approve', { id: doc!.id, rev: 1 });
+    },
+  },
+  {
     op: 'handoff_send',
     who: 'alphabot',
     run: async (c, s) => {
