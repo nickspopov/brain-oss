@@ -15,7 +15,7 @@ import type { GrantRow, PrincipalRow, Role, SpaceRow } from '../store/types.js';
 import { atLeast, rank, resolveRole, type Resolution } from './access/resolve.js';
 import { aclSnapshot, type AclSnapshot } from './access/snapshot.js';
 import type { Core } from './context.js';
-import { forbidden, invalidInput, notFound } from './errors.js';
+import { forbidden, invalidInput, notFound, OpError } from './errors.js';
 import { isInboxSpace } from './handoff.js';
 import { normalizePath, pathKey } from './paths.js';
 import { parseProtectedPaths } from './spaces.js';
@@ -213,8 +213,19 @@ export function requireSpace(ctx: AccessContext, slug: string, min: Role): Visib
   const space = ctx.snapshot.spaceBySlug.get(slug);
   const v = space ? visibility(ctx, space) : null;
   if (!v) throw notFound();
-  if (min !== 'read' && rank(v.role) < rank(min)) throw forbidden(min);
+  if (min !== 'read' && rank(v.role) < rank(min)) throw forbiddenAt(ctx, v.space, v.role, min);
   return v;
+}
+
+/**
+ * `forbidden` with the caller's role, the role needed and whom to ask. Only for a target the caller has `read` on; a
+ * space it does not see as such (a message-only member reading its own mail) is not named. No operation shows the
+ * admins of a space to an ordinary member, so they are not named either.
+ */
+export function forbiddenAt(ctx: AccessContext, space: SpaceRow, role: Role, min: Role, path?: string): OpError {
+  if (!visibility(ctx, space)) return forbidden(min);
+  const where = path === undefined ? `in ${space.slug}` : `on ${space.slug}/${path}`;
+  return new OpError('forbidden', { required_role: min, your_role: role }, `Your role ${where} is ${role}; this needs ${min}. Ask an admin of this space for it.`);
 }
 
 export interface DocRow {
@@ -274,7 +285,7 @@ function accessTo(ctx: AccessContext, doc: DocumentView | undefined, min: Role):
   if (!space) throw notFound();
   const role = roleAt(ctx, space, doc.path_key, doc.id);
   if (!atLeast(role, 'read')) throw notFound();
-  if (!atLeast(role, min)) throw forbidden(min);
+  if (!atLeast(role, min)) throw forbiddenAt(ctx, space, role, min, doc.path);
   return { space, doc, role };
 }
 
@@ -322,7 +333,7 @@ export function requirePathIn(ctx: AccessContext, space: SpaceRow, rawPath: stri
   const existing = getLiveDocViewByPathKey(ctx.core.db, space.id, key);
   const role = roleAt(ctx, space, key, existing?.id);
   if (!atLeast(role, 'read')) throw notFound();
-  if (!atLeast(role, min)) throw forbidden(min);
+  if (!atLeast(role, min)) throw forbiddenAt(ctx, space, role, min, path);
   return { space, path, pathKey: key, existing, role };
 }
 
@@ -589,7 +600,7 @@ export function requireProposal(ctx: AccessContext, id: string, min: 'read' | 'a
   const p = getProposalView(ctx.core.db, id);
   const a = p ? proposalAccessOf(ctx, p) : null;
   if (!a) throw notFound();
-  if (min === 'admin' && !atLeast(a.role, 'admin')) throw forbidden('admin');
+  if (min === 'admin' && !atLeast(a.role, 'admin')) throw forbiddenAt(ctx, a.space, a.role, 'admin', a.path);
   return a;
 }
 

@@ -156,15 +156,17 @@ describe('case-insensitive paths', () => {
   it('write that differs only by case: conflict names the existing path', async () => {
     const alice = w.client('alice');
     await alice.call('write', { space: 'shared', path: 'admin/AGENTS.md', content: '# A', expected_rev: 0, message: 'm' });
-    for (const input of [{}, { expected_rev: 0 }, { expected_rev: 7 }]) {
+    const exists = 'shared/admin/AGENTS.md exists at rev 1; pass expected_rev=1 to replace it.';
+    const stale = 'shared/admin/AGENTS.md is at rev 1, you passed 7; read it again, then pass expected_rev=1.';
+    for (const [input, step] of [[{}, exists], [{ expected_rev: 0 }, exists], [{ expected_rev: 7 }, stale]] as const) {
       const e = await failure(alice.call('write', { space: 'shared', path: 'admin/agents.md', content: '# B', message: 'm', ...input }));
       expect(e.code).toBe('conflict');
-      expect(e.message).toBe("write failed: conflict: Path conflicts with existing 'admin/AGENTS.md' (paths are case-insensitive).");
+      expect(e.message).toBe("write failed: conflict: Path conflicts with existing 'admin/AGENTS.md' (paths are case-insensitive). " + step);
       expect(e.details).toMatchObject({ existing_path: 'admin/AGENTS.md', case_insensitive: true });
     }
-    // Same case: the old message stays.
+    // Same case: no note about case.
     const same = await failure(alice.call('write', { space: 'shared', path: 'admin/AGENTS.md', content: '# B', message: 'm' }));
-    expect(same.message).toBe('write failed: conflict: Conflict with the current state.');
+    expect(same.message).toBe(`write failed: conflict: ${exists}`);
     expect(same.details).not.toHaveProperty('existing_path');
   });
 
@@ -175,7 +177,7 @@ describe('case-insensitive paths', () => {
     const e = await failure(alice.call('move', { id: other.doc.id, to_path: 'notes/plan.md', message: 'm' }));
     expect(e.code).toBe('conflict');
     expect(e.details).toMatchObject({ reason: 'path_taken', existing_path: 'Notes/Plan.md' });
-    expect(e.message).toBe("move failed: conflict: Path conflicts with existing 'Notes/Plan.md' (paths are case-insensitive).");
+    expect(e.message).toBe("move failed: conflict: Path conflicts with existing 'Notes/Plan.md' (paths are case-insensitive). shared/Notes/Plan.md already exists; choose another path.");
     const renamed = await alice.call<{ doc: { path: string } }>('move', { id: other.doc.id, to_path: 'OTHER.md', message: 'm' });
     expect(renamed.doc.path).toBe('OTHER.md');
   });

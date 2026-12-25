@@ -274,6 +274,6 @@ describe('MCP transport rules', () => {
     const r = await mcp.raw('whoami');
     expect(r.status).toBe(429);
     expect(r.body).toMatchObject({ ok: false, error: { code: 'rate_limited', retryable: true } });
-    expect(JSON.parse(r.text).rendered).toMatch(/^ERROR rate_limited: .*\n.*retry_after_ms/);
+    expect(JSON.parse(r.text).rendered).toMatch(/^ERROR rate_limited: Too many reads\. Wait \d+ s, then repeat the same call\.$/);
   });
 });
