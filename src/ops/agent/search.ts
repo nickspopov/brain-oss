@@ -1,6 +1,7 @@
 // search: full-text search in Russian and English over accessible content only.
 import { z } from 'zod';
 import { COLUMNS, explainNoResults, search } from '../../core/search/query.js';
+import { renamed } from '../aliases.js';
 import { defineOp } from '../define.js';
 import { CursorSchema, DocInfoSchema, PathSchema, SlugSchema } from '../types.js';
 import { authorText, newNonce, quoted } from './llmtext.js';
@@ -13,7 +14,7 @@ export const searchOp = defineOp({
     'in Russian and English ("deploying" finds "deploy", "recipes" finds "recipe"); "quoted text" and words with inner punctuation ' +
     '(gmail.py, harness-open) are matched as phrases; the last word also matches as a prefix. Documents with all ' +
     'the words come first, then documents with only some of them (match "partial", with missing_words); in each ' +
-    'group messages come after documents. Narrow with spaces, path_prefix (a folder) and tags ' +
+    'group messages come after documents. Narrow with spaces (space: "x" works too), path_prefix (a folder) and tags ' +
     '(all must be present). Each result has the document, a snippet around the match with highlights ' +
     '([start, end) offsets in snippet.text) and the fields that matched. limit 10 by default, max 50; ' +
     'paginate with cursor/next_cursor (up to 200 results).',
@@ -27,6 +28,7 @@ export const searchOp = defineOp({
       cursor: CursorSchema.optional(),
     })
     .strict(),
+  aliases: [renamed('space', 'spaces', (v) => (typeof v === 'string' ? [v] : v))],
   output: z.object({
     results: z.array(
       z.object({

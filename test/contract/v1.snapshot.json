@@ -10119,6 +10119,11 @@
           "more": {
             "type": "boolean"
           },
+          "outbox_answered": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "canonical_space": {
             "type": [
               "string",
@@ -10264,7 +10269,7 @@
             }
           },
           "due_at": {
-            "description": "When you need the answer: milliseconds since the epoch, in the future, at most 366 days ahead. Cannot be combined with request_id.",
+            "description": "When you need the answer: an ISO 8601 time with a zone (2026-12-26T09:00:00Z, 2026-12-26T10:00:00+01:00) or milliseconds since the epoch; in the future, at most 366 days ahead. Cannot be combined with request_id.",
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
@@ -10699,6 +10704,11 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "open": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "newest": {
             "anyOf": [
               {
@@ -10725,6 +10735,11 @@
                   "external": {
                     "type": "boolean"
                   },
+                  "rev": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
                   "resolution": {
                     "type": "string",
                     "enum": [
@@ -10742,7 +10757,8 @@
                   "canonical_space",
                   "from",
                   "title",
-                  "external"
+                  "external",
+                  "rev"
                 ],
                 "additionalProperties": false
               },
@@ -10821,6 +10837,7 @@
           "minutes_left",
           "waiting",
           "answered",
+          "open",
           "newest",
           "next_call",
           "watch_minutes",
@@ -11174,6 +11191,9 @@
                   "type": "string"
                 },
                 "snippet": {
+                  "type": "string"
+                },
+                "thread_id": {
                   "type": "string"
                 }
               },
@@ -14628,17 +14648,48 @@
                       "body"
                     ]
                   }
+                },
+                "match": {
+                  "type": "string",
+                  "enum": [
+                    "all",
+                    "partial"
+                  ]
+                },
+                "missing_words": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "thread_id": {
+                  "type": "string"
                 }
               },
               "required": [
                 "doc",
                 "snippet",
-                "matched_in"
+                "matched_in",
+                "match"
               ],
               "additionalProperties": false
             }
           },
           "next_cursor": {
+            "type": "string"
+          },
+          "searched_spaces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "searched_more": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "suggestion": {
             "type": "string"
           }
         },

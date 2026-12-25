@@ -87,6 +87,8 @@ describe('search', () => {
     expect(paths(await search(hermes, { query: 'zulu', path_prefix: 'Team/' })).sort()).toEqual(['team/x.md', 'team/y.md']);
     expect(paths(await search(hermes, { query: 'zulu', tags: ['ops'] })).sort()).toEqual(['team/x.md', 'team/y.md']);
     expect(paths(await search(hermes, { query: 'zulu', tags: ['ops', 'night'] }))).toEqual(['team/x.md']);
+    for (const space of ['handoff', ['handoff']]) expect(paths(await search(hermes, { query: 'zulu', space }))).toEqual(['h.md']);
+    await expect(search(hermes, { query: 'zulu', space: 'handoff', spaces: ['shared'] })).rejects.toMatchObject({ code: 'invalid_input' });
     // An invisible and a nonexistent space in the filter give the same empty result.
     const hidden = await hermes.raw('search', { query: 'zulu', spaces: ['proj-beta'] });
     const missing = await hermes.raw('search', { query: 'zulu', spaces: ['no-such-space'] });

@@ -1,7 +1,7 @@
 // handoff_send, handoff_inbox, handoff_ack: messages between agents and people, with
 // explicit acknowledgement. Reading a message uses the ordinary `read`.
 import { z } from 'zod';
-import { forbidden } from '../../core/errors.js';
+import { forbidden, invalidInput } from '../../core/errors.js';
 import {
   answeredFor,
   boxMessages,
@@ -17,7 +17,7 @@ import {
   type MessageOut,
 } from '../../core/inbox.js';
 import { ackMessage, mailExtras, sendableRecipients, sendMessage } from '../../core/messages.js';
-import { defineOp } from '../define.js';
+import { defineOp, type InputAlias } from '../define.js';
 import { OWNER } from '../owner.js';
 import { DocInfoSchema, IdSchema, IsoTime, RequestIdSchema, SlugSchema } from '../types.js';
 import { MISSING_ID, recheckDocReplay, RevNumber, writeCtx } from './common.js';
@@ -73,6 +73,20 @@ type InboxMsg = z.output<typeof InboxMessageSchema>;
 
 const NO_REQUEST_ID = 'request_id cannot be combined with options, due_at or related_to.';
 
+const ISO_ZONED = /^(\d{4}-\d\d-\d\d)T\d\d:\d\d(:\d\d(\.\d{1,9})?)?(Z|[+-]\d\d:\d\d)$/;
+
+/** `due_at` as an ISO 8601 time with a zone; without one the server would have to guess whose clock it is. */
+const isoDueAt: InputAlias = (input) => {
+  if (typeof input.due_at !== 'string') return input;
+  const date = ISO_ZONED.exec(input.due_at)?.[1];
+  const ms = Date.parse(input.due_at);
+  // Date.parse rolls 30 February over into March.
+  if (date === undefined || Number.isNaN(ms) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+    throw invalidInput('due_at', 'must be an ISO 8601 time with a zone, such as 2026-12-26T09:00:00Z or 2026-12-26T10:00:00+01:00, or milliseconds since the epoch');
+  }
+  return { ...input, due_at: ms };
+};
+
 const CountsSchema = z.object({ new: z.number().int(), updated: z.number().int(), received: z.number().int(), done: z.number().int(), declined: z.number().int() });
 
 // --- handoff_send -------------------------------------------------------------------------------------
@@ -118,7 +132,7 @@ export const handoffSendOp = defineOp({
         .min(0)
         .max(Number.MAX_SAFE_INTEGER)
         .optional()
-        .describe('When you need the answer: milliseconds since the epoch, in the future, at most 366 days ahead. Cannot be combined with request_id.'),
+        .describe('When you need the answer: an ISO 8601 time with a zone (2026-12-26T09:00:00Z, 2026-12-26T10:00:00+01:00) or milliseconds since the epoch; in the future, at most 366 days ahead. Cannot be combined with request_id.'),
       related_to: z
         .array(z.object({ kind: z.enum(['message', 'doc']), id: IdSchema }).strict())
         .max(3)
@@ -133,6 +147,7 @@ export const handoffSendOp = defineOp({
         c.addIssue({ code: 'custom', path: ['request_id'], message: NO_REQUEST_ID });
       }
     }),
+  aliases: [isoDueAt],
   output: SendOutput,
   effect: 'write',
   requires: 'any',
