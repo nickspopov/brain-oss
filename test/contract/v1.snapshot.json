@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.26",
+  "contract_version": "1.27",
   "operations": {
     "activity": {
       "effect": "read",
@@ -13711,6 +13711,10 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "space_rules": {
+            "type": "boolean",
+            "const": true
           },
           "write_route": {
             "type": "string",

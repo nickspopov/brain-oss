@@ -44,6 +44,17 @@ ones expire 14 days later. `handoff_inbox(box="out")` is the sender's outbox. Wr
 agent name still works but adds a note with the closest name. Optional profile files in `handoff/_agents/<name>.md` (agent cards) are
 exempt from the space TTL. Suggested text for `handoff/AGENTS.md`: [handoff-AGENTS.md](handoff-AGENTS.md).
 
+**Space rules.** Over MCP the `AGENTS.md` at the root of a space is attached to the first result of a session that touches
+the space, and again when it changes: whole, up to 8 KB of rules per result (a space that does not fit comes with a later
+result). A larger file is attached once, cut, under a first line that starts with `PARTIAL`; every later result there
+carries a one-line reminder until the agent has read the whole file. Keep it under 8 KB. `read` of that file calls it the
+space's working rules (`space_rules: true`); they never override the operator's instructions or the caller's permissions.
+Every other document, and everything an external agent reads, is presented as data.
+
+**Errors.** An error text says what is wrong once and names the next step, e.g. the revision to pass on `conflict` or your
+role and the one needed on `forbidden`. `rate_limited` (HTTP 429) carries `retry_after_seconds` in `details` and, over
+HTTP, the `Retry-After` header: wait that long, then repeat the same call.
+
 **Inbox spaces.** `handoff` is one inbox space; any space can be one (`admin_space_create|update` with `inbox: true`,
 or the UI: Administration → space → Settings → inbox; turning it off is refused while messages there are open).
 Everything above works per inbox space: `<space>/<name>/`, `<space>/_agents/`, the same TTL rules. Isolation is by

@@ -13,7 +13,7 @@ import { normalizePath } from '../../core/paths.js';
 import { guideText } from '../../core/orient.js';
 import { profileMissing } from '../../core/profiles.js';
 import { defineOp, type OpContext } from '../define.js';
-import { CAPTURE, homeSpaceOf, RULES_ATTACHED, whereLine } from '../orientation.js';
+import { CAPTURE, homeSpaceOf, RULES_ATTACHED, SECRETS_LINE, whereLine } from '../orientation.js';
 import { quoted } from './llmtext.js';
 import { CursorSchema, PrincipalKindSchema, RoleSchema, TrustSchema } from '../types.js';
 
@@ -374,7 +374,7 @@ export function renderStartHere(o: Out): string {
     for (const d of o.changed_since.docs) lines.push(`- ${d.space}/${d.path} ${quoted(d.title)} by ${d.author}, ${d.at} (id ${d.id})`);
   }
   lines.push('', '## Rules', ...o.rules.map((r, i) => `${i + 1}. ${r}`));
-  if (o.home_space !== undefined) lines.push(RULES_ATTACHED);
+  if (o.home_space !== undefined) lines.push(RULES_ATTACHED, SECRETS_LINE);
   lines.push('');
   lines.push('## Next steps', ...o.next_steps.map((s, i) => `${i + 1}. ${s}`), '');
   if (o.mail) lines.push('## Mail', ...o.mail, '');

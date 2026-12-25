@@ -6,7 +6,8 @@ import type { AnyOp, Caller, OpContext } from './define.js';
 import { orientKey } from './agent/start_here.js';
 import { presentationOf, visibleOps } from './registry.js';
 import { isCuratorMember } from '../core/access/snapshot.js';
-import { ATTACH_MAX, orientationText, rulesBlock } from './orientation.js';
+import type { SpaceRow } from '../core/types.js';
+import { orientationText, RULES_MAX, rulesBlock, rulesReminder, type RulesBlock } from './orientation.js';
 
 export const NOT_ORIENTED_NOTE = 'Not oriented yet: call start_here once.';
 export const agentsMdNote = (slug: string) => `Note: read ${slug}/AGENTS.md before working here.`;
@@ -20,24 +21,47 @@ interface DocLike {
   path?: unknown;
 }
 
-function slugsTouched(op: AnyOp, input: unknown, result: unknown): { touched: string[]; agentsRead: string[] } {
+interface Touched {
+  touched: string[];
+  /** Spaces whose AGENTS.md is in this very payload, in any form. */
+  agentsRead: string[];
+  /** Those where the payload has all of its current text. */
+  agentsWhole: string[];
+}
+
+function slugsTouched(op: AnyOp, input: unknown, result: unknown): Touched {
   const touched = new Set<string>();
   const agentsRead = new Set<string>();
+  const agentsWhole = new Set<string>();
   const i = (input ?? {}) as { space?: unknown };
-  const r = (result ?? {}) as { doc?: DocLike; results?: { doc?: DocLike }[]; spaces?: { slug?: unknown; agents_md?: unknown }[]; proposal?: DocLike };
+  const r = (result ?? {}) as {
+    doc?: DocLike & { rev?: unknown };
+    results?: { doc?: DocLike }[];
+    spaces?: { slug?: unknown; agents_md?: { truncated?: unknown } }[];
+    proposal?: DocLike;
+    revision?: { rev?: unknown };
+    content?: unknown;
+    truncated?: unknown;
+    partial?: unknown;
+  };
   if (op.name === 'spaces') {
     // `spaces` carries AGENTS.md of every space the caller can read it in.
-    for (const s of r.spaces ?? []) if (typeof s.slug === 'string' && s.agents_md) agentsRead.add(s.slug);
-    return { touched: [], agentsRead: [...agentsRead] };
+    for (const s of r.spaces ?? []) {
+      if (typeof s.slug !== 'string' || !s.agents_md) continue;
+      agentsRead.add(s.slug);
+      if (s.agents_md.truncated === false) agentsWhole.add(s.slug);
+    }
+    return { touched: [], agentsRead: [...agentsRead], agentsWhole: [...agentsWhole] };
   }
-  if (!SPACE_OPS.has(op.name)) return { touched: [], agentsRead: [] };
+  if (!SPACE_OPS.has(op.name)) return { touched: [], agentsRead: [], agentsWhole: [] };
   if (typeof i.space === 'string') touched.add(i.space);
   const docs: DocLike[] = [r.doc, r.proposal, ...(r.results ?? []).map((h) => h.doc)].filter((d): d is DocLike => !!d);
   for (const d of docs) if (typeof d.space === 'string') touched.add(d.space);
   if (op.name === 'read' && r.doc && typeof r.doc.space === 'string' && typeof r.doc.path === 'string' && r.doc.path.toLowerCase() === AGENTS_MD) {
     agentsRead.add(r.doc.space);
+    if (r.content !== undefined && r.truncated === false && r.partial === undefined && r.revision?.rev === r.doc.rev) agentsWhole.add(r.doc.space);
   }
-  return { touched: [...touched], agentsRead: [...agentsRead] };
+  return { touched: [...touched], agentsRead: [...agentsRead], agentsWhole: [...agentsWhole] };
 }
 
 /** Notes to append to an MCP tool result; updates the session state. */
@@ -106,7 +130,7 @@ export const CURATOR_TOOLS: ReadonlySet<string> = new Set(['curation_unsorted_li
 export interface Attachments {
   /** Extra MCP content blocks, after the payload and the notes. */
   blocks: string[];
-  /** AGENTS.md revisions attached (audit `rules_rev_delivered`). */
+  /** AGENTS.md revisions attached whole (audit `rules_rev_delivered`). */
   rules: { space: string; rev: number }[];
 }
 
@@ -115,7 +139,9 @@ const NONE: Attachments = { blocks: [], rules: [] };
 /**
  * Contract 1.14 attachments to an MCP result: the orientation block once per session, each touched
  * space's AGENTS.md once per session (again when its rev changed), and one `Next:` line when the next
- * step is unambiguous. Together at most ATTACH_MAX bytes; the payload is never cut. The v1 note lines
+ * step is unambiguous. AGENTS.md goes whole (1.27): up to RULES_MAX bytes per result, a space that does not fit
+ * waits for a later one. One larger than that is attached cut, marked PARTIAL, once per session and rev; it does
+ * not count as delivered, and a reminder line follows until it is read whole. The payload is never cut. The v1 note lines
  * (`Not oriented yet`, `Note: read <slug>/AGENTS.md`) are frozen and stay as they were.
  */
 export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, result: unknown): Attachments {
@@ -126,35 +152,50 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
   if (key === undefined) return NONE;
   const st = ctx.core.orient.touch(key);
   const out: Attachments = { blocks: [], rules: [] };
-  let left = ATTACH_MAX;
   if (!st.orientationShown && !st.oriented) {
     st.orientationShown = true;
-    const text = orientationText(ctx, { owner: ctx.core.config.owner, firstResult: true });
-    out.blocks.push(text);
-    left -= Buffer.byteLength(text, 'utf8');
+    out.blocks.push(orientationText(ctx, { owner: ctx.core.config.owner, firstResult: true }));
   }
-  const { touched, agentsRead } = slugsTouched(op, input, result);
-  // AGENTS.md in this very payload (read of it, or `spaces`): counts as delivered at its current rev.
-  for (const slug of agentsRead) {
+  const { touched, agentsWhole } = slugsTouched(op, input, result);
+  // The whole AGENTS.md in this very payload (read of it, or `spaces`): counts as delivered at its current rev.
+  for (const slug of agentsWhole) {
     const s = ctx.snapshot.spaceBySlug.get(slug);
     const doc = s ? readableAgentsMd(ctx, s) : undefined;
     if (s && doc) st.rulesDelivered.set(s.id, doc.head_rev);
   }
+  let left = RULES_MAX;
+  let cut: { space: SpaceRow; block: RulesBlock } | undefined;
+  const reminders: string[] = [];
   for (const slug of touched) {
     const s = ctx.snapshot.spaceBySlug.get(slug);
-    if (!s || left < 1024) continue;
+    const doc = s ? readableAgentsMd(ctx, s) : undefined;
+    if (!s || !doc) continue;
     const had = st.rulesDelivered.get(s.id);
-    const current = readableAgentsMd(ctx, s);
-    if (!current || had === current.head_rev) continue;
-    const r = rulesBlock(ctx, s, left, had);
-    if (!r) continue;
-    st.rulesDelivered.set(s.id, r.rev);
-    out.blocks.push(r.text);
-    out.rules.push({ space: s.slug, rev: r.rev });
-    left -= Buffer.byteLength(r.text, 'utf8');
+    const seen = st.rulesPartial.get(s.id);
+    if (had === doc.head_rev) continue;
+    if (seen === doc.head_rev) {
+      reminders.push(rulesReminder(s, doc));
+      continue;
+    }
+    const block = rulesBlock(ctx, s, Math.max(had ?? 0, seen ?? 0) || undefined);
+    if (!block) continue;
+    if (block.partial) {
+      cut ??= { space: s, block };
+      continue;
+    }
+    if (block.bytes > left) continue;
+    st.rulesDelivered.set(s.id, block.rev);
+    out.blocks.push(block.text);
+    out.rules.push({ space: s.slug, rev: block.rev });
+    left -= block.bytes;
   }
+  if (cut && out.rules.length === 0) {
+    st.rulesPartial.set(cut.space.id, cut.block.rev);
+    out.blocks.push(cut.block.text);
+  }
+  out.blocks.push(...reminders);
   const next = nextLine(op, result);
-  if (next && left >= Buffer.byteLength(next, 'utf8')) out.blocks.push(next);
+  if (next) out.blocks.push(next);
   return out;
 }
 
