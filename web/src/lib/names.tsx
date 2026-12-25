@@ -4,6 +4,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { admin, api } from '../api/client';
+import { tx } from '../i18n';
 import { useSession } from '../session';
 
 export interface Named {
@@ -51,11 +52,15 @@ export function PersonName({ handle, display }: { handle: string; display: strin
   return <b title={display !== handle ? handle : undefined}>{display}</b>;
 }
 
+/** A space's name; an agent home that still carries its slug as name is "Archivist’s home". */
+export const spaceNameOf = (s: { slug: string; name: string }, owner: string | undefined): string => (owner && (!s.name || s.name === s.slug) ? tx.library.list.homeOf(owner) : s.name || s.slug);
+
 /** Space slug → name, from `spaces` (the slug while it loads or for a space not listed). */
 export function useSpaceNames(): (slug: string) => string {
   const q = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
+  const display = useDisplayOf();
   return useMemo(() => {
-    const m = new Map((q.data?.spaces ?? []).map((s) => [s.slug, s.name]));
+    const m = new Map((q.data?.spaces ?? []).map((s) => [s.slug, spaceNameOf(s, s.home_of && display(s.home_of))]));
     return (slug: string) => m.get(slug) ?? slug;
-  }, [q.data]);
+  }, [q.data, display]);
 }

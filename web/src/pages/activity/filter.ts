@@ -32,6 +32,15 @@ export function activityParams(f: ActivityFilter): URLSearchParams {
   return p;
 }
 
+/** The handle for what was typed in "Person or agent": a handle, or the display name of exactly one of `people`; else as typed. */
+export function authorOf(text: string, people: { name: string; display_name: string }[] | undefined): string | undefined {
+  const s = text.trim();
+  if (!s) return undefined;
+  if (people?.some((p) => p.name === s)) return s;
+  const named = (people ?? []).filter((p) => p.display_name.toLowerCase() === s.toLowerCase());
+  return named.length === 1 ? named[0]!.name : s;
+}
+
 /** `activity` input of the fallback for a filter: only set fields; "flagged" is a client filter. */
 export function activityInput(f: ActivityFilter, before?: string, limit = 50): { space?: string; author?: string; before?: string; limit: number } {
   return { ...(f.space ? { space: f.space } : {}), ...(f.author ? { author: f.author } : {}), ...(before ? { before } : {}), limit };

@@ -116,7 +116,7 @@ function MemberRow({ m, d, onCustom }: { m: SpaceMember; d: SpaceMembersOut; onC
         <div className="flex flex-wrap items-center gap-1.5">
           {editable ? (
             <Select
-              aria-label={t.roleFor(m.name)}
+              aria-label={t.roleFor(m.display_name || m.name)}
               value={a.role}
               disabled={set.isPending}
               onChange={(e) => {
@@ -146,7 +146,7 @@ function MemberRow({ m, d, onCustom }: { m: SpaceMember; d: SpaceMembersOut; onC
       </td>
       <td className="py-2 align-top">
         {!a.superadmin && (
-          <Menu label={t.more(m.name)} button="⋯" buttonClass="rounded px-2 py-0.5 text-text-3 hover:bg-hover">
+          <Menu label={t.more(m.display_name || m.name)} button="⋯" buttonClass="rounded px-2 py-0.5 text-text-3 hover:bg-hover">
             {(close) =>
               a.personal === null ? (
                 <p className="px-3 py-1.5 text-sm text-text-3">{groupOnly ? t.viaGroupOnly(a.groups.map((g) => g.name).join(', ')) : tx.members.advancedHint}</p>
@@ -184,7 +184,7 @@ function AddMember({ d }: { d: SpaceMembersOut }) {
   const add = useAdminMutation(
     (i: GrantKey & { role: Role; request_id: string }) => admin.grantSet(i),
     (_o, i) => {
-      setDone(t.added(i.subject.name));
+      setDone(t.added(d.candidates.find((c) => c.type === i.subject.type && c.name === i.subject.name)?.display_name || i.subject.name));
       setPick('');
     },
   );

@@ -1,7 +1,7 @@
 // All activity's filters (pages/activity/filter.ts), ported from the v0.4.1 feed helpers' tests (feed.test.ts, W9):
 // each old assertion keeps its strength on the new address (`kind=flagged` for `attention=1`), see W9-NOTES.
 import { describe, expect, it } from 'vitest';
-import { activityFilterFromParams, activityInput, activityParams, digestKinds, groupByDay, shouldAutoLoad, untilOf, visibleEvents } from '../src/pages/activity/filter';
+import { activityFilterFromParams, activityInput, activityParams, authorOf, digestKinds, groupByDay, shouldAutoLoad, untilOf, visibleEvents } from '../src/pages/activity/filter';
 import { redirectTarget } from '../src/lib/redirects';
 import { routes } from '../src/lib/routes';
 
@@ -34,6 +34,21 @@ describe('activity filter (ported from “feed filter”)', () => {
     const xs = [ev(1), ev(2, { flagged: true })];
     expect(visibleEvents(xs, { kind: 'flagged' }).map((i) => i.id)).toEqual(['E2']);
     expect(visibleEvents(xs, {})).toHaveLength(2);
+  });
+
+  it('who: a handle or a display name is sent as the handle; a name two share, or an unknown one, goes as typed', () => {
+    const people = [
+      { name: 'team-coder', display_name: 'Coder' },
+      { name: 'ops', display_name: 'Ops' },
+      { name: 'ops-two', display_name: 'Ops' },
+      { name: 'coder', display_name: 'Old coder' },
+    ];
+    expect(authorOf(' Old Coder ', people)).toBe('coder');
+    expect(authorOf('coder', people)).toBe('coder');
+    expect(authorOf('Coder', people)).toBe('team-coder');
+    expect(authorOf('Ops', people)).toBe('Ops');
+    expect(authorOf('nobody', undefined)).toBe('nobody');
+    expect(authorOf('  ', people)).toBeUndefined();
   });
 
   it('auto-load only for flagged, while short, within the page budget', () => {

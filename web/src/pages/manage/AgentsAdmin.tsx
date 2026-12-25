@@ -7,7 +7,7 @@ import { useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { admin } from '../../api/client';
 import type { AdminPrincipal, AdminToken, GrantKey, Ladder, Role, Trust } from '../../api/types';
-import { AdminFrame, CARD, CopyButton, Done, Field, HARNESS_OPTIONS, HarnessField, harnessChoice, INPUT, useAdminMutation } from '../../components/admin';
+import { AdminFrame, CARD, CopyButton, Done, Field, HARNESS_OPTIONS, HarnessField, harnessChoice, INPUT, useAdminMutation, useAdminNames } from '../../components/admin';
 import { Select } from '../../components/controls';
 import { Notice } from '../../components/DocActions';
 import { BTN, BTN_DANGER, BTN_PRIMARY, WriteError } from '../../components/edit';
@@ -15,6 +15,7 @@ import { Badge, ErrorView, Spinner } from '../../components/ui';
 import { GRANT_ROLE_LABEL, LEVEL_LABEL as GRANT_LEVEL, targetText, tokenStatus, withToken } from '../../lib/admin';
 import { formatTime, ROLE_LABEL } from '../../lib/format';
 import { accessLine, ENGINE_ROLE, LADDER_LABEL, ladderOptions, requiresApproval } from '../../lib/roles';
+import { displayOf, type DisplayOf } from '../../lib/names';
 import { routes } from '../../lib/routes';
 import { managePaths } from './paths';
 import { useTopBar } from '../../ui/TopBar';
@@ -30,8 +31,8 @@ const TRUST_HINT = tx.principals.trustHint;
 const OUTSIDE = '__outside';
 
 /** Who manages this agent or person: the managing person in Brain, or the outside person of an external agent. */
-export function managerOf(p: AdminPrincipal): string | null {
-  return p.external ? (p.external.owner_label ?? p.owner) : p.owner;
+export function managerOf(p: AdminPrincipal, display: DisplayOf): string | null {
+  return p.external?.owner_label ?? (p.owner && display(p.owner));
 }
 
 /** Exceptions only: External and Disabled; administrators on their own page. */
@@ -125,12 +126,13 @@ export function PrincipalsAdminPage() {
 }
 
 function PrincipalList({ title, items, empty }: { title: string; items: AdminPrincipal[]; empty: string }) {
+  const names = useAdminNames();
   return (
     <section aria-label={title}>
       {items.length === 0 && <p className="text-sm text-text-3">{empty}</p>}
       <ul className="adm-list">
         {items.map((p) => {
-          const manager = managerOf(p);
+          const manager = managerOf(p, names.person);
           return (
             <li key={p.id} className="px-1 py-2">
               {/* name · what it does · manager · last seen · status. */}
@@ -169,7 +171,7 @@ function CreatePrincipal({ kind, principals, onCancel }: { kind: 'agent' | 'huma
     (i: Parameters<typeof admin.principalCreate>[0] & { request_id: string }) => admin.principalCreate(i),
     (out) =>
       navigate(managePaths.agent(out.principal.name), {
-        state: { notice: out.principal.kind === 'agent' ? tx.principals.agentCreated(out.principal.name) : tx.principals.created(out.principal.name) },
+        state: { notice: out.principal.kind === 'agent' ? tx.principals.agentCreated(out.principal.display_name || out.principal.name) : tx.principals.created(out.principal.display_name || out.principal.name) },
       }),
   );
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
@@ -213,7 +215,7 @@ function CreatePrincipal({ kind, principals, onCancel }: { kind: 'agent' | 'huma
                 <option value="">—</option>
                 {people.map((p) => (
                   <option key={p.id} value={p.name}>
-                    {p.name}
+                    {p.display_name || p.name}
                   </option>
                 ))}
                 {kind === 'agent' && <option value={OUTSIDE}>{tx.principals.outsideOption}</option>}
@@ -591,7 +593,7 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
 /** Overview: who it is, what it does, how to reach it, manager, harness, status, last seen; edit; legacy card. */
 function Overview({ p, all }: { p: AdminPrincipal; all: AdminPrincipal[] }) {
   const t = tx.principalPage;
-  const manager = managerOf(p);
+  const manager = managerOf(p, displayOf(all));
   const harness = p.harness ? (HARNESS_OPTIONS.find((o) => o.value === harnessChoice(p.harness!))?.label ?? p.harness) : null;
   return (
     <div className="space-y-5">
@@ -619,6 +621,7 @@ function Overview({ p, all }: { p: AdminPrincipal; all: AdminPrincipal[] }) {
 /** Fields found in its old `_agents/<name>.md` cards: shown only here, used only when a human says so. */
 function LegacyCards({ p }: { p: AdminPrincipal }) {
   const t = tx.principalPage;
+  const names = useAdminNames();
   const q = useQuery({ queryKey: ['admin', 'profile', p.name], queryFn: () => admin.profileGet(p.name), enabled: p.kind !== 'system' });
   const use = useAdminMutation((i: Parameters<typeof admin.principalUpdate>[0] & { request_id: string }) => admin.principalUpdate(i));
   if (!q.data || q.data.cards.length === 0) return null;
@@ -635,7 +638,7 @@ function LegacyCards({ p }: { p: AdminPrincipal }) {
         return (
           <div key={c.doc_id} className="space-y-1 text-sm">
             <p className="text-xs text-text-3">
-              {t.cardHint(`${c.space}/${c.path}`)}{' '}
+              {t.cardHint(`${names.space(c.space)} · ${c.path}`)}{' '}
               <Link className="text-accent hover:underline" to={routes.doc(c.space, c.path)}>
                 {tx.common.open}
               </Link>
@@ -768,10 +771,9 @@ type ExplainSpaceOut = Awaited<ReturnType<typeof admin.accessExplain>>['spaces']
 export function AccessTab({ p }: { p: AdminPrincipal }) {
   const t = tx.principalPage;
   const q = useQuery({ queryKey: ['admin', 'explain', p.name, '', ''], queryFn: () => admin.accessExplain({ principal: p.name }) });
-  const spaces = useQuery({ queryKey: ['admin', 'spaces'], queryFn: () => admin.spaceList(true) });
+  const names = useAdminNames();
   if (q.isPending) return <Spinner />;
   if (q.isError) return <ErrorView error={q.error} />;
-  const names = new Map((spaces.data?.spaces ?? []).map((s) => [s.slug, s.name]));
   const isMember = (s: ExplainSpaceOut) => (s.member ? s.member.member : s.visible);
   const member = q.data.spaces.filter((s) => isMember(s) && !s.archived);
   const other = q.data.spaces.filter((s) => !isMember(s) && !s.archived);
@@ -784,28 +786,29 @@ export function AccessTab({ p }: { p: AdminPrincipal }) {
         {member.length === 0 && <p className="text-sm text-text-3">{t.noSpaces}</p>}
         <ul className="adm-list" aria-label={t.spaces(member.length)}>
           {member.map((s) => (
-            <AccessRow key={s.space} s={s} name={names.get(s.space) ?? s.space} />
+            <AccessRow key={s.space} s={s} name={names.space(s.space)} />
           ))}
         </ul>
       </section>
-      {p.role !== 'superadmin' && <AddToSpace p={p} spaces={other.map((s) => ({ slug: s.space, name: names.get(s.space) ?? s.space }))} />}
+      {p.role !== 'superadmin' && <AddToSpace p={p} spaces={other.map((s) => ({ slug: s.space, name: names.space(s.space) }))} />}
       {other.length > 0 && (
         <details>
           <summary className="cursor-pointer text-sm font-semibold">{t.notSees(other.length)}</summary>
           <ul className="mt-2 space-y-1 text-sm text-text-2">
             {other.map((s) => (
-              <li key={s.space}>{names.get(s.space) ?? s.space}</li>
+              <li key={s.space}>{names.space(s.space)}</li>
             ))}
           </ul>
         </details>
       )}
-      <PathCheck p={p} spaces={member.map((s) => ({ slug: s.space, name: names.get(s.space) ?? s.space }))} />
+      <PathCheck p={p} spaces={member.map((s) => ({ slug: s.space, name: names.space(s.space) }))} />
     </div>
   );
 }
 
 function AccessRow({ s, name }: { s: ExplainSpaceOut; name: string }) {
   const t = tx.principalPage;
+  const names = useAdminNames();
   const line = s.member ? accessLine(name, s.member) : `${name} — ${ROLE_LABEL[s.role]}`;
   const rules = [...s.grants];
   return (
@@ -824,7 +827,7 @@ function AccessRow({ s, name }: { s: ExplainSpaceOut; name: string }) {
         ) : (
           <ul className="mt-1 list-disc pl-5 text-xs text-text-2">
             {rules.map((g) => (
-              <li key={g.id}>{t.whyLine(targetText(g), g.subject.type === 'group' ? tx.grants.group(g.subject.name) : g.subject.name, GRANT_ROLE_LABEL[g.role])}</li>
+              <li key={g.id}>{t.whyLine(targetText(g), names.subject(g.subject), GRANT_ROLE_LABEL[g.role])}</li>
             ))}
           </ul>
         )}
@@ -837,6 +840,7 @@ function AccessRow({ s, name }: { s: ExplainSpaceOut; name: string }) {
 /** Add it to a space it is not a member of, with a role on the ladder. */
 function AddToSpace({ p, spaces }: { p: AdminPrincipal; spaces: { slug: string; name: string }[] }) {
   const t = tx.principalPage;
+  const names = useAdminNames();
   const [space, setSpace] = useState('');
   const [role, setRole] = useState<Exclude<Ladder, 'none'>>('viewer');
   const all = useQuery({ queryKey: ['admin', 'spaces'], queryFn: () => admin.spaceList(true) });
@@ -879,7 +883,7 @@ function AddToSpace({ p, spaces }: { p: AdminPrincipal; spaces: { slug: string; 
       </button>
       {add.isSuccess && (
         <p role="status" className="w-full text-sm text-ok">
-          {t.added(add.variables?.space ?? '')}
+          {t.added(names.space(add.variables?.space ?? ''))}
         </p>
       )}
       {add.error && (
@@ -1027,7 +1031,7 @@ function DisableButton({ p }: { p: AdminPrincipal }) {
       ) : confirm ? (
         <>
           <button type="button" className={BTN_DANGER} onClick={() => disable.mutate({ name: p.name })} disabled={disable.isPending}>
-            {tx.principals.disableConfirm(p.name)}
+            {tx.principals.disableConfirm(p.display_name || p.name)}
           </button>
           <button type="button" className={BTN} onClick={() => setConfirm(false)}>
             {tx.common.cancel}

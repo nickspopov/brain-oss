@@ -18,7 +18,8 @@ import { Pill, Pills } from '../../ui/Pill';
 import { Select } from '../../ui/Select';
 import { Skeleton } from '../../ui/Skeleton';
 import { EventDays, mergeDays, useSpaceNames, whoFrom } from '../people/shared';
-import { activityFilterFromParams, activityInput, activityParams, ACTIVITY_KINDS, digestKinds, shouldAutoLoad, untilOf, visibleEvents, type ActivityFilter, type ActivityKind } from './filter';
+import { displayOf } from '../../lib/names';
+import { activityFilterFromParams, activityInput, activityParams, authorOf, ACTIVITY_KINDS, digestKinds, shouldAutoLoad, untilOf, visibleEvents, type ActivityFilter, type ActivityKind } from './filter';
 import './activity.css';
 
 const t = tx.people.activity;
@@ -36,18 +37,21 @@ export function ActivityPage({ principal }: { principal: SessionPrincipal }) {
   return (
     <div className="page activity-page">
       <PageHead title={t.title} lede={t.lede} />
-      <ActivityFilters key={params.toString()} filter={filter} onApply={apply} />
+      <ActivityFilters key={params.toString()} filter={filter} principal={principal} onApply={apply} />
       <ActivityList key={`${filter.space ?? ''}|${filter.author ?? ''}|${filter.kind ?? ''}|${filter.before ?? ''}`} filter={filter} principal={principal} />
     </div>
   );
 }
 
-function ActivityFilters({ filter, onApply }: { filter: ActivityFilter; onApply: (f: ActivityFilter) => void }) {
+function ActivityFilters({ filter, principal, onApply }: { filter: ActivityFilter; principal: SessionPrincipal; onApply: (f: ActivityFilter) => void }) {
   const spaces = useQuery({ queryKey: ['spaces'], queryFn: api.spaces });
+  const spaceName = useSpaceNames();
+  const people = useQuery({ queryKey: ['people', 'list', principal.name, principal.admin], queryFn: () => loadPeople(principal.name, principal.admin) }).data;
   // Kept locally too: address changes go through router navigation, and a field bound only to the address would
   // briefly show the previous value.
   const [local, setLocal] = useState(filter);
-  const [author, setAuthor] = useState(filter.author ?? '');
+  const [typed, setTyped] = useState<string | null>(null);
+  const author = typed ?? (filter.author ? displayOf(people)(filter.author) : '');
   const change = (patch: Partial<ActivityFilter>) => {
     const next = { ...local, ...patch };
     for (const k of Object.keys(next) as (keyof ActivityFilter)[]) if (next[k] === undefined) delete next[k];
@@ -56,7 +60,7 @@ function ActivityFilters({ filter, onApply }: { filter: ActivityFilter; onApply:
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    change({ author: author.trim() || undefined });
+    change({ author: authorOf(author, people) });
   };
   return (
     <form className="act-filters" aria-label={t.filters} onSubmit={submit}>
@@ -79,12 +83,12 @@ function ActivityFilters({ filter, onApply }: { filter: ActivityFilter; onApply:
               .filter((s) => !s.archived || s.slug === local.space)
               .map((s) => (
                 <option key={s.slug} value={s.slug}>
-                  {s.name}
+                  {spaceName(s.slug)}
                 </option>
               ))}
           </Select>
         </label>
-        <Field icon="people" label={t.who} placeholder={t.whoPlaceholder} value={author} onChange={(e) => setAuthor(e.target.value)} maxLength={64} autoCapitalize="off" autoCorrect="off" spellCheck={false} wrapClassName="act-who" />
+        <Field icon="people" label={t.who} placeholder={t.whoPlaceholder} value={author} title={filter.author} onChange={(e) => setTyped(e.target.value)} maxLength={64} autoCapitalize="off" autoCorrect="off" spellCheck={false} wrapClassName="act-who" />
         <Button type="submit">{t.show}</Button>
         {(filter.space || filter.author || filter.kind || filter.before) && (
           <Button variant="quiet" onClick={() => onApply({})}>

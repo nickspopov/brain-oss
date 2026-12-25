@@ -125,6 +125,21 @@ describe('All activity (/activity)', () => {
     expect(days.getAllByRole('heading', { level: 3 })[0]!.textContent).toBe('Today');
   });
 
+  it('the who filter takes and shows a display name; the address keeps the handle', async () => {
+    fakeServer(ALICE, {
+      ...ops(),
+      admin_principal_list: () => ({ principals: [{ id: '2', name: 'coder', display_name: 'Hive coder', kind: 'agent', role: 'member', trust: 'trusted', admin: false, owner: 'alice', harness: null, disabled: false, disabled_at: null, created_at: ago(DAY), external: null }] }),
+    });
+    renderAt('/activity');
+    await waitFor(() => expect(screen.getAllByText('Hive coder').length).toBeGreaterThan(0));
+    const who = () => screen.getByRole('textbox', { name: 'Person or agent' }) as HTMLInputElement;
+    fireEvent.change(who(), { target: { value: 'hive coder' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Show' }));
+    expect(where()).toBe('/activity?author=coder');
+    await waitFor(() => expect(who().value).toBe('Hive coder'));
+    expect(who().title).toBe('coder');
+  });
+
   it('/feed?attention=1 lands on kind=flagged: only flagged events, with the hint', async () => {
     fakeServer(ALICE, ops());
     renderAt('/feed?attention=1');

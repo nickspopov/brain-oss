@@ -25,7 +25,7 @@ export function AccessPage() {
       value: x.name,
       label: x.display_name || x.name,
       sub: x.display_name && x.display_name !== x.name ? x.name : undefined,
-      lead: <Avatar id={x.id} name={x.display_name || x.name} size="s" person={x.kind === 'human'} />,
+      lead: <Avatar id={x.name} name={x.display_name || x.name} size="s" person={x.kind === 'human'} ext={!!x.external} off={x.disabled} />,
     }));
   return (
     <AdminFrame title={p ? t.titleFor(p.display_name || p.name) : t.title} lede={t.lede}>

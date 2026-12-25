@@ -432,7 +432,7 @@ describe('spaces: New space → Members → Settings', () => {
     expect(within(rules).getByText('folder private/')).toBeTruthy();
     expect(within(rules).getByText('no access (blocked)')).toBeTruthy();
     // ⋯ → Remove from space → confirm.
-    fireEvent.click(table.getByRole('button', { name: 'More for bob' }));
+    fireEvent.click(table.getByRole('button', { name: 'More for Bob' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from space…' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remove Bob' }));
     await waitFor(() => expect(s.of('admin_grant_remove')[0]).toMatchObject({ space: 'shared', scope: 'space', subject: { type: 'principal', name: 'bob' } }));
@@ -890,7 +890,7 @@ describe('tabs, Manager, inactive hidden and never in pickers', () => {
     expect(main.queryByText('trusted')).toBeNull();
     expect(main.queryByText(/harness/)).toBeNull();
     expect(main.queryByText(/owner/i)).toBeNull();
-    expect(main.getByText('managed by bob')).toBeTruthy();
+    expect(main.getByText('managed by Bob')).toBeTruthy();
     expect(main.queryByRole('link', { name: 'old-scraper' })).toBeNull();
     fireEvent.click(main.getByRole('checkbox', { name: 'Show disabled (1)' }));
     expect(await main.findByRole('link', { name: 'old-scraper' })).toBeTruthy();
@@ -933,7 +933,7 @@ describe('tabs, Manager, inactive hidden and never in pickers', () => {
     expect(within(card).queryByRole('checkbox', { name: 'old-scraper' })).toBeNull();
     expect(within(card).queryByRole('checkbox', { name: 'dave' })).toBeNull();
     expect(within(card).getByRole('group', { name: 'Members: agents' })).toBeTruthy();
-    expect(within(within(card).getByRole('group', { name: 'Members: people' })).getByRole('checkbox', { name: 'bob' })).toBeTruthy();
+    expect(within(within(card).getByRole('group', { name: 'Members: people' })).getByRole('checkbox', { name: 'Bob' })).toBeTruthy();
     const disabled = within(within(card).getByRole('list', { name: 'Disabled members' }));
     expect(disabled.getByText('old-scraper')).toBeTruthy();
     fireEvent.click(disabled.getByRole('button', { name: 'Remove disabled member old-scraper' }));
@@ -1344,5 +1344,100 @@ describe('What did … do? (Audit)', () => {
     fireEvent.click(opts.getByRole('option'));
     await waitFor(() => expect(s.of('admin_audit_query').at(-1)).toMatchObject({ op: 'write', group: true }));
     expect(s.of('catalog')).toHaveLength(1);
+  });
+});
+
+describe('names on administration screens (#12)', () => {
+  /** Handles differ from display names; the agent home still carries its slug as name. */
+  const named = (extra: Parameters<typeof adminServer>[0] = {}) => {
+    const s = adminServer(extra);
+    s.state.principals[0]!.display_name = 'Alice Moreno';
+    s.state.principals.push(
+      { ...mkPrincipal('ferry-bot', { display_name: 'Ferry bot' }), home_space: 'agent-ferry-bot' } as AdminPrincipal,
+      mkPrincipal('team-ops', { display_name: 'Ops (resident)' }),
+      mkPrincipal('old-bot', { display_name: 'Old bot', disabled: true, disabled_at: T }),
+    );
+    s.state.spaces.push(mkSpace('proj-ferry', { name: 'Ferry', inbox: true }), mkSpace('agent-ferry-bot'));
+    s.state.groups.push({ id: '01Gc', name: 'curators', description: '', system: false, members: ['team-ops', 'old-bot'] });
+    return s;
+  };
+  const grant = (over: Partial<AdminGrant>): AdminGrant => ({ id: '01Gr', space: 'proj-ferry', scope: 'space', path_prefix: null, doc_id: null, subject: { type: 'principal', name: 'ferry-bot' }, role: 'write', created_at: T, ...over }) as AdminGrant;
+
+  it('Connect step 2 names spaces, an agent home by its agent; the slug is the tooltip and the handle stays in step 1', async () => {
+    named();
+    renderAt('/manage/connect');
+    const form = await screen.findByRole('form', { name: 'Connect agent' });
+    change(within(form).getByLabelText('Display name'), 'Project agent');
+    fireEvent.click(within(form).getByRole('button', { name: 'Continue' }));
+    const spaces = within(await within(form).findByRole('list', { name: '2. Spaces and roles' }));
+    const home = await spaces.findByText('Ferry bot’s home');
+    expect(home.getAttribute('title')).toBe('agent-ferry-bot');
+    expect(spaces.getByRole('combobox', { name: 'Role: Ferry' })).toBeTruthy();
+    expect(spaces.queryByText('agent-ferry-bot')).toBeNull();
+    expect(within(form).getByText('alice-project-agent')).toBeTruthy();
+  });
+
+  it('access: the space and the rules behind it by name; agents name their manager', async () => {
+    const s = named();
+    s.state.grants.push(grant({}), grant({ id: '01Gh', space: 'agent-ferry-bot' }));
+    renderAt('/manage/access?principal=ferry-bot');
+    const list = await screen.findByRole('list', { name: 'Spaces (2)' });
+    await within(list).findByRole('link', { name: 'Ferry bot’s home — Editor' });
+    const rule = within(list).getAllByText(/whole space/)[0]!;
+    expect(rule.textContent).toContain('Ferry bot');
+    expect(rule.textContent).not.toContain('ferry-bot');
+    cleanup();
+    named();
+    renderAt('/manage/agents');
+    const agents = await screen.findByRole('region', { name: 'Agents' });
+    expect((await within(agents).findAllByText('managed by Alice Moreno')).length).toBeGreaterThan(1);
+  });
+
+  it('groups: members and their pickers by display name; the handle is the tooltip', async () => {
+    const s = named();
+    renderAt('/manage/groups');
+    const card = await screen.findByRole('listitem', { name: 'Group curators' });
+    expect(within(card).getByText('Ops (resident)').getAttribute('title')).toBe('team-ops');
+    fireEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    expect((within(card).getByRole('checkbox', { name: 'Ops (resident)' }) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(within(card).getByRole('checkbox', { name: 'Ferry bot' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Remove disabled member Old bot' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save group' }));
+    await waitFor(() => expect(s.of('admin_group_members_set')[0]).toMatchObject({ members: ['team-ops', 'ferry-bot'] }));
+  });
+
+  it('a space’s members and access rules by display name', async () => {
+    const s = named();
+    s.state.grants.push(grant({}), grant({ id: '01Gf', scope: 'path', path_prefix: 'drafts/', role: 'none' }));
+    renderAt('/s/proj-ferry/members');
+    expect(await screen.findByRole('combobox', { name: 'Role of Ferry bot' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Custom access' }));
+    const rules = within(await screen.findByRole('list', { name: 'Access rules' }));
+    await waitFor(() => expect(rules.getAllByRole('link', { name: 'Ferry bot' })).toHaveLength(2));
+    expect(rules.getByRole('button', { name: 'Remove: folder drafts/ — Ferry bot' })).toBeTruthy();
+    const form = within(screen.getByRole('form', { name: 'Add access' }));
+    expect(form.getByRole('option', { name: 'Ops (resident)' })).toBeTruthy();
+    expect(form.queryByRole('option', { name: 'team-ops' })).toBeNull();
+  });
+
+  it('audit: who and where by name in both views; every call takes titles from the grouped answer, without a call of its own', async () => {
+    const s = auditServer(
+      [entry(1, { principal: 'ferry-bot', space: 'proj-ferry', doc_id: 'DOC1' }), entry(2, { principal: 'ferry-bot', space: 'proj-ferry', doc_id: 'DOC2' })],
+      [{ family: 'read', ops: ['read'], principal: 'ferry-bot', space: 'proj-ferry', doc_id: 'DOC1', doc_title: 'Payout plan', count: 1, first_ts: T, last_ts: T, outcomes: ['ok'] }],
+    );
+    s.state.principals.push(mkPrincipal('ferry-bot', { display_name: 'Ferry bot' }));
+    s.state.spaces.push(mkSpace('proj-ferry', { name: 'Ferry' }));
+    renderAt('/manage/audit');
+    const groups = await screen.findByRole('region', { name: 'Audit groups' });
+    expect(await within(groups).findByText('Ferry bot')).toBeTruthy();
+    expect(groups.textContent).toContain('Ferry bot read Payout plan in Ferry');
+    expect(within(groups).queryByText('ferry-bot')).toBeNull();
+    fireEvent.click(within(groups).getByRole('button', { name: /every call/i }));
+    const rows = await screen.findAllByTestId('audit-entry');
+    expect(within(rows[0]!).getByRole('button', { name: 'Ferry bot' }).getAttribute('title')).toContain('ferry-bot');
+    expect(within(rows[0]!).getByRole('button', { name: 'Ferry' }).getAttribute('title')).toBe('proj-ferry');
+    expect(within(rows[0]!).getByRole('button', { name: 'Payout plan rev 3' }).getAttribute('title')).toBe('DOC1');
+    expect(within(rows[1]!).getByRole('button', { name: 'DOC2 rev 3' })).toBeTruthy();
+    expect(s.of('admin_audit_query')).toHaveLength(2);
   });
 });

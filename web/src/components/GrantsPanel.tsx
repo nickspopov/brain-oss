@@ -7,7 +7,7 @@ import { admin } from '../api/client';
 import type { AdminGrant, GrantKey, Role, Scope, Subject } from '../api/types';
 import { folderPrefix, GRANT_ROLE_LABEL, subjectKey, targetText } from '../lib/admin';
 import { routes } from '../lib/routes';
-import { INPUT, RoleSelect, useAdminMutation } from './admin';
+import { INPUT, RoleSelect, useAdminMutation, useAdminNames } from './admin';
 import { Select } from './controls';
 import { BTN, BTN_PRIMARY, WriteError } from './edit';
 import { Badge, ErrorView, Spinner } from './ui';
@@ -24,14 +24,15 @@ export function grantKey(g: AdminGrant): GrantKey {
 }
 
 export function SubjectLabel({ subject }: { subject: Subject }) {
+  const names = useAdminNames();
   return subject.type === 'group' ? (
     <span>
       <span className="text-xs text-text-3">{tx.grants.groupPrefix}</span>
       <span className="font-medium">{subject.name}</span>
     </span>
   ) : (
-    <Link className="font-medium text-accent hover:underline" to={routes.admin.principal(subject.name)}>
-      {subject.name}
+    <Link className="font-medium text-accent hover:underline" to={routes.admin.principal(subject.name)} title={subject.name}>
+      {names.person(subject.name)}
     </Link>
   );
 }
@@ -41,10 +42,11 @@ export function GrantRow({ g, showSpace, showSubject }: { g: AdminGrant; showSpa
   const set = useAdminMutation((i: GrantKey & { role: Role; request_id: string }) => admin.grantSet(i));
   const remove = useAdminMutation((i: GrantKey & { request_id: string }) => admin.grantRemove(i));
   const [confirm, setConfirm] = useState(false);
-  const label = `${showSpace ? `${g.space}: ` : ''}${targetText(g)}${showSubject !== false ? ` — ${subjectKey(g.subject)}` : ''}`;
+  const names = useAdminNames();
+  const label = `${showSpace ? `${names.space(g.space)}: ` : ''}${targetText(g)}${showSubject !== false ? ` — ${names.subject(g.subject)}` : ''}`;
   return (
     <li className="flex flex-wrap items-center gap-2 py-1.5">
-      {showSpace && <span className="font-mono text-sm">{g.space}</span>}
+      {showSpace && <span className="text-sm" title={g.space}>{names.space(g.space)}</span>}
       <span className="text-sm">{targetText(g)}</span>
       {showSubject !== false && <SubjectLabel subject={g.subject} />}
       <RoleSelect label={tx.grants.roleFor(label)} value={g.role} onChange={(r) => r && set.mutate({ ...grantKey(g), role: r })} />
@@ -77,6 +79,7 @@ export function useSubjects() {
 /** The new-grant form. `space` or `subject` may be fixed by the page. */
 export function GrantForm({ space, subject, spaces }: { space?: string; subject?: Subject; spaces?: string[] }) {
   const { subjects } = useSubjects();
+  const names = useAdminNames();
   const [spaceSel, setSpace] = useState(space ?? '');
   const [subj, setSubj] = useState(subject ? subjectKey(subject) : '');
   const [scope, setScope] = useState<Scope>('space');
@@ -115,7 +118,7 @@ export function GrantForm({ space, subject, spaces }: { space?: string; subject?
           <option value="">{tx.grants.spacePlaceholder}</option>
           {(spaces ?? []).map((s) => (
             <option key={s} value={s}>
-              {s}
+              {names.space(s)}
             </option>
           ))}
         </Select>
@@ -125,7 +128,7 @@ export function GrantForm({ space, subject, spaces }: { space?: string; subject?
           <option value="">{tx.grants.subjectPlaceholder}</option>
           {subjects.map((s) => (
             <option key={subjectKey(s)} value={subjectKey(s)}>
-              {s.type === 'group' ? tx.grants.group(s.name) : s.name}
+              {names.subject(s)}
             </option>
           ))}
         </Select>
@@ -161,7 +164,7 @@ export function GrantForm({ space, subject, spaces }: { space?: string; subject?
       )}
       {set.isSuccess && !problem && (
         <p role="status" className="w-full text-sm text-ok">
-          {tx.grants.granted(GRANT_ROLE_LABEL[set.data.grant.role], targetText(set.data.grant), subjectKey(set.data.grant.subject))}
+          {tx.grants.granted(GRANT_ROLE_LABEL[set.data.grant.role], targetText(set.data.grant), names.subject(set.data.grant.subject))}
         </p>
       )}
     </form>
