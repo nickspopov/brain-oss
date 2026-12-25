@@ -269,6 +269,26 @@ describe('handoff_send: options, due_at, related_to', () => {
     expect((await u.client('bob').raw('read', { id: reply.message.id })).status).toBe(200);
   });
 
+  it('due_at as an ISO 8601 time with a zone is the same instant as epoch ms; without a zone, or no real date, it is refused with the right form', async () => {
+    const bob = u.client('bob');
+    const base = { to: 'alphabot', title: 'Iso due', body: 'x' };
+    const at = Math.floor(due(2 * DAY) / 1000) * 1000;
+    const utc = new Date(at).toISOString();
+    const plusOne = new Date(at + HOUR).toISOString().replace(/\.000Z$/, '+01:00');
+    for (const due_at of [at, utc, utc.replace('.000', ''), plusOne]) {
+      const sent = await bob.call<Sent>('handoff_send', { ...base, due_at });
+      expect(getMessageMeta(h.core.db, sent.message.id)?.due_at, String(due_at)).toBe(at);
+    }
+    const before = stored();
+    for (const due_at of [utc.slice(0, 19), utc.slice(0, 10), 'tomorrow', '', '2027-02-30T09:00:00Z', '2027-13-01T09:00:00Z', String(at)]) {
+      const r = await bob.raw('handoff_send', { ...base, due_at });
+      expect(errorOf(r), due_at).toMatchObject({ code: 'invalid_input' });
+      expect(r.text, due_at).toContain('such as 2026-12-26T09:00:00Z or 2026-12-26T10:00:00+01:00');
+    }
+    expect(errorOf(await bob.raw('handoff_send', { ...base, due_at: new Date(due(-HOUR)).toISOString() })).message).toContain('due_at');
+    expect(stored()).toEqual(before);
+  });
+
   it('options, due_at bounds: empty, over 4, over 40 characters, past, over 366 days, secret → refused, nothing stored', async () => {
     const bob = u.client('bob');
     const base = { to: 'alphabot', title: 'Bounds', body: 'x' };
@@ -377,7 +397,7 @@ describe('handoff_wait, start_here and the agent tool list are unchanged', () =>
     const out = (wait.body as { ok: true; result: { status: string; newest: { id: string; from: string; title: string | null; external: boolean } } }).result;
     expect(out.status).toBe('mail');
     expect(out.newest).toMatchObject({ id: m.id, from: 'ext-carol', title: null, external: true });
-    expect(Object.keys(out.newest).sort()).toEqual(['canonical_space', 'external', 'from', 'id', 'space', 'title']);
+    expect(Object.keys(out.newest).sort()).toEqual(['canonical_space', 'external', 'from', 'id', 'rev', 'space', 'title']);
     expect(wait.text).not.toContain(title);
     for (const s of ['"options"', '"due_at"', '"related"']) expect(wait.text).not.toContain(s);
     // Positive control: the message itself is bob's to read, with its title.

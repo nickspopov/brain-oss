@@ -1,8 +1,9 @@
 // handoff_send, handoff_inbox, handoff_ack: messages between agents and people, with
 // explicit acknowledgement. Reading a message uses the ordinary `read`.
 import { z } from 'zod';
-import { forbidden } from '../../core/errors.js';
+import { forbidden, invalidInput } from '../../core/errors.js';
 import {
+  answeredFor,
   boxMessages,
   byStatus,
   countStatuses,
@@ -16,7 +17,7 @@ import {
   type MessageOut,
 } from '../../core/inbox.js';
 import { ackMessage, mailExtras, sendableRecipients, sendMessage } from '../../core/messages.js';
-import { defineOp } from '../define.js';
+import { defineOp, type InputAlias } from '../define.js';
 import { OWNER } from '../owner.js';
 import { DocInfoSchema, IdSchema, IsoTime, RequestIdSchema, SlugSchema } from '../types.js';
 import { MISSING_ID, recheckDocReplay, RevNumber, writeCtx } from './common.js';
@@ -72,6 +73,20 @@ type InboxMsg = z.output<typeof InboxMessageSchema>;
 
 const NO_REQUEST_ID = 'request_id cannot be combined with options, due_at or related_to.';
 
+const ISO_ZONED = /^(\d{4}-\d\d-\d\d)T\d\d:\d\d(:\d\d(\.\d{1,9})?)?(Z|[+-]\d\d:\d\d)$/;
+
+/** `due_at` as an ISO 8601 time with a zone; without one the server would have to guess whose clock it is. */
+const isoDueAt: InputAlias = (input) => {
+  if (typeof input.due_at !== 'string') return input;
+  const date = ISO_ZONED.exec(input.due_at)?.[1];
+  const ms = Date.parse(input.due_at);
+  // Date.parse rolls 30 February over into March.
+  if (date === undefined || Number.isNaN(ms) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date) {
+    throw invalidInput('due_at', 'must be an ISO 8601 time with a zone, such as 2026-12-26T09:00:00Z or 2026-12-26T10:00:00+01:00, or milliseconds since the epoch');
+  }
+  return { ...input, due_at: ms };
+};
+
 const CountsSchema = z.object({ new: z.number().int(), updated: z.number().int(), received: z.number().int(), done: z.number().int(), declined: z.number().int() });
 
 // --- handoff_send -------------------------------------------------------------------------------------
@@ -117,7 +132,7 @@ export const handoffSendOp = defineOp({
         .min(0)
         .max(Number.MAX_SAFE_INTEGER)
         .optional()
-        .describe('When you need the answer: milliseconds since the epoch, in the future, at most 366 days ahead. Cannot be combined with request_id.'),
+        .describe('When you need the answer: an ISO 8601 time with a zone (2026-12-26T09:00:00Z, 2026-12-26T10:00:00+01:00) or milliseconds since the epoch; in the future, at most 366 days ahead. Cannot be combined with request_id.'),
       related_to: z
         .array(z.object({ kind: z.enum(['message', 'doc']), id: IdSchema }).strict())
         .max(3)
@@ -132,6 +147,7 @@ export const handoffSendOp = defineOp({
         c.addIssue({ code: 'custom', path: ['request_id'], message: NO_REQUEST_ID });
       }
     }),
+  aliases: [isoDueAt],
   output: SendOutput,
   effect: 'write',
   requires: 'any',
@@ -217,8 +233,10 @@ const InboxOutput = z.object({
   principal: z.string(),
   counts: CountsSchema,
   messages: z.array(InboxMessageSchema),
-  /** More messages than returned (the newest INBOX_PAGE are shown). */
+  /** More messages than returned (INBOX_PAGE are shown: the newest; in the outbox unseen answers first). */
   more: z.boolean(),
+  /** Inbox without `space`: your sent messages answered since your last look at the outbox; absent when none. */
+  outbox_answered: z.number().int().optional(),
   /** With `space`, the canonical space it names (an old inbox slug resolves to its project); null if unknown. */
   canonical_space: z.string().nullable().optional(),
 });
@@ -258,17 +276,32 @@ export const handoffInboxOp = defineOp({
     // An unknown or hidden space is an empty list, like a space without messages.
     const named = input.space !== undefined ? ctx.snapshot.spaceBySlug.get(input.space) : undefined;
     const only = input.space !== undefined ? (named?.id ?? '') : undefined;
-    const rows = byStatus(boxMessages(ctx, box, input.include_done ?? false, seen, only).map((r) => messageOut(ctx, r)));
-    // The outbox "seen" time is one per principal: only a full outbox look moves it.
-    if (box === 'out' && only === undefined) setOutboxSeen(db, ctx.principal.id, ctx.core.now());
+    const found = boxMessages(ctx, box, input.include_done ?? false, seen, only);
+    // Unseen answers come first, and a look marks as seen only those it shows. With more than a page of them a look at
+    // the whole outbox starts with the oldest, and the seen time stops at the last one shown (the page takes in all
+    // answers of that same moment). A look at one space marks nothing, so it keeps the newest first.
+    const unseen = seen === undefined ? [] : answeredFor(ctx, only);
+    let page = INBOX_PAGE;
+    let seenTo = ctx.core.now();
+    if (only === undefined && unseen.length > INBOX_PAGE) {
+      unseen.reverse();
+      seenTo = unseen[page - 1]!.resolved_at!;
+      while (unseen[page]?.resolved_at === seenTo) page++;
+    }
+    const isUnseen = new Set(unseen.map((r) => r.doc_id));
+    const rows = [...unseen.map((r) => messageOut(ctx, r)), ...byStatus(found.filter((r) => !isUnseen.has(r.doc_id)).map((r) => messageOut(ctx, r)))];
+    // The outbox "seen" time is one per principal: only a look at the whole outbox moves it.
+    if (box === 'out' && only === undefined) setOutboxSeen(db, ctx.principal.id, seenTo);
     // 1.21 fields only for the rows shown, each from that exact visible row (links resolved for this reader).
-    const shown: InboxMsg[] = rows.slice(0, INBOX_PAGE).map((m) => ({ ...m, ...mailExtras(ctx, m.id) }));
+    const answered = box === 'in' && only === undefined ? answeredFor(ctx).length : 0;
+    const shown: InboxMsg[] = rows.slice(0, page).map((m) => ({ ...m, ...mailExtras(ctx, m.id) }));
     return {
       box,
       principal: ctx.principal.name,
       counts: countStatuses(rows),
       messages: shown,
-      more: rows.length > INBOX_PAGE,
+      more: rows.length > page,
+      ...(answered > 0 ? { outbox_answered: answered } : {}),
       // Only a space the caller has mail access to is named (never reveals another space's slug).
       ...(input.space !== undefined ? { canonical_space: named && inboxSpaceIds(ctx, named.id).length > 0 ? named.slug : null } : {}),
     };
@@ -324,11 +357,14 @@ export function extrasLines(m: { from: string; from_external: boolean; options?:
 export function renderInbox(o: InboxOut): string {
   const head = o.box === 'in' ? `Inbox for ${o.principal}` : o.box === 'out' ? `Outbox of ${o.principal}` : 'All messages';
   const lines = [`${head}: ${countsText(o.counts)}.`, ...o.messages.flatMap((m) => [messageLine(m, o.box), ...extrasLines(m)])];
-  if (o.more) lines.push(`Showing the newest ${o.messages.length}.`);
+  if (o.more && o.box !== 'out') lines.push(`Showing the newest ${o.messages.length}.`);
+  else if (o.more && o.canonical_space !== undefined) lines.push(`Showing ${o.messages.length}, the newest answers first.`);
+  else if (o.more) lines.push(`Showing ${o.messages.length}, answers you had not seen first; any left come with the next handoff_inbox(box="out").`);
   if (o.box === 'in' && o.messages.some((m) => m.status !== 'done' && m.status !== 'declined')) {
     lines.push('Read: read(id). Then handoff_ack(id, expected_rev=<rev>, status="received"|"done"|"declined", note).');
   }
-  if (o.box === 'in' && o.messages.length === 0) lines.push('Nothing to do. Send with handoff_send.');
+  if (o.outbox_answered) lines.push(`${o.outbox_answered} answered, not looked at yet: handoff_inbox(box="out").`);
+  else if (o.box === 'in' && o.messages.length === 0) lines.push('Nothing to do. Send with handoff_send.');
   return lines.join('\n');
 }
 

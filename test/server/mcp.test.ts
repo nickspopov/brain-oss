@@ -156,13 +156,14 @@ describe('MCP over streamable HTTP with the SDK client', () => {
     const c = await sdk('alphabot');
     const missing = (await c.callTool({ name: 'read', arguments: { id: RANDOM_ID } })) as CallToolResult;
     expect(missing.isError).toBe(true);
-    expect(textOf(missing)).toBe('ERROR not_found: Not found.');
-    expect(missing.structuredContent).toEqual({ error: { code: 'not_found', message: 'Not found.', retryable: false } });
+    expect(textOf(missing)).toBe('ERROR not_found: No document with this id that you can read.');
+    expect(missing.structuredContent).toEqual({ error: { code: 'not_found', message: 'No document with this id that you can read.', retryable: false } });
     // An unknown tool and an invisible admin tool are indistinguishable.
     const unknown = (await c.callTool({ name: 'no_such_tool', arguments: {} })) as CallToolResult;
     const hiddenAdmin = (await c.callTool({ name: 'admin_purge', arguments: {} })) as CallToolResult;
-    expect(unknown).toEqual(missing);
-    expect(hiddenAdmin).toEqual(missing);
+    expect(textOf(unknown)).toBe('ERROR not_found: Not found.');
+    expect(unknown.structuredContent).toEqual({ error: { code: 'not_found', message: 'Not found.', retryable: false } });
+    expect(hiddenAdmin).toEqual(unknown);
     const invalid = (await c.callTool({ name: 'read', arguments: { id: RANDOM_ID, bogus: 1 } })) as CallToolResult;
     expect(invalid.isError).toBe(true);
     expect(textOf(invalid)).toMatch(/^ERROR invalid_input: /);
@@ -274,6 +275,6 @@ describe('MCP transport rules', () => {
     const r = await mcp.raw('whoami');
     expect(r.status).toBe(429);
     expect(r.body).toMatchObject({ ok: false, error: { code: 'rate_limited', retryable: true } });
-    expect(JSON.parse(r.text).rendered).toMatch(/^ERROR rate_limited: .*\n.*retry_after_ms/);
+    expect(JSON.parse(r.text).rendered).toMatch(/^ERROR rate_limited: Too many reads\. Wait \d+ s, then repeat the same call\.$/);
   });
 });

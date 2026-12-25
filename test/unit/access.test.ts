@@ -102,7 +102,7 @@ describe('guard on the test world', () => {
     const c = ctx('alphabot');
     expect(() => requireSpace(c, 'proj-beta', 'read')).toThrow(expect.objectContaining({ code: 'not_found' }));
     expect(() => requireSpace(c, 'no-such', 'read')).toThrow(expect.objectContaining({ code: 'not_found' }));
-    expect(() => requireSpace(c, 'shared', 'write')).toThrow(expect.objectContaining({ code: 'forbidden', details: { required_role: 'write' } }));
+    expect(() => requireSpace(c, 'shared', 'write')).toThrow(expect.objectContaining({ code: 'forbidden', details: { required_role: 'write', your_role: 'read' } }));
     expect(requireSpace(c, 'proj-alpha', 'write').role).toBe('write');
   });
 

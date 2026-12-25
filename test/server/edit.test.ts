@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { HistoryResult, ReadResult, WriteResult } from '../helpers/api.js';
 import type { Client } from '../helpers/clients/index.js';
-import { buildWorld, RANDOM_ID, type World } from '../helpers/fixtures.js';
+import { buildWorld, type World } from '../helpers/fixtures.js';
 import { startHarness, type Harness } from '../helpers/harness.js';
 
 const DOC = '# Plan\n\n## Alpha\n\nalpha text\n\n## Beta\n\nbeta text\n\nsame\nsame\n';
@@ -119,7 +119,7 @@ describe('edit', () => {
     expect(ro.body).toMatchObject({ ok: false, error: { code: 'forbidden', details: { required_role: 'propose' } } });
     await w.client('betabot').call('write', { space: 'proj-beta', path: 's.md', content: 'secret plan\n', message: 'c' });
     const hidden = await alphabot.raw('edit', { space: 'proj-beta', path: 's.md', edits: [{ old_text: 'secret plan', new_text: 'x' }], message: 'm' });
-    const missing = await alphabot.raw('edit', { id: RANDOM_ID, edits: [{ old_text: 'secret plan', new_text: 'x' }], message: 'm' });
+    const missing = await alphabot.raw('edit', { space: 'no-such-space', path: 's.md', edits: [{ old_text: 'secret plan', new_text: 'x' }], message: 'm' });
     expect(hidden.status).toBe(404);
     expect(JSON.stringify(hidden.body)).toBe(JSON.stringify(missing.body));
   });

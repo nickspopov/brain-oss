@@ -1,13 +1,14 @@
 // Request limits: a "token bucket" in process memory, keyed by principal (or IP) and
 // class. After a restart the counters are empty; for a single process that is enough.
 import type { Core } from './context.js';
-import { OpError } from './errors.js';
+import { rateLimited } from './errors.js';
 
 export type RateClass = 'write' | 'read' | 'search' | 'auth_fail' | 'poll';
 /** Bucket in units rather than calls: bytes returned by `read` per minute. */
 export type AmountClass = 'read_bytes';
 
 const MINUTE = 60_000;
+const LABELS: Record<RateClass, string> = { write: 'writes', read: 'reads', search: 'searches', auth_fail: 'failed sign-ins', poll: 'inbox checks' };
 /** Beyond this many keys, full buckets are dropped (memory does not grow from IP enumeration). */
 const MAX_KEYS = 10_000;
 
@@ -50,7 +51,7 @@ export class RateLimiter {
   take(cls: RateClass, key: string): void {
     const { b, capacity } = this.bucket(cls, key);
     const wait = this.waitMs(b, capacity);
-    if (wait > 0) throw new OpError('rate_limited', { retry_after_ms: wait });
+    if (wait > 0) throw rateLimited(LABELS[cls], wait);
     b.tokens -= 1;
   }
 

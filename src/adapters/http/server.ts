@@ -23,6 +23,8 @@ export interface HttpDeps {
   origin: string;
   /** Whether a superadmin exists; without one everything except /healthz answers 503. */
   isReady: () => boolean;
+  /** Reads the database; throws when it cannot (/healthz). */
+  checkDb: () => void;
   logger: Logger;
   maxRequestBytes: number;
   maxFileBytes: number;
@@ -96,7 +98,15 @@ export function buildServer(deps: HttpDeps): FastifyInstance {
 
   app.setNotFoundHandler((_req, reply) => sendCode(reply, 'not_found'));
 
-  app.get('/healthz', async () => ({ ok: true }));
+  app.get('/healthz', async (req, reply) => {
+    try {
+      deps.checkDb();
+    } catch (err) {
+      req.log.error({ err }, 'health check: the database is not readable');
+      return reply.code(503).send({ ok: false });
+    }
+    return { ok: true };
+  });
 
   const auth = { authenticate: deps.authenticate, authFailed: deps.authFailed, sessions: deps.sessions, origin: deps.origin };
   registerDiscovery(app, { ...auth, executor: deps.executor }, deps.owner);

@@ -104,10 +104,12 @@ describe.each(ADAPTERS.flatMap((a) => MODES.map((m) => [a, m] as const)))('a01 i
   });
 
   it('direct read by id and by path → not_found identical to a random id', async () => {
+    const beforeSeed = shape(await alphabot.raw('read', { space: 'proj-beta', path: 'notes.md' }));
     const docs = await seedBeta(w);
     const missingById = shape(await alphabot.raw('read', { id: RANDOM_ID }));
-    const missingByPath = shape(await alphabot.raw('read', { space: 'proj-alpha', path: 'no/such/doc.md' }));
+    const missingByPath = shape(await alphabot.raw('read', { space: 'no-such-space', path: 'no/such/doc.md' }));
     expect(JSON.parse(missingById).status).toBe(404);
+    expect(beforeSeed).toBe(missingByPath);
     for (const d of [docs.secret.doc, docs.plain.doc]) {
       expect(shape(await alphabot.raw('read', { id: d.id }))).toBe(missingById);
       expect(shape(await alphabot.raw('read', { space: 'proj-beta', path: d.path }))).toBe(missingByPath);

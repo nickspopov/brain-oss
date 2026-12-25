@@ -38,8 +38,12 @@ export function writeRouteFor(ctx: AccessContext, docId: string): Route | undefi
 }
 
 /** Refusal for a write that would become a proposal. */
-export function reviewRequired(): OpError {
-  return new OpError('forbidden', { required_role: 'admin', reason: 'review_required' });
+export function reviewRequired(space: SpaceRow, role: Role): OpError {
+  return new OpError(
+    'forbidden',
+    { required_role: 'admin', your_role: role, reason: 'review_required' },
+    `Your changes here need review (your role in ${space.slug}: ${role}), and this one cannot become a proposal. Ask an admin of this space to make it.`,
+  );
 }
 
 /**
@@ -47,7 +51,7 @@ export function reviewRequired(): OpError {
  * `write`, `edit`, `revert` in this situation create a proposal (core/documents, proposeInTx).
  */
 export function requireDirectWrite(space: SpaceRow, path: string, role: Role, trust: Trust): void {
-  if (routeWrite(space, path, role, trust) === 'propose') throw reviewRequired();
+  if (routeWrite(space, path, role, trust) === 'propose') throw reviewRequired(space, role);
 }
 
 /** A revision needs a curator's attention: executable space and the author is not admin. */

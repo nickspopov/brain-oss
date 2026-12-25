@@ -643,17 +643,21 @@ describe('GET /api/v1/inbox?wait and handoff_wait share one waiter map', () => {
     await until(() => h.core.waiters.size === 1);
     const msg = await send(s.alice, 'alphabot', 'Shop numbers?');
     const got = await waiting;
-    expect(got.text).toBe(`Mail: "Shop numbers?" from alice (alpha-handoff). read("${msg.message.id}"), then handoff_ack(received). To keep watching (30 min left): handoff_wait(until="${o1.until}").`);
+    expect(got.text).toBe(`Mail: "Shop numbers?" from alice (alpha-handoff). read("${msg.message.id}"), then handoff_ack(id="${msg.message.id}", expected_rev=1, status="received"). To keep watching (30 min left): handoff_wait(until="${o1.until}").`);
     // Calling again without acking: the third return of the same mail is refused.
     expect((await m.call('handoff_wait', { until: o1.until })).text).toContain('Mail: "Shop numbers?"');
-    expect((await m.call('handoff_wait', { until: o1.until })).text).toBe("You have unhandled mail; waiting won't help. Read and ack it first.");
+    expect((await m.call('handoff_wait', { until: o1.until })).text).toBe(
+      `You have unhandled mail; waiting won't help. Handle it first: read("${msg.message.id}"), then handoff_ack(id="${msg.message.id}", expected_rev=1, status="received"). Then call handoff_wait again with the same until.`,
+    );
     // Ack re-arms the wait.
     await s.alphabot.call('handoff_ack', { id: msg.message.id, expected_rev: 1, status: 'received' });
     expect((await m.call('handoff_wait', { until: o1.until })).r.structuredContent).toMatchObject({ status: 'no_mail' });
     // After the deadline.
     h.clock.advance(31 * 60_000);
     const over = await m.call('handoff_wait', { until: o1.until });
-    expect(over.first).toBe('Watch over (30 min), no mail. Stop and report that nothing arrived.');
+    expect(over.first).toBe('Watch over (30 min), no new mail. 1 received but not finished: handoff_inbox lists it. Look at that, then stop and report.');
+    await s.alphabot.call('handoff_ack', { id: msg.message.id, expected_rev: 1, status: 'done' });
+    expect((await m.call('handoff_wait', { until: o1.until })).first).toBe('Watch over, no mail. Stop and report that nothing arrived.');
     expect((over.r.structuredContent as unknown as Wait).next_call).toBeNull();
     // Answers wake the sender too.
     const q = await send(s.alphabot, 'alice', 'Question');

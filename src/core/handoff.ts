@@ -27,10 +27,8 @@ export function setLastStartHere(db: Db, principalId: string, at: number): void 
   db.prepare('UPDATE principals SET last_start_here_at = ? WHERE id = ?').run(at, principalId);
 }
 
-export const recipientNote = (folder: string, match: string | undefined): string =>
-  `Note: '${folder}' is not an agent name; recipients find documents only under their exact name` +
-  (match !== undefined ? ` (e.g. '${match}')` : '') +
-  '.';
+export const recipientNote = (folder: string, match: string): string =>
+  `Note: '${folder}' is not an agent name; recipients find documents only under their exact name (e.g. '${match}').`;
 
 /** Closest name: one containing `wanted` or contained in it; the shortest length difference wins. */
 export function closestName(names: readonly string[], wanted: string): string | undefined {

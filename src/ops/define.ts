@@ -72,11 +72,19 @@ export type IsolationSpec =
   | { kind: 'inputs'; build: (hidden: IsolationTarget) => IsolationInputs }
   | { kind: 'not_applicable'; reason: string };
 
+/** Rewrites one accepted spelling of the input to the canonical fields (ops/aliases.ts); pure, sees only the input. */
+export type InputAlias = (input: Readonly<Record<string, unknown>>) => Record<string, unknown>;
+
 export interface OpDef<I extends z.ZodType = z.ZodType, O extends z.ZodType = z.ZodType> {
   name: string;
   summary: string;
   description: string;
   input: I;
+  /**
+   * Other spellings of the input, applied in order to the raw input before validation: for validation, request_id and
+   * the audit an alias call is the canonical call. Not in the JSON Schema; the description names them.
+   */
+  aliases?: readonly InputAlias[];
   output: O;
   effect: Effect;
   requires: Requires;

@@ -1,6 +1,8 @@
 // diff: the difference between two text revisions. `from: "seen"` was cut from v1.
 import { z } from 'zod';
+import { withAddressHelp } from '../../core/addresshelp.js';
 import { diffOf } from '../../core/revisions.js';
+import { documentAddress } from '../aliases.js';
 import { defineOp } from '../define.js';
 import { addressedDocRefs, docRef, refOf, RevNumber } from './common.js';
 import { dataBlock, newNonce } from './llmtext.js';
@@ -9,7 +11,7 @@ export const diffOp = defineOp({
   name: 'diff',
   summary: 'Unified diff between two revisions of a text document.',
   description:
-    'Compares revision from with revision to (default "head") of a text document and returns a unified diff and the ' +
+    'Compares revision from with revision to (default "head") of a text document (id, space+path, or path="space/file.md" alone) and returns a unified diff and the ' +
     'number of added and removed lines. format "stat" returns only the counts. Very large diffs are cut (truncated); ' +
     'when the revisions differ in more than 1000 lines no diff text is returned, truncated is true and the counts are ' +
     'an upper estimate (read both revisions instead).',
@@ -21,6 +23,7 @@ export const diffOp = defineOp({
       format: z.enum(['unified', 'stat']).optional(),
     })
     .strict(),
+  aliases: [documentAddress],
   output: z.object({
     from: z.number().int(),
     to: z.number().int(),
@@ -34,7 +37,8 @@ export const diffOp = defineOp({
   expose: ['mcp', 'mcpl', 'rest'],
   featureSet: 'brain.read',
   idempotent: false,
-  handler: (ctx, input) => diffOf(ctx, refOf(input), input.from, input.to ?? 'head', input.format ?? 'unified'),
+  handler: (ctx, input) =>
+    withAddressHelp(ctx, { ref: refOf(input) }, () => diffOf(ctx, refOf(input), input.from, input.to ?? 'head', input.format ?? 'unified')),
   render: (o) =>
     [
       `rev ${o.from} → rev ${o.to}: +${o.added} −${o.removed}${o.truncated ? ' (truncated)' : ''}`,

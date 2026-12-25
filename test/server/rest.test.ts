@@ -157,6 +157,20 @@ describe('server without a superadmin', () => {
     expect(after.status).toBe(401);
   });
 
+  it('/healthz reads a table: 503 without details when it cannot, no audit row', async () => {
+    const health = async () => {
+      const r = await fetch(`${h.url}/healthz`);
+      return [r.status, await r.text()];
+    };
+    expect(await health()).toEqual([200, '{"ok":true}']);
+    // The connection still answers `select 1`; only the data is gone.
+    h.core.db.exec('ALTER TABLE tenants RENAME TO tenants_away');
+    expect(await health()).toEqual([503, '{"ok":false}']);
+    h.core.db.exec('ALTER TABLE tenants_away RENAME TO tenants');
+    expect(await health()).toEqual([200, '{"ok":true}']);
+    expect(h.core.db.prepare("SELECT COUNT(*) FROM audit WHERE via <> 'cli'").pluck().get()).toBe(0);
+  });
+
   it('unknown routes → not_found envelope', async () => {
     setup();
     const res = await fetch(`${h.url}/nope`);

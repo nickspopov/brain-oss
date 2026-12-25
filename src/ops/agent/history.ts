@@ -1,8 +1,10 @@
 // history: document revisions, newest first; with `summary`, a fold over the same public projection (contract 1.22).
 import { z } from 'zod';
 import type { RevInfoOut } from '../../core/docview.js';
+import { withAddressHelp } from '../../core/addresshelp.js';
 import type { AccessContext, DocRefInput } from '../../core/guard.js';
 import { historyOf } from '../../core/revisions.js';
+import { documentAddress } from '../aliases.js';
 import { defineOp } from '../define.js';
 import { CursorSchema, RevInfoSchema } from '../types.js';
 import { addressedDocRefs, docRef, refOf } from './common.js';
@@ -108,7 +110,7 @@ export const historyOp = defineOp({
   name: 'history',
   summary: 'List the revisions of a document, newest first.',
   description:
-    'Returns the revisions of a document (by id or space+path; deleted documents by id); needs read on it. Fields: rev, kind (create, update, ' +
+    'Returns the revisions of a document (by id, space+path, or path="space/file.md" alone; deleted documents by id); needs read on it. Fields: rev, kind (create, update, ' +
     'move, delete, restore, revert…), author with trust, message, time, size and content hash. Revisions never change; ' +
     'read a past one with read(rev) and roll back with revert(to_rev). Paginate with cursor/next_cursor (limit 50, max 200).',
   input: z
@@ -124,6 +126,7 @@ export const historyOp = defineOp({
         ),
     })
     .strict(),
+  aliases: [documentAddress],
   output: z.object({ revisions: z.array(RevInfoSchema), next_cursor: z.string().optional(), summary: HistorySummarySchema.optional() }),
   effect: 'read',
   requires: 'any',
@@ -131,7 +134,7 @@ export const historyOp = defineOp({
   featureSet: 'brain.read',
   idempotent: false,
   handler: (ctx, input) => {
-    const out = historyOf(ctx, refOf(input), input.cursor, input.limit ?? 50);
+    const out = withAddressHelp(ctx, { ref: refOf(input) }, () => historyOf(ctx, refOf(input), input.cursor, input.limit ?? 50));
     return input.summary === true ? { ...out, summary: historySummary(ctx, refOf(input)) } : out;
   },
   render: (o) =>

@@ -3,11 +3,23 @@
 // every result names the exact next call.
 import { z } from 'zod';
 import { invalidInput } from '../../core/errors.js';
-import { hintTitle, type MessageListRow } from '../../core/inbox.js';
+import { boxMessages, hintTitle } from '../../core/inbox.js';
 import { CURSOR_MAX, EVENTS_FILTERS, headCursor, levelMatches, pollSince, type EventsFilter, type MailEventsPage } from '../../core/mailevents.js';
-import { forgetWatch, mailState, rememberWatch, repeatedMail, waitForEvents, waitForMail, watchMinutes, type MailState } from '../../core/watch.js';
+import {
+  forgetWatch,
+  mailState,
+  rememberReported,
+  rememberWatch,
+  repeatedMail,
+  unreportedAnswers,
+  waitForEvents,
+  waitForMail,
+  watchMinutes,
+  type MailState,
+} from '../../core/watch.js';
 import { contextFor, type AccessContext } from '../../core/guard.js';
 import { defineOp } from '../define.js';
+import { readerKey } from './common.js';
 
 export const HANDOFF_WAIT_DESCRIPTION = [
   'Wait for mail. Blocks up to 50 seconds and returns the moment a message arrives for you or one you sent is answered.',
@@ -22,7 +34,7 @@ const MINUTE = 60_000;
 /** Slack for clocks and copying: an `until` this far beyond 120 minutes is still accepted. */
 const UNTIL_SLACK_MS = 2 * MINUTE;
 
-export const UNHANDLED_MAIL = "You have unhandled mail; waiting won't help. Read and ack it first.";
+export const UNHANDLED_MAIL = "You have unhandled mail; waiting won't help. Handle it first:";
 
 const Newest = z.object({
   id: z.string(),
@@ -33,20 +45,25 @@ const Newest = z.object({
   /** null for mail from an external principal (its title is never echoed here). */
   title: z.string().nullable(),
   external: z.boolean(),
+  /** Head revision: the expected_rev of handoff_ack. */
+  rev: z.number().int(),
   /** For an answer: done or declined, and by whom. */
   resolution: z.enum(['done', 'declined']).optional(),
   by: z.string().optional(),
 });
 
 const WaitOutput = z.object({
-  /** mail: a message waits for you; answered: one you sent was answered; no_mail: call again; over: the watch ended; unhandled: read and ack first. */
+  /** mail: a message waits for you; answered: one you sent was answered; no_mail: call again; over: the watch ended; unhandled: read and ack newest first. */
   status: z.enum(['mail', 'answered', 'no_mail', 'over', 'unhandled']),
   until: z.string(),
   minutes_left: z.number().int(),
   waiting: z.number().int(),
+  /** Your sent messages answered since your last handoff_inbox(box="out"), reported by a wait or not. */
   answered: z.number().int(),
+  /** Messages you received and have not finished; they do not end a wait. */
+  open: z.number().int(),
   newest: Newest.nullable(),
-  /** The exact next call, or null when the watch is over. */
+  /** The exact next call (unhandled: the read of the message), or null when the watch is over. */
   next_call: z.string().nullable(),
   /** Length of the watch when known (this process started it). */
   watch_minutes: z.number().int().nullable(),
@@ -63,31 +80,26 @@ type WaitOut = z.output<typeof WaitOutput>;
 
 const isoSec = (t: number): string => new Date(Math.floor(t / 1000) * 1000).toISOString().replace('.000Z', 'Z');
 
-function newestOf(st: MailState, filter: EventsFilter): z.output<typeof Newest> | null {
-  const w: MessageListRow | undefined = filter === 'answers' ? undefined : st.waiting[0];
-  if (w) return { id: w.doc_id, space: w.space_slug, canonical_space: w.space_slug, from: w.sender_name, title: hintTitle(w), external: w.sender_external === 1 };
-  const a = filter === 'inbox' ? undefined : st.answered[0];
-  if (a) {
-    return {
-      id: a.doc_id,
-      space: a.space_slug,
-      canonical_space: a.space_slug,
-      from: a.recipient_name,
-      title: a.title,
-      external: a.recipient_external === 1,
-      resolution: a.resolution ?? 'done',
-      by: a.resolver_name ?? a.recipient_name,
-    };
-  }
-  return null;
+function newestMail(st: MailState): z.output<typeof Newest> | null {
+  const w = st.waiting[0];
+  if (!w) return null;
+  return { id: w.doc_id, space: w.space_slug, canonical_space: w.space_slug, from: w.sender_name, title: hintTitle(w), external: w.sender_external === 1, rev: w.head_rev };
 }
 
-/** Same mail = same message at the same content (or the same answer). */
-function mailKey(st: MailState, filter: EventsFilter): string {
-  const w = filter === 'answers' ? undefined : st.waiting[0];
-  if (w) return `in:${w.doc_id}:${w.content_rev}`;
-  const a = filter === 'inbox' ? undefined : st.answered[0];
-  return a ? `out:${a.doc_id}:${a.resolved_at ?? 0}` : '';
+function newestAnswer(st: MailState): z.output<typeof Newest> | null {
+  const a = st.answered[0];
+  if (!a) return null;
+  return {
+    id: a.doc_id,
+    space: a.space_slug,
+    canonical_space: a.space_slug,
+    from: a.recipient_name,
+    title: a.title,
+    external: a.recipient_external === 1,
+    rev: a.head_rev,
+    resolution: a.resolution ?? 'done',
+    by: a.resolver_name ?? a.recipient_name,
+  };
 }
 
 export const handoffWaitOp = defineOp({
@@ -129,30 +141,45 @@ export const handoffWaitOp = defineOp({
     const since = input.since;
     interface Snap {
       st: MailState;
+      open: number;
       cursor: string;
       page?: MailEventsPage;
     }
     // Level state and cursor from one synchronous read: a consistent snapshot.
     const snap = (c: AccessContext): Snap => {
       const st = mailState(c);
-      if (since === undefined) return { st, cursor: headCursor(c, filter) };
+      const open = boxMessages(c, 'in', false).length - st.waiting.length;
+      if (since === undefined) return { st, open, cursor: headCursor(c, filter) };
       const page = pollSince(c, filter, since);
-      return { st, cursor: page.next_cursor, page };
+      return { st, open, cursor: page.next_cursor, page };
     };
     const result = (status: WaitOut['status'], sn: Snap): WaitOut => {
       const now = core.now();
       const left = Math.max(0, Math.ceil((until - now) / MINUTE));
       const over = until - now <= 0;
       if (status === 'over') forgetWatch(core, me.id);
+      // Both texts name the unseen answers, a page of events only its own. A wait for the inbox alone leaves them to the
+      // wait that asks for them.
+      if ((status === 'mail' || status === 'answered') && filter !== 'inbox') {
+        // A message can be answered again after a change: an event is the answer to its revision. A resync page is the
+        // state now and gives the head revision instead.
+        const { page } = sn;
+        const onPage = page?.events.filter((e) => e.kind === 'answered');
+        rememberReported(core, readerKey(ctx.caller), sn.st.answered, (r) => !onPage || onPage.some((e) => e.id === r.doc_id && (page?.resync === true || e.rev === r.resolved_rev)));
+      }
+      const mail = status === 'answered' || filter === 'answers' ? null : newestMail(sn.st);
+      const newest = mail ?? (status === 'mail' || filter === 'inbox' ? null : newestAnswer(sn.st));
       const more = [since !== undefined ? `since="${sn.cursor}"` : '', input.events !== undefined ? `events="${filter}"` : ''].filter(Boolean).join(', ');
+      const waitAgain = status === 'over' || (over && status !== 'no_mail') ? null : `handoff_wait(until="${isoSec(until)}"${more ? `, ${more}` : ''})`;
       return {
         status,
         until: isoSec(until),
         minutes_left: left,
         waiting: sn.st.waiting.length,
         answered: sn.st.answered.length,
-        newest: newestOf(sn.st, filter),
-        next_call: status === 'over' || (over && status !== 'no_mail') ? null : `handoff_wait(until="${isoSec(until)}"${more ? `, ${more}` : ''})`,
+        open: sn.open,
+        newest,
+        next_call: status === 'unhandled' && newest ? readCall(newest.id) : waitAgain,
         watch_minutes: minutes,
         next_cursor: sn.cursor,
         ...(sn.page ? { events: sn.page.events } : {}),
@@ -160,7 +187,6 @@ export const handoffWaitOp = defineOp({
         ...(sn.page?.resync ? { resync: true as const } : {}),
       };
     };
-    const levelStatus = (st: MailState): 'mail' | 'answered' => (filter !== 'answers' && st.waiting.length > 0 ? 'mail' : 'answered');
     if (since !== undefined) {
       // Cursor mode: wake on events after the cursor; a resync always answers at once (fail towards waking).
       const eventStatus = (sn: Snap): WaitOut['status'] | undefined => {
@@ -178,20 +204,21 @@ export const handoffWaitOp = defineOp({
       sn = snap(contextFor(core, me));
       return result(eventStatus(sn) ?? (until - core.now() <= 0 ? 'over' : 'no_mail'), sn);
     }
+    /** Why a wait ends now: unread mail, or an answer no wait has reported yet. */
+    const fresh = (answered: MailState['answered']) => unreportedAnswers(core, readerKey(ctx.caller), answered);
+    const levelStatus = (st: MailState, now: number): WaitOut['status'] | undefined => {
+      const w = filter === 'answers' ? undefined : st.waiting[0];
+      if (w) return repeatedMail(core, me.id, `${w.doc_id}:${w.content_rev}`, now) ? 'unhandled' : 'mail';
+      return levelMatches(0, fresh(st.answered).length, filter) ? 'answered' : undefined;
+    };
     const first = snap(ctx);
-    if (levelMatches(first.st.waiting.length, first.st.answered.length, filter)) {
-      if (repeatedMail(core, me.id, mailKey(first.st, filter), start)) return result('unhandled', first);
-      return result(levelStatus(first.st), first);
-    }
+    const status = levelStatus(first.st, start);
+    if (status) return result(status, first);
     if (until - start <= 0) return result('over', first);
-    const out = await waitForMail(core, me, ctx.caller.tokenId, until - start, ctx.caller.signal, filter);
+    const out = await waitForMail(core, me, ctx.caller.tokenId, until - start, ctx.caller.signal, filter, fresh);
     const sn = snap(contextFor(core, me));
-    if (out.reason === 'mail' && levelMatches(sn.st.waiting.length, sn.st.answered.length, filter)) {
-      repeatedMail(core, me.id, mailKey(sn.st, filter), core.now());
-      return result(levelStatus(sn.st), sn);
-    }
     // Timeout, superseded by a newer wait, client gone or shutdown: no mail.
-    return result(until - core.now() <= 0 ? 'over' : 'no_mail', sn);
+    return result((out.reason === 'mail' ? levelStatus(sn.st, core.now()) : undefined) ?? (until - core.now() <= 0 ? 'over' : 'no_mail'), sn);
   },
   render: renderWait,
   isolation: {
@@ -213,25 +240,44 @@ export function renderWait(o: WaitOut): string {
   return `${text}${tail}`;
 }
 
+const readCall = (id: string): string => `read("${id}")`;
+/** The calls that handle a message: read it, then acknowledge the revision read. */
+const handleCalls = (n: { id: string; rev: number }): string => `${readCall(n.id)}, then handoff_ack(id="${n.id}", expected_rev=${n.rev}, status="received")`;
+
+/** What else is left in the boxes, each with the call that shows it; '' when nothing is. */
+function leftText(o: WaitOut, besides?: 'mail' | 'answers'): string {
+  const parts: string[] = [];
+  if (besides !== 'mail' && o.waiting > 0) parts.push(`${o.waiting} waiting: handoff_inbox.`);
+  if (o.open > 0) parts.push(`${o.open} received but not finished: handoff_inbox lists ${o.open === 1 ? 'it' : 'them'}.`);
+  if (besides !== 'answers' && o.answered > 0) parts.push(`${o.answered} answered, not looked at yet: handoff_inbox(box="out").`);
+  return parts.map((p) => ` ${p}`).join('');
+}
+
 function renderLevel(o: WaitOut): string {
   const keep = o.next_call !== null ? ` To keep watching (${o.minutes_left} min left): ${o.next_call}.` : ' The watch is over.';
   const n = o.newest;
   switch (o.status) {
-    case 'no_mail':
-      return `No mail. ${o.minutes_left} min left. Call ${o.next_call ?? `handoff_wait(until="${o.until}")`} now.`;
-    case 'over':
-      return `Watch over${o.watch_minutes !== null ? ` (${o.watch_minutes} min)` : ''}, no mail. Stop and report that nothing arrived.`;
+    case 'no_mail': {
+      const left = leftText(o);
+      return `${left ? 'No new mail.' : 'No mail.'} ${o.minutes_left} min left.${left} Call ${o.next_call ?? `handoff_wait(until="${o.until}")`} now.`;
+    }
+    case 'over': {
+      const left = leftText(o);
+      const end = `Watch over${o.watch_minutes !== null ? ` (${o.watch_minutes} min)` : ''}`;
+      return left ? `${end}, no new mail.${left} Look at that, then stop and report.` : `${end}, no mail. Stop and report that nothing arrived.`;
+    }
     case 'unhandled':
-      return UNHANDLED_MAIL;
+      return `${UNHANDLED_MAIL} ${n ? handleCalls(n) : 'handoff_inbox'}. Then call handoff_wait again with the same until.`;
     case 'mail': {
-      if (!n) return `Mail: call handoff_inbox.${keep}`;
+      if (!n) return `The mail since your cursor is already received or handled.${leftText(o)}${keep}`;
       const what = n.external || n.title === null ? `Mail from external agent ${n.from} (${n.space}).` : `Mail: ${JSON.stringify(n.title)} from ${n.from} (${n.space}).`;
       const more = o.waiting > 1 ? ` ${o.waiting} waiting in all: handoff_inbox lists them.` : '';
-      return `${what} read("${n.id}"), then handoff_ack(received).${more}${keep}`;
+      return `${what} ${handleCalls(n)}.${more}${leftText(o, 'mail')}${keep}`;
     }
     case 'answered': {
-      if (!n) return `Answered: call handoff_inbox(box="out").${keep}`;
-      return `Answered: ${JSON.stringify(n.title)} ${n.resolution ?? 'done'} by ${n.by ?? n.from} (${n.space}). See handoff_inbox(box="out").${keep}`;
+      if (!n) return `The answer since your cursor was already seen: handoff_inbox(box="out", include_done=true) lists it.${leftText(o, 'answers')}${keep}`;
+      const more = o.answered > 1 ? ` (${o.answered} answers in all)` : '';
+      return `Answered: ${JSON.stringify(n.title)} ${n.resolution ?? 'done'} by ${n.by ?? n.from} (${n.space}). See handoff_inbox(box="out")${more}.${leftText(o, 'answers')}${keep}`;
     }
   }
 }

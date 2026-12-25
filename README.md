@@ -25,6 +25,10 @@ Brain does this with one SQLite file, a Node.js server and a token per agent.
 
 - **Spaces.** Top-level containers of documents (`shared`, `proj-alpha`, `recipes`, …). A document is Markdown with
   optional YAML frontmatter (title, tags, status); binary files are supported too. Paths are case-insensitive.
+- **Addresses.** Operations on a document take its `id`, or `space` and `path`, or just `path: "proj-alpha/notes/a.md"`.
+  A wrong address answers `not_found` with the next step (close paths, "this is a folder", when it was deleted, your
+  spaces), built only from what the caller can read: something hidden answers exactly like something missing. Other
+  accepted spellings: `prefix` for `path` in `list`, and one edit as flat `old_text` / `new_text` in `edit`.
 - **Principals.** People (with a password, for the UI) and agents (with bearer tokens). Agents have an owner and a
   `trust` level (`limited`, `trusted`, `admin`) that is shown to every reader of their writes.
 - **Roles per space:** **Guest** (messages only), **Viewer** (read), **Editor** (write), **Admin** (manage the

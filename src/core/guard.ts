@@ -15,9 +15,9 @@ import type { GrantRow, PrincipalRow, Role, SpaceRow } from '../store/types.js';
 import { atLeast, rank, resolveRole, type Resolution } from './access/resolve.js';
 import { aclSnapshot, type AclSnapshot } from './access/snapshot.js';
 import type { Core } from './context.js';
-import { forbidden, invalidInput, notFound } from './errors.js';
+import { forbidden, invalidInput, notFound, OpError } from './errors.js';
 import { isInboxSpace } from './handoff.js';
-import { normalizePath, pathKey } from './paths.js';
+import { normalizePath, pathKey, shownPath } from './paths.js';
 import { parseProtectedPaths } from './spaces.js';
 import type { AuthenticatedPrincipal } from './tokens.js';
 
@@ -213,8 +213,19 @@ export function requireSpace(ctx: AccessContext, slug: string, min: Role): Visib
   const space = ctx.snapshot.spaceBySlug.get(slug);
   const v = space ? visibility(ctx, space) : null;
   if (!v) throw notFound();
-  if (min !== 'read' && rank(v.role) < rank(min)) throw forbidden(min);
+  if (min !== 'read' && rank(v.role) < rank(min)) throw forbiddenAt(ctx, v.space, v.role, min);
   return v;
+}
+
+/**
+ * `forbidden` with the caller's role, the role needed and whom to ask. Only for a target the caller has `read` on; a
+ * space it does not see as such (a message-only member reading its own mail) is not named. No operation shows the
+ * admins of a space to an ordinary member, so they are not named either.
+ */
+export function forbiddenAt(ctx: AccessContext, space: SpaceRow, role: Role, min: Role, path?: string): OpError {
+  if (!visibility(ctx, space)) return forbidden(min);
+  const where = path === undefined ? `in ${space.slug}` : `on ${shownPath(`${space.slug}/${path}`)}`;
+  return new OpError('forbidden', { required_role: min, your_role: role }, `Your role ${where} is ${role}; this needs ${min}. Ask an admin of this space for it.`);
 }
 
 export interface DocRow {
@@ -264,7 +275,7 @@ export function checkDocRef(ref: DocRefInput): void {
   const byId = ref.id !== undefined;
   const byPath = ref.space !== undefined || ref.path !== undefined;
   if (byId === byPath || (byPath && (ref.space === undefined || ref.path === undefined))) {
-    throw invalidInput('id', 'Pass either id, or space and path.');
+    throw invalidInput('id', byId && byPath ? 'Pass either id, or space and path, not both.' : 'Pass either id, or space and path.');
   }
 }
 
@@ -274,7 +285,7 @@ function accessTo(ctx: AccessContext, doc: DocumentView | undefined, min: Role):
   if (!space) throw notFound();
   const role = roleAt(ctx, space, doc.path_key, doc.id);
   if (!atLeast(role, 'read')) throw notFound();
-  if (!atLeast(role, min)) throw forbidden(min);
+  if (!atLeast(role, min)) throw forbiddenAt(ctx, space, role, min, doc.path);
   return { space, doc, role };
 }
 
@@ -300,30 +311,43 @@ export interface WriteTarget {
   space: SpaceRow;
   path: string;
   pathKey: string;
-  /** Live document at this path, if any. */
+  /** Live document at this path that the caller can read, if any. */
   existing: DocumentView | undefined;
+  /**
+   * A document the caller cannot read is at this path. The write goes through every check of a write to a free path and
+   * is refused with `not_found` only at the end, so that a refusal for another reason does not tell the two apart.
+   */
+  occupied: boolean;
   role: Role;
 }
 
 /**
  * Write target by (`space`, `path`): role on the path (and on the document, if there is one). Role
- * below `read` → `not_found`; below `min` → `forbidden`.
+ * below `read` → `not_found`; below `min` → `forbidden`. The caller must handle `occupied`.
  */
-export function requireWriteTarget(ctx: AccessContext, slug: string, rawPath: string, min: Role, field = 'path'): WriteTarget {
+export function requireWriteTarget(ctx: AccessContext, slug: string, rawPath: string, min: Role): WriteTarget {
   const space = ctx.snapshot.spaceBySlug.get(slug);
   if (!space || !visibility(ctx, space)) throw notFound();
-  return requirePathIn(ctx, space, rawPath, min, field);
+  return targetAt(ctx, space, rawPath, min);
 }
 
-/** The same for a space already found through guard. */
-export function requirePathIn(ctx: AccessContext, space: SpaceRow, rawPath: string, min: Role, field = 'path'): WriteTarget {
-  const path = normalizePath(rawPath, field);
+/** The same for a space already found through guard; a path taken by a document the caller cannot read is `not_found`. */
+export function requirePathIn(ctx: AccessContext, space: SpaceRow, rawPath: string, min: Role): WriteTarget {
+  const target = targetAt(ctx, space, rawPath, min);
+  if (target.occupied) throw notFound();
+  return target;
+}
+
+function targetAt(ctx: AccessContext, space: SpaceRow, rawPath: string, min: Role): WriteTarget {
+  const path = normalizePath(rawPath);
   const key = pathKey(path);
-  const existing = getLiveDocViewByPathKey(ctx.core.db, space.id, key);
+  const found = getLiveDocViewByPathKey(ctx.core.db, space.id, key);
+  const occupied = found !== undefined && !atLeast(roleAt(ctx, space, key, found.id), 'read');
+  const existing = occupied ? undefined : found;
   const role = roleAt(ctx, space, key, existing?.id);
   if (!atLeast(role, 'read')) throw notFound();
-  if (!atLeast(role, min)) throw forbidden(min);
-  return { space, path, pathKey: key, existing, role };
+  if (!atLeast(role, min)) throw forbiddenAt(ctx, space, role, min, path);
+  return { space, path, pathKey: key, existing, occupied, role };
 }
 
 /** Re-read a document after a write in the same transaction (access already checked by the caller). */
@@ -343,7 +367,7 @@ export function visibleDocsIn(ctx: AccessContext, space: SpaceRow, prefixKey: st
 /** A revision of a document the caller already has access to. */
 export function revisionOf(ctx: AccessContext, access: DocAccess, rev: number): RevisionView {
   const r = getRevisionView(ctx.core.db, access.doc.id, rev);
-  if (!r) throw notFound();
+  if (!r) throw new OpError('not_found', undefined, `This document has ${access.doc.head_rev === 1 ? 'only revision 1' : `revisions 1-${access.doc.head_rev}`}; there is no revision ${rev}.`);
   return filterRevisions(ctx, [r])[0]!;
 }
 
@@ -374,10 +398,10 @@ export function filterRevisions(ctx: AccessContext, rows: readonly RevisionView[
   });
 }
 
-/** `AGENTS.md` at the root of the space, if the caller has `read` on it. */
+/** `AGENTS.md` at the root of the space, if it is text and the caller has `read` on it. */
 export function readableAgentsMd(ctx: AccessContext, space: SpaceRow): DocumentView | undefined {
   const doc = getLiveDocViewByPathKey(ctx.core.db, space.id, 'agents.md');
-  if (!doc) return undefined;
+  if (doc?.kind !== 'text') return undefined;
   return atLeast(roleAt(ctx, space, doc.path_key, doc.id), 'read') ? doc : undefined;
 }
 
@@ -589,7 +613,7 @@ export function requireProposal(ctx: AccessContext, id: string, min: 'read' | 'a
   const p = getProposalView(ctx.core.db, id);
   const a = p ? proposalAccessOf(ctx, p) : null;
   if (!a) throw notFound();
-  if (min === 'admin' && !atLeast(a.role, 'admin')) throw forbidden('admin');
+  if (min === 'admin' && !atLeast(a.role, 'admin')) throw forbiddenAt(ctx, a.space, a.role, 'admin', a.path);
   return a;
 }
 
