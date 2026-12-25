@@ -63,6 +63,11 @@ export interface SearchHit {
   doc: DocInfo;
   snippet: Snippet;
   matched_in: string[];
+  /** 1.27: the conversation of a message; absent on documents. */
+  thread_id?: string;
+  /** 1.27: whether every word of the query matched, and which did not. */
+  match?: 'all' | 'partial';
+  missing_words?: string[];
 }
 
 export interface SearchOut {

@@ -13,6 +13,8 @@ export interface JumpDoc {
   title: string;
   updated_at: string;
   snippet?: string;
+  /** 1.27: the conversation of a message; absent on documents. */
+  thread_id?: string;
 }
 export interface JumpConversation {
   thread_id: string;

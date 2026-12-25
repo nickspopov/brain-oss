@@ -550,6 +550,12 @@ export const en = {
     more: 'More results',
     nothing: 'Nothing found.',
     results: 'Search results',
+    /** Where an entry matched (`matched_in`): a document's fields, and a message's. */
+    fields: { title: 'title', headings: 'headings', body: 'text', tags: 'tags', path: 'path' } as Record<string, string>,
+    mailFields: { title: 'subject', headings: 'text', body: 'text', tags: 'tags' } as Record<string, string>,
+    foundIn: (fields: string[]) => `Found in ${fields.length > 1 ? `${fields.slice(0, -1).join(', ')} and ${fields.at(-1)}` : fields[0]}`,
+    messagesFound: (n: number) => `${n} messages`,
+    partial: (missing: string[]) => `Only some of the words matched${missing.length > 0 ? ` (not ${missing.map((w) => `‘${w}’`).join(', ')})` : ''}`,
   },
 
   inboxPage: {

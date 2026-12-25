@@ -170,9 +170,9 @@ export const manage = {
   },
   search: {
     title: 'Search',
-    lede: 'Documents, conversations, people and spaces by name; document text below.',
+    lede: 'Documents and conversations by title and text; people and spaces by name.',
     jumpFailed: 'Could not search names and titles',
-    textTitle: 'Document text',
+    textTitle: 'Documents and conversations',
   },
   // ---- Account
   account: {
