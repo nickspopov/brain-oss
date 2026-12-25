@@ -35,8 +35,18 @@ export interface HistoryResult {
 
 export interface SearchResult {
   /** `score` is not exposed externally. */
-  results: { doc: DocInfo; snippet: { text: string; highlights: [number, number][] }; matched_in: string[] }[];
+  results: {
+    doc: DocInfo;
+    snippet: { text: string; highlights: [number, number][] };
+    matched_in: string[];
+    match: 'all' | 'partial';
+    missing_words?: string[];
+    thread_id?: string;
+  }[];
   next_cursor?: string;
+  searched_spaces?: string[];
+  searched_more?: number;
+  suggestion?: string;
 }
 
 export interface ChangesResult {

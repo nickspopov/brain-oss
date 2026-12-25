@@ -80,12 +80,15 @@ export function tokenize(text: string): Token[] {
   return out;
 }
 
-/** Tokens whose stem passes `keep` (snippets: the rest are not stored). */
-export function matchingTokens(text: string, keep: (stem: string) => boolean): Token[] {
-  const out: Token[] = [];
+/** Tokens whose stem passes `keep`, with their number in the text (snippets: the rest are not stored). */
+export function matchingTokens(text: string, keep: (stem: string) => boolean): (Token & { index: number })[] {
+  const out: (Token & { index: number })[] = [];
+  let index = 0;
   for (const m of text.matchAll(WORD_RE)) {
     const stem = stemWord(m[0]);
-    if (stem !== null && keep(stem)) out.push({ stem, start: m.index, end: m.index + m[0].length });
+    if (stem === null) continue;
+    if (keep(stem)) out.push({ stem, start: m.index, end: m.index + m[0].length, index });
+    index++;
   }
   return out;
 }
@@ -107,6 +110,8 @@ export interface QueryTerm {
   stems: string[];
   /** Prefix search (last word of length ≥ 3). */
   prefix: boolean;
+  /** The words as typed, one line, without the punctuation around them. */
+  text: string;
 }
 
 /** Maximum terms in a query: beyond that the tail is dropped. */
@@ -124,7 +129,7 @@ export function parseQuery(query: string): QueryTerm[] {
   const push = (fragment: string): void => {
     const toks = tokenize(fragment);
     if (toks.length === 0) return;
-    terms.push({ stems: toks.map((t) => t.stem), prefix: false });
+    terms.push({ stems: toks.map((t) => t.stem), prefix: false, text: fragment.slice(toks[0]!.start, toks[toks.length - 1]!.end).replace(/\s+/g, ' ') });
     lastIsWord = toks.length === 1;
     lastWordLen = toks.length === 1 ? [...normalizeWord(fragment.slice(toks[0]!.start, toks[0]!.end))].length : 0;
   };
@@ -156,7 +161,7 @@ export function matchExpr(terms: readonly QueryTerm[], op: 'AND' | 'OR'): string
 }
 
 /** How many times a term occurs in a column's stem sequence. */
-export function countTerm(seq: readonly string[], term: QueryTerm): number {
+export function countTerm(seq: readonly string[], term: Omit<QueryTerm, 'text'>): number {
   const n = term.stems.length;
   let count = 0;
   for (let i = 0; i + n <= seq.length; i++) {

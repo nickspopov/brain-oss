@@ -64,7 +64,7 @@ describe('search', () => {
     expect(top.matched_in).toEqual(['body']);
     expect(top.snippet.highlights.map(([a, b]) => top.snippet.text.slice(a, b))).toEqual(['alpha', 'bravo']);
     expect(r.results[1]!.matched_in).toEqual(['title', 'headings', 'body']);
-    expect(Object.keys(top).sort()).toEqual(['doc', 'matched_in', 'snippet']);
+    expect(Object.keys(top).sort()).toEqual(['doc', 'match', 'matched_in', 'snippet']);
   });
 
   it('title, tags and path weigh more than the body', async () => {
@@ -91,7 +91,10 @@ describe('search', () => {
     const hidden = await hermes.raw('search', { query: 'zulu', spaces: ['proj-beta'] });
     const missing = await hermes.raw('search', { query: 'zulu', spaces: ['no-such-space'] });
     expect(hidden.text).toBe(missing.text);
-    expect(hidden.body).toEqual({ ok: true, result: { results: [] } });
+    expect(hidden.body).toEqual({
+      ok: true,
+      result: { results: [], searched_spaces: [], suggestion: 'None of the spaces you named is one you can read: drop spaces to search all of yours.' },
+    });
   });
 
   it('the index follows every write in the same transaction: update, move, delete, restore, revert', async () => {
