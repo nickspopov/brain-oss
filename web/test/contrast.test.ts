@@ -136,6 +136,16 @@ describe('design tokens: contrast (WCAG 2.x)', () => {
     expect(failures(hairline).filter((l) => l.includes('--line-field'))).toHaveLength(SURFACES.length * THEMES.length);
   });
 
+  it('each callout has a colour of its own from the checked text tokens, an icon, and no other colour on its text', () => {
+    const css = fs.readFileSync(path.resolve(import.meta.dirname, '../src/ui/ui.css'), 'utf8');
+    const rules = [...css.matchAll(/^\.callout-(note|tip|important|warning|caution)\{--co:var\((--[\w-]+)\);--co-icon:url\("data:image\/svg\+xml,/gm)];
+    expect(rules.map((m) => m[1])).toEqual(['note', 'tip', 'important', 'warning', 'caution']);
+    expect(new Set(rules.map((m) => m[2])).size).toBe(5);
+    for (const [, type, token] of rules) expect(TEXTS, type).toContain(token);
+    expect(css).toContain(':is(.prose,.md) .callout{border-left-color:var(--co);color:var(--text)}');
+    expect(css).toMatch(/^\.callout-title\{[^}]*color:var\(--co\)\}$/m);
+  });
+
   it('editor syntax colours are tokens and readable on the text, the active line and the selection (4.5)', () => {
     const colours = SYNTAX.flatMap((s) => ('color' in s ? [s.color] : []));
     expect(colours.length).toBeGreaterThan(0);

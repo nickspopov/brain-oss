@@ -175,6 +175,123 @@ describe('task lists (GFM)', () => {
   });
 });
 
+describe('markdown extras: alignment, single-tilde strike, callouts', () => {
+  const html = (src: string) => renderMarkdown(src, env).trim();
+
+  it('column alignment is a class on every cell of the column; left and the default have none', () => {
+    expect(html('| a | b | c | d |\n| --- | :-- | :-: | --: |\n| 1 | 2 | 3 | 4 |')).toBe(
+      '<div class="scroller wide"><div class="in" data-scroll="">\n<table>\n<thead>\n<tr>\n' +
+        '<th>a</th>\n<th>b</th>\n<th class="col-center">c</th>\n<th class="col-right">d</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n' +
+        '<td>1</td>\n<td>2</td>\n<td class="col-center">3</td>\n<td class="col-right">4</td>\n</tr>\n</tbody>\n</table>\n</div></div>',
+    );
+  });
+
+  it('`~text~` at word borders is struck, alone, in other markup, in a link and beside `~~`', () => {
+    for (const [src, out] of [
+      ['~gone~', '<s>gone</s>'],
+      ['a ~two words~, b', 'a <s>two words</s>, b'],
+      ['(~old~) new', '(<s>old</s>) new'],
+      ['**~old~** ~**bold** end~', '<strong><s>old</s></strong> <s><strong>bold</strong> end</s>'],
+      ['~~double~~ ~single~ ~~a ~b~ c~~', '<s>double</s> <s>single</s> <s>a <s>b</s> c</s>'],
+      ['[~old~ plan](x.md)', '<a href="/s/proj-alpha/d/notes/x.md" data-internal="1"><s>old</s> plan</a>'],
+      ['~see `a~b` and ~/notes~', '<s>see <code>a~b</code> and ~/notes</s>'],
+    ] as const) {
+      expect(html(src), src).toBe(`<p>${out}</p>`);
+    }
+  });
+
+  it('other tildes stay text: paths, "about", inside words, spaced, unpaired, uneven, escaped, in code and addresses', () => {
+    for (const src of [
+      '~/path and ~/other/path',
+      'copy ~/notes.md to ~/notes.md~ first',
+      '~5 to ~6, or ~5',
+      'a~b~c',
+      'а~б~в',
+      '~ spaced ~',
+      '~open only',
+      '~a~~ b',
+      'home www.example/~alex or backup~ here',
+    ]) {
+      expect(html(src), src).toBe(`<p>${src}</p>`);
+    }
+    expect(html('\\~kept\\~')).toBe('<p>~kept~</p>');
+    expect(html('`~code~`')).toBe('<p><code>~code~</code></p>');
+    const urls = dom(html('https://example.com/~alex/ and https://example.com/~sam/ and [x](~old~/a.md)'));
+    expect(urls.querySelector('s')).toBeNull();
+    expect([...urls.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual(['https://example.com/~alex/', 'https://example.com/~sam/', '/s/proj-alpha/d/notes/~old~/a.md']);
+  });
+
+  it('long runs of tildes and of unpaired markers render in linear time', () => {
+    // Quadratic work on these takes tens of seconds; linear work well under one.
+    const n = 100_000;
+    for (const src of ['~'.repeat(n), '~a '.repeat(n), 'a~ '.repeat(n), `${'~a '.repeat(n)}${'*b '.repeat(n)}`, '[~a '.repeat(n / 10)]) {
+      const start = performance.now();
+      html(src);
+      expect(performance.now() - start, src.slice(0, 6)).toBeLessThan(5000);
+    }
+  }, 30_000);
+
+  it('the five callouts: our title and class, any case; the quote’s text follows', () => {
+    for (const [marker, type, title] of [
+      ['NOTE', 'note', 'Note'],
+      ['tip', 'tip', 'Tip'],
+      ['Important', 'important', 'Important'],
+      ['WARNING', 'warning', 'Warning'],
+      ['cAuTiOn', 'caution', 'Caution'],
+    ] as const) {
+      expect(html(`> [!${marker}]  \n> Some **text**.`), marker).toBe(
+        `<blockquote class="callout callout-${type}" role="note">\n<p class="callout-title">${title}</p>\n<p>Some <strong>text</strong>.</p>\n</blockquote>`,
+      );
+    }
+  });
+
+  it('unknown types, text beside the marker and a marker that is not the first line stay plain quotes', () => {
+    for (const src of ['> [!DANGER]\n> x', '> [!NOTE] Title\n> x', '> [!NOTE\n> x', '> [! NOTE]\n> x', '> [!note" class="x]\n> x', '> **[!NOTE]**\n> x', '> x\n> [!NOTE]', '> x\n>\n> [!NOTE]', '>\n> [!NOTE]\n> x', '>     [!NOTE]', '[!NOTE]\nx', '- [!NOTE]\n  x']) {
+      const el = dom(html(src));
+      expect(el.querySelector('.callout, .callout-title, [role]'), src).toBeNull();
+      expect(el.textContent, src).toMatch(/\[! ?(NOTE|DANGER|note)/);
+    }
+    expect(html('> [!DANGER]\n> x')).toBe('<blockquote>\n<p>[!DANGER]\nx</p>\n</blockquote>');
+  });
+
+  it('a callout cannot be redefined from the text: a link definition for its marker changes nothing', () => {
+    expect(html('> [!NOTE]\n> x\n\n[!NOTE]: https://example.com "t"')).toBe('<blockquote class="callout callout-note" role="note">\n<p class="callout-title">Note</p>\n<p>x</p>\n</blockquote>');
+  });
+
+  it('what follows the marker is parsed as the start of a quote: lists, rules, code; it ends where the quote ends', () => {
+    const open = '<blockquote class="callout callout-tip" role="note">\n<p class="callout-title">Tip</p>\n';
+    expect(dom(html('> [!TIP]\n> 2. two')).querySelector('.callout > ol > li')?.textContent).toBe('two');
+    expect(dom(html('> [!TIP]\n>     two')).querySelector('.callout pre')?.textContent).toBe('two\n');
+    expect(html('> [!TIP]\n> Head\n> ---')).toBe(`${open}<h2>Head</h2>\n</blockquote>`);
+    expect(html('> [!TIP]\noutside')).toBe(`${open}</blockquote>\n<p>outside</p>`);
+    expect(html('> [!TIP]\n>\n> a\n> > [!TIP]\n> > b')).toBe(`${open}<p>a</p>\n${open}<p>b</p>\n</blockquote>\n</blockquote>`);
+    expect(html('- item\n\n  > [!TIP]\n  > a')).toBe(`<ul>\n<li>\n<p>item</p>\n${open}<p>a</p>\n</blockquote>\n</li>\n</ul>`);
+  });
+
+  it('tasks, tables and code inside a callout work, and each task keeps its own offset in the source', () => {
+    const src = '- [ ] before\n\n> [!WARNING]\n> - [ ] first\n> - [x] second\n>\n> | a | b |\n> | --- | --: |\n> | 1 | 2 |\n>\n> ```sh\n> ls ~x~\n> ```\n\n- [ ] after\n';
+    const r = renderDocument(src, env);
+    const callout = dom(r.html).querySelector('.callout-warning')!;
+    expect([...callout.querySelectorAll('input')].map((b) => [b.dataset.task, b.checked, b.getAttribute('aria-label')])).toEqual([
+      ['1', false, 'first'],
+      ['2', true, 'second'],
+    ]);
+    expect(callout.querySelector('td.col-right')?.textContent).toBe('2');
+    expect(callout.querySelector('pre')?.textContent).toBe('ls ~x~\n');
+    expect(r.tasks.map((t) => t.source)).toEqual(['before', 'first', 'second', 'after']);
+    expect(setTask(src, r.tasks[1]!.offset, true)).toBe(src.replace('[ ] first', '[x] first'));
+    expect(setTask(src, r.tasks[3]!.offset, true)).toBe(src.replace('[ ] after', '[x] after'));
+  });
+
+  it('markup in the source never becomes a callout or alignment class, and an inline style still goes', () => {
+    const raw = '<blockquote class="callout callout-caution" role="note"><p class="callout-title">Caution</p></blockquote>\n\n| <b class="col-right">a</b> |\n| --- |\n| x{.col-right} |\n\n```callout-note callout\nx\n```\n\n![x" class="callout](y.png)';
+    const el = dom(html(raw));
+    expect(el.querySelector('.callout, .callout-title, .callout-caution, .callout-note, .col-right, [role]')).toBeNull();
+    expect(el.textContent).toContain('<p class="callout-title">Caution</p>');
+    expect(sanitize('<table><tbody><tr><td class="col-right" style="text-align:right" onclick="x()">1</td></tr></tbody></table>')).toBe('<table><tbody><tr><td class="col-right">1</td></tr></tbody></table>');
+  });
+});
+
 describe('media embeds (files of the same space)', () => {
   const srcs = (el: HTMLElement) => [...el.querySelectorAll('img, video')].map((m) => [m.tagName.toLowerCase(), m.getAttribute('src')]);
 
