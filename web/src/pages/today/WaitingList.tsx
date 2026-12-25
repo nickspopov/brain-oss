@@ -12,7 +12,7 @@ import { useDisplayOf } from '../../lib/names';
 import { Button } from '../../ui/Button';
 import { errorText } from '../../ui/InlineError';
 import { WaitingReceipt, WaitingSubhead } from '../../ui/WaitingRow';
-import { openMessage, openProposal, openTo, showsRulesChange, TodayRow, type RowActs, type RowState } from './rows';
+import { canAcceptHere, openMessage, openProposal, openTo, showsRulesChange, TodayRow, type RowActs, type RowState } from './rows';
 
 const t = tx.today;
 export const TOP_MAX = 20;
@@ -175,7 +175,7 @@ export function WaitingList({
       else after(it, receiptText(t.receipt.rejected, it.title, t.receipt.authorSees(display(it.from ?? ''))));
     } catch (err) {
       // The rules of a space: another revision has to be decided first, and the server says which.
-      const stale = err instanceof ApiError && err.code === 'conflict' && err.details?.reason !== 'rules_pending';
+      const stale = err instanceof ApiError && err.code === 'conflict' && !String(err.details?.reason).startsWith('rules_');
       patch(it.id, {
         busy: undefined,
         open: decision === 'reject' ? 'reject' : undefined,
@@ -188,7 +188,7 @@ export function WaitingList({
   const approve = async (it: TodayItem) => {
     if (!it.rules || !showsRulesChange(it) || states[it.id]?.busy) return;
     patch(it.id, { busy: 'accept', error: undefined });
-    const input = { id: it.id, rev: it.rules.rev };
+    const input = { id: it.id, rev: it.rules.rev, content_hash: it.rules.content_hash };
     try {
       await rid(`approve:${it.id}`).run(input, (request_id) => api.rulesApprove({ ...input, request_id }));
       after(it, receiptText(t.receipt.approved, it.title, t.receipt.rulesInForce(it.rules.rev)));
@@ -244,7 +244,10 @@ export function WaitingList({
         else return;
         break;
       case 'a':
-        if (it?.kind === 'proposal') void decide(it, 'accept');
+        if (it?.kind === 'proposal') {
+          if (canAcceptHere(it)) void decide(it, 'accept');
+          else navigate(openTo(it));
+        }
         else if (it?.kind === 'rules') void approve(it);
         else return;
         break;

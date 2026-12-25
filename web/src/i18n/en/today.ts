@@ -56,6 +56,7 @@ export const today = {
   proposes: ' proposes a change',
   proposesNew: ' proposes a new document',
   changedRules: ' changed the rules for agents',
+  rulesProposal: 'These are the rules agents follow in this space.',
   approve: 'Approve',
   rulesNote: (rev: number, inForce: number | null) =>
     inForce === null

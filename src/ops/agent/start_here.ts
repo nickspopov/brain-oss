@@ -89,7 +89,7 @@ const SpaceOut = z.object({
   /** 1.28: only when the newest revision of that file is not the one in force: read it with this rev. */
   instructions_rev: z.number().int().optional(),
   /** REST only (1.14): the AGENTS.md itself, so a REST client gets the rules without another call. */
-  agents_md: z.object({ content: z.string(), rev: z.number().int(), author: z.string(), pending_rev: z.number().int().optional() }).optional(),
+  agents_md: z.object({ content: z.string(), rev: z.number().int(), author: z.string(), pending_rev: z.number().int().optional(), unapproved: z.literal(true).optional() }).optional(),
   /**
     * Inbox spaces only (every space with the inbox setting): open messages to the
     * caller in this space (earlier versions listed documents under `<slug>/<name>/`). `total` =
@@ -243,11 +243,11 @@ export const startHereOp = defineOp({
 });
 
 /** REST start_here: the rules in force of a space, content and rev. */
-function agentsMdOf(ctx: OpContext, space: SpaceRow): { agents_md?: { content: string; rev: number; author: string; pending_rev?: number } } {
+function agentsMdOf(ctx: OpContext, space: SpaceRow): { agents_md?: { content: string; rev: number; author: string; pending_rev?: number; unapproved?: true } } {
   const rules = spaceRules(ctx, space);
   const content = rules?.inForce ? bodyText(ctx, rules.inForce.content_hash) : undefined;
   if (!rules?.inForce || content === undefined) return {};
-  return { agents_md: { content, rev: rules.inForce.rev, author: rules.inForce.author.name, ...(rules.pending ? { pending_rev: rules.pending.rev } : {}) } };
+  return { agents_md: { content, rev: rules.inForce.rev, author: rules.inForce.author.name, ...(rules.pending ? { pending_rev: rules.pending.rev } : {}), ...(rules.inForce.unapproved ? { unapproved: true } : {}) } };
 }
 
 const CHANGED_SHOWN = 10;

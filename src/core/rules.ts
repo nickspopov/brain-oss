@@ -3,7 +3,7 @@
 // that a newer one waits. Everything that hands out rules reads them here, never the head of the document.
 import { getLiveDocViewByPathKey, type DocumentView } from '../store/documents.js';
 import { getPrincipalById } from '../store/principals.js';
-import { getRevisionView, listRevisionViews, type RevisionKind, type RevisionView } from '../store/revisions.js';
+import { getRevisionView, listRevisionViews, type RevisionKind } from '../store/revisions.js';
 import { clearRulesApprovals, putRulesApproval, rulesApprovals, rulesFilledAt, setRulesFilledAt, type RulesApprovalRow } from '../store/rules.js';
 import type { Kind, SpaceRow, Trust } from '../store/types.js';
 import type { Core } from './context.js';
@@ -33,6 +33,8 @@ export interface RulesInForce {
   author: RulesAuthor;
   /** The admin who approved it, if not its author. */
   approved_by?: string;
+  /** See the migration: what an executable space asks for. */
+  strict: boolean;
   /** In force only so that the space is not without rules: nobody who could approve it has. */
   unapproved?: true;
 }
@@ -60,6 +62,7 @@ function stateOf(core: Core, space: SpaceRow, doc: DocumentView): SpaceRules {
     size: r.size,
     author: { name: r.author_name, kind: r.author_kind, trust: r.author_trust },
     ...(approver !== null && approver !== r.author_name ? { approved_by: approver } : {}),
+    strict: row.strict === 1,
     ...(holds(row) ? {} : { unapproved: true as const }),
   };
   // A later revision with the same text (a rename, an edit taken back) changes nothing.
@@ -108,32 +111,37 @@ export function approveHead(ctx: AccessContext, doc: DocumentView, strict: boole
 const isRulesDoc = (ctx: AccessContext, d: DocumentView | undefined): d is DocumentView =>
   d !== undefined && d.deleted_at === null && d.path_key === RULES_KEY && d.kind === 'text' && envelopeOf(ctx, d.id) === undefined;
 
-/** Where the text of a revision came from: what decides whether its author stands behind all of it. */
+/** How a revision came about: what decides whether its author stands behind all of its text. */
 export interface RulesChange {
   kind: RevisionKind;
   authorTrust: Trust;
-  /** An edit of the text before it. `reviewed`: the caller named the revision it edits. */
-  edit?: { reviewed: boolean } | undefined;
-  /** revert: the revision whose text came back. */
-  refRev?: number | undefined;
+  /** Not a whole text its author sent: an edit of the text before, an accepted proposal, files from a disk. */
+  source?: 'edit' | 'proposal' | 'import' | undefined;
 }
 
-/** Whether a change by the caller is approved by being made, and how strictly. */
+/**
+ * Whether a change is approved by being made. Only where the caller has certainly seen, or written, everything that comes
+ * into force; all the rest waits for `space_rules_approve`.
+ */
 function approvedByMaking(ctx: AccessContext, space: SpaceRow, before: DocumentView | undefined, after: DocumentView, change: RulesChange): { strict: boolean } | undefined {
   // The template of a new home space.
   if (ctx.principal.kind === 'system') return change.kind === 'create' ? { strict: true } : undefined;
-  if (!decides(ctx, space, after.id)) return undefined;
+  if (!decides(ctx, space, after.id) || change.source === 'import') return undefined;
   const own = isPerson(ctx) || change.authorTrust === 'admin';
   switch (change.kind) {
     case 'create':
     case 'update': {
-      if (!change.edit || !before) return { strict: own };
-      // An edit keeps the rest: text that no admin approved comes along only when the caller has said which revision it read.
-      if (stateOf(ctx.core, space, before).pending) return change.edit.reviewed ? { strict: isPerson(ctx) } : undefined;
-      return { strict: own && rulesApprovals(ctx.core.db, before.id)[0]?.strict === 1 };
+      // Its text may come from anywhere (a revert becomes a proposal too): only a person makes it strict.
+      if (change.source === 'proposal') return { strict: isPerson(ctx) };
+      if (change.source !== 'edit') return { strict: own };
+      // An edit keeps the rest of the text, so that has to be in force already.
+      const base = before && stateOf(ctx.core, space, before);
+      return base?.inForce && !base.pending ? { strict: own && base.inForce.strict } : undefined;
     }
-    case 'revert':
-      return { strict: isPerson(ctx) || rulesApprovals(ctx.core.db, after.id).some((a) => a.rev === change.refRev && a.strict === 1) };
+    case 'revert': {
+      const same = rulesApprovals(ctx.core.db, after.id).filter((a) => a.basis === 'admin' && a.content_hash === after.content_hash);
+      return same.length > 0 ? { strict: same.some((a) => a.strict === 1) } : undefined;
+    }
     default:
       // move, restore: a document from elsewhere or from before; nobody has said that its text is the rules.
       return undefined;
@@ -171,18 +179,21 @@ export function requireRulesRemovable(ctx: AccessContext, space: SpaceRow, doc: 
 }
 
 /**
- * A proposal shows its difference from the head. While the head itself is not in force, accepting would put in force a
- * change that the proposal does not show.
+ * Accepting a proposal for the rules puts in force what its diff showed: the head has to be the revision it was made on,
+ * and approved itself. Otherwise something would come along that the diff does not show.
  */
-export function requireRulesSettled(ctx: AccessContext, space: SpaceRow, doc: DocumentView): void {
+export function requireRulesSettled(ctx: AccessContext, space: SpaceRow, doc: DocumentView, baseRev: number): void {
   if (!isRulesDoc(ctx, doc)) return;
-  const { inForce, pending } = stateOf(ctx.core, space, doc);
-  if (!pending || inForce?.rev === pending.rev) return;
-  throw new OpError(
-    'conflict',
-    { reason: 'rules_pending', pending_rev: pending.rev },
-    `Rev ${pending.rev} of ${space.slug}/${RULES_PATH} by ${pending.author.name} is not approved yet. Approve or revert it first, then decide this proposal.`,
-  );
+  const name = `${space.slug}/${RULES_PATH}`;
+  const { pending } = stateOf(ctx.core, space, doc);
+  if (pending) {
+    const text = `Rev ${pending.rev} of ${name} by ${pending.author.name} is not approved yet. Approve or revert it first, then decide this proposal.`;
+    throw new OpError('conflict', { reason: 'rules_pending', pending_rev: pending.rev }, text);
+  }
+  if (doc.head_rev !== baseRev) {
+    const text = `${name} changed since this proposal was made (rev ${baseRev}, now rev ${doc.head_rev}). Rules are accepted only as they were proposed: reject it and ask for a new proposal.`;
+    throw new OpError('conflict', { reason: 'rules_changed', current_rev: doc.head_rev }, text);
+  }
 }
 
 /** What the author of a new revision of AGENTS.md has to know. */
@@ -202,10 +213,11 @@ export function pendingLine(space: SpaceRow, rules: SpaceRules, by: (a: RulesAut
   if (!p) return undefined;
   const who = `rev ${p.rev} by ${by(p.author)}`;
   const f = rules.inForce;
-  if (!f) return `${space.slug}/${RULES_PATH} (${who}) is not in force as the rules of this space: no space admin has approved it yet.`;
-  if (f.rev === p.rev) return `No space admin has approved these rules yet (${who}); a space admin can approve them.`;
+  const admin = space.executable === 1 ? 'person who is a space admin' : 'space admin';
+  if (!f) return `${space.slug}/${RULES_PATH} (${who}) is not in force as the rules of this space: no ${admin} has approved it yet.`;
+  if (f.rev === p.rev) return `No ${admin} has approved these rules yet (${who}); a space admin can approve them.`;
   const newer = `A newer, unapproved revision of these rules exists (${who}); a space admin can approve it.`;
-  return f.unapproved ? `No space admin has approved these rules (rev ${f.rev}). ${newer}` : newer;
+  return f.unapproved ? `No ${admin} has approved these rules (rev ${f.rev}). ${newer}` : newer;
 }
 
 // --- The one-time fill ---------------------------------------------------------------------------------------------
@@ -214,18 +226,19 @@ export interface RulesFill {
   space: string;
   doc_id: string;
   head_rev: number;
-  /** The revision that will be in force. */
-  rev: number;
-  basis: 'admin' | 'legacy';
-  strict: boolean;
-  author: string;
   head_author: string;
+  /** Oldest first; the last one is in force (in an executable space the last strict one, if there is any). */
+  approvals: { rev: number; basis: 'admin' | 'legacy'; strict: boolean; author: string }[];
 }
 
 /** Revisions that brought a text; a delete, restore or move only carries one along. */
 const TEXT_KINDS: ReadonlySet<RevisionKind> = new Set(['create', 'update', 'revert', 'undo']);
 
-/** What the fill decides for a space: the newest AGENTS.md text by (or accepted by) someone who is a space admin now, else the head. */
+/**
+ * What the fill decides for a space: every AGENTS.md text by (or accepted by) someone who is a space admin now, else the
+ * head. The history does not tell an edit from a whole text, so for an agent's revision to be strict the one before has
+ * to be; a revert is what the revision it brought back was.
+ */
 export function planRulesFill(core: Core, space: SpaceRow): RulesFill | undefined {
   const doc = getLiveDocViewByPathKey(core.db, space.id, RULES_KEY);
   if (doc?.kind !== 'text' || getMessage(core.db, doc.id)) return undefined;
@@ -242,22 +255,22 @@ export function planRulesFill(core: Core, space: SpaceRow): RulesFill | undefine
     }
     return v;
   };
-  const byAdmin = (r: RevisionView): boolean =>
-    r.purged_at === null &&
-    TEXT_KINDS.has(r.kind) &&
-    isRulesPath(r.path) &&
-    (isAdmin(r.author_id) || isAdmin(r.approved_by) || (r.author_kind === 'system' && r.kind === 'create'));
-  const found = listRevisionViews(core.db, doc.id, doc.head_rev + 1, doc.head_rev).find(byAdmin);
-  return {
-    space: space.slug,
-    doc_id: doc.id,
-    head_rev: doc.head_rev,
-    rev: found?.rev ?? doc.head_rev,
-    basis: found ? 'admin' : 'legacy',
-    strict: found !== undefined && (found.author_kind !== 'agent' || found.author_trust === 'admin' || found.approver_kind === 'human'),
-    author: found?.author_name ?? doc.author_name,
-    head_author: doc.author_name,
-  };
+  let approvals: RulesFill['approvals'] = [];
+  const strictText = new Map<number, boolean>();
+  let before = true;
+  for (const r of listRevisionViews(core.db, doc.id, doc.head_rev + 1, doc.head_rev).reverse()) {
+    // What was approved elsewhere, or before the file was moved away, says nothing about the rules.
+    if (!isRulesPath(r.path)) approvals = [];
+    if (!TEXT_KINDS.has(r.kind)) continue;
+    const template = r.author_kind === 'system' && r.kind === 'create';
+    const byAdmin = template || isAdmin(r.author_id) || isAdmin(r.approved_by);
+    const person = (r.author_kind === 'human' && isAdmin(r.author_id)) || (r.approver_kind === 'human' && isAdmin(r.approved_by));
+    before = byAdmin && (r.kind === 'revert' ? strictText.get(r.ref_rev ?? 0) === true : person || template || (r.author_trust === 'admin' && isAdmin(r.author_id) && before));
+    strictText.set(r.rev, before);
+    if (byAdmin && r.purged_at === null && isRulesPath(r.path)) approvals.push({ rev: r.rev, basis: 'admin', strict: before, author: r.author_name });
+  }
+  if (approvals.length === 0) approvals = [{ rev: doc.head_rev, basis: 'legacy', strict: false, author: doc.author_name }];
+  return { space: space.slug, doc_id: doc.id, head_rev: doc.head_rev, head_author: doc.author_name, approvals };
 }
 
 /** Once per database, at the first start with migration 0015: every existing space keeps rules. */
@@ -267,8 +280,9 @@ export function ensureRulesFilled(core: Core): void {
       if (rulesFilledAt(core.db, core.tenantId) !== null) return;
       for (const space of allSpaces(core)) {
         const plan = planRulesFill(core, space);
-        if (!plan) continue;
-        putRulesApproval(core.db, { doc_id: plan.doc_id, rev: plan.rev, basis: plan.basis, strict: plan.strict ? 1 : 0, approved_by: null, approved_at: core.now() });
+        for (const a of plan?.approvals ?? []) {
+          putRulesApproval(core.db, { doc_id: plan!.doc_id, rev: a.rev, basis: a.basis, strict: a.strict ? 1 : 0, approved_by: null, approved_at: core.now() });
+        }
       }
       setRulesFilledAt(core.db, core.tenantId, core.now());
     })

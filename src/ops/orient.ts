@@ -185,9 +185,13 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
     out.before.push(block.text);
     attached.push(block.structured);
   };
+  // By space, not by the slug used: an old name and the present one are the same rules.
+  const spaces = new Map<string, SpaceRow>();
   for (const slug of touched) {
     const s = ctx.snapshot.spaceBySlug.get(slug);
-    if (!s) continue;
+    if (s) spaces.set(s.id, s);
+  }
+  for (const s of spaces.values()) {
     const rules = spaceRules(ctx, s);
     const inForce = rules?.inForce;
     const had = st.rulesDelivered.get(s.id);
@@ -197,14 +201,16 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
       lines.push(`The rules of ${s.slug} that you got earlier in this session (AGENTS.md rev ${(seen ?? had)!.rev}) no longer apply.`);
       st.rulesDelivered.delete(s.id);
       st.rulesPartial.delete(s.id);
+      st.rulesPendingShown.delete(s.id);
     }
     if (!rules) continue;
     // A missing approval is told once per state, with the rules or on its own.
-    const waits = rules.pending ? `${rules.doc.id} ${rules.pending.rev} ${inForce?.rev ?? 0}` : '';
+    const waits = rules.pending ? `${rules.doc.id} ${rules.pending.rev} ${inForce?.rev ?? 0} ${inForce?.unapproved ?? false}` : '';
     const line = st.rulesPendingShown.get(s.id) === waits ? undefined : approvalLine(ctx, s, rules);
     const noted = () => void st.rulesPendingShown.set(s.id, waits);
     const alone = () => {
-      if (line) lines.push(line);
+      // The line about a missing file names the space itself.
+      if (line) lines.push(inForce ? `${s.slug}/AGENTS.md: ${line}` : line);
       noted();
     };
     if (!inForce) {
@@ -212,7 +218,7 @@ export function orientAttachments(ctx: OpContext, op: AnyOp, input: unknown, res
       continue;
     }
     // The rules read whole in this very payload count as delivered.
-    const got = agentsWhole.get(slug);
+    const got = agentsWhole.get(s.slug);
     if (got?.id === inForce.id && isInForce(rules, got.rev)) {
       st.rulesDelivered.set(s.id, { id: inForce.id, rev: inForce.rev });
       st.rulesPartial.delete(s.id);

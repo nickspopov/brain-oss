@@ -13751,6 +13751,10 @@
                   }
                 ]
               },
+              "in_force_unapproved": {
+                "type": "boolean",
+                "const": true
+              },
               "rev": {
                 "type": "integer",
                 "minimum": -9007199254740991,
@@ -13797,6 +13801,10 @@
               "author"
             ],
             "additionalProperties": false
+          },
+          "mail": {
+            "type": "boolean",
+            "const": true
           },
           "write_route": {
             "type": "string",
@@ -15456,6 +15464,10 @@
             "minimum": 1,
             "maximum": 9007199254740991
           },
+          "content_hash": {
+            "type": "string",
+            "maxLength": 128
+          },
           "request_id": {
             "type": "string",
             "minLength": 8,
@@ -15587,6 +15599,10 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "unapproved": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -15751,6 +15767,10 @@
                       "type": "integer",
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
+                    },
+                    "unapproved": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -16100,6 +16120,9 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2048
+          },
+          "rules": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -16339,6 +16362,9 @@
                       "minimum": -9007199254740991,
                       "maximum": 9007199254740991
                     },
+                    "content_hash": {
+                      "type": "string"
+                    },
                     "in_force_rev": {
                       "anyOf": [
                         {
@@ -16362,6 +16388,7 @@
                   "required": [
                     "path",
                     "rev",
+                    "content_hash",
                     "in_force_rev"
                   ],
                   "additionalProperties": false

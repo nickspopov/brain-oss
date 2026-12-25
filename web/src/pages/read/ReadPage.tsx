@@ -328,7 +328,8 @@ function RulesPending({ doc, pending: p, source }: { doc: DocInfo; pending: NonN
   const idFor = useMemo(() => requestIdFor(), []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const changed = p.in_force_rev !== null && p.in_force_rev !== p.rev;
+  // A diff from a text that nobody approved would leave that text out.
+  const changed = p.in_force_rev !== null && !p.in_force_unapproved;
   const diff = useQuery({
     queryKey: ['diff', doc.space, doc.id, p.in_force_rev, p.rev],
     queryFn: () => api.diff({ id: doc.id, from: p.in_force_rev!, to: p.rev }),
@@ -337,7 +338,7 @@ function RulesPending({ doc, pending: p, source }: { doc: DocInfo; pending: NonN
   const approve = async () => {
     setBusy(true);
     setError(null);
-    const input = { id: doc.id, rev: p.rev };
+    const input = { id: doc.id, rev: p.rev, content_hash: doc.content_hash };
     try {
       await idFor.run(input, (request_id) => api.rulesApprove({ ...input, request_id }));
       void qc.invalidateQueries({ queryKey: ['today'] });
@@ -369,7 +370,7 @@ function RulesPending({ doc, pending: p, source }: { doc: DocInfo; pending: NonN
         (patch !== undefined ? (
           <section aria-label={t.rulesDiff}>
             <p className="dim">{t.rulesDiff}</p>
-            <DiffView diff={patch} label={t.rulesDiff} />
+            <DiffView diff={patch} label={t.rulesDiff} whole />
           </section>
         ) : settled && typeof source === 'string' ? (
           <section className="prose" aria-label={t.rulesSource}>

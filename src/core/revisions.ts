@@ -368,11 +368,11 @@ export function diffOf(ctx: AccessContext, ref: DocRefInput, from: number, to: n
 const AGENTS_MD_MAX = 64 * 1024;
 
 /** The space's rules in force for `spaces`, only with `read` on the document itself. */
-export function agentsMdOf(ctx: AccessContext, space: SpaceRow): { rev: number; content: string; truncated: boolean; pending_rev?: number } | undefined {
+export function agentsMdOf(ctx: AccessContext, space: SpaceRow): { rev: number; content: string; truncated: boolean; pending_rev?: number; unapproved?: true } | undefined {
   const rules = spaceRules(ctx, space);
   if (!rules?.inForce) return undefined;
   const body = readBlob(ctx.core, rules.inForce.content_hash, 'text');
   if (!body || body.kind !== 'text') return undefined;
   const part = sliceUtf8(body.text, 0, AGENTS_MD_MAX);
-  return { rev: rules.inForce.rev, content: part.text, truncated: part.next !== undefined, ...(rules.pending ? { pending_rev: rules.pending.rev } : {}) };
+  return { rev: rules.inForce.rev, content: part.text, truncated: part.next !== undefined, ...(rules.pending ? { pending_rev: rules.pending.rev } : {}), ...(rules.inForce.unapproved ? { unapproved: true } : {}) };
 }

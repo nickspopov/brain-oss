@@ -25,6 +25,12 @@ export const openMessage = (id: string) => routes.inbox(id);
 export const openProposal = (id: string) => routes.proposal(id);
 export const SORT_TO = '/library/homes';
 
+/** The file that holds a space's rules. */
+export const isRulesFile = (path: string): boolean => /^agents\.md$/i.test(path);
+
+/** Accepted on the row only when the row says what it does: not an old one, and for a space's rules the whole change. */
+export const canAcceptHere = (it: TodayItem): boolean => it.bucket !== 'old' && (!isRulesFile(it.proposal?.path ?? '') || (it.proposal?.diff_lines?.length ?? 0) > 0);
+
 /** Rules can be approved on the row only when it shows the whole change (an old row is one line without it). */
 export const showsRulesChange = (it: TodayItem): boolean => it.bucket !== 'old' && (it.rules?.diff_lines?.length ?? 0) > 0;
 
@@ -153,6 +159,7 @@ export function TodayRow({
     }
     const diff = p.diff_lines && p.diff_lines.length > 0 ? <InlineDiff lines={diffOf(p.diff_lines)} openTo={openProposal(it.id)} /> : null;
     const notes: ReactNode[] = [];
+    if (isRulesFile(p.path)) notes.push(t.rulesProposal);
     if (!p.doc_id) notes.push(t.newDoc);
     if (p.stale) notes.push(t.stale);
     if (p.human_required) notes.push(t.needsYou);
@@ -175,9 +182,11 @@ export function TodayRow({
         actions={
           state.open === 'reject' ? undefined : (
             <>
-              <Button icon="check" busy={state.busy === 'accept'} disabled={!!state.busy} onClick={acts.accept}>
-                {t.accept}
-              </Button>
+              {canAcceptHere(it) && (
+                <Button icon="check" busy={state.busy === 'accept'} disabled={!!state.busy} onClick={acts.accept}>
+                  {t.accept}
+                </Button>
+              )}
               <Button icon="x" disabled={!!state.busy} onClick={acts.reject}>
                 {t.reject}
               </Button>

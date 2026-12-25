@@ -51,8 +51,10 @@ export interface ReadOut {
   next_offset?: number;
   /** 1.24, people only: what a write of this document by the caller does now; absent when the caller cannot write it. */
   write_route?: 'commit' | 'propose';
+  /** 1.28: the document is a message, whatever its space is now. */
+  mail?: true;
   /** 1.28, on a space's own AGENTS.md: `rev` waits for a space admin, agents follow `in_force_rev` (null: nothing). */
-  rules_pending?: { in_force_rev: number | null; rev: number; author: Author; can_approve?: true };
+  rules_pending?: { in_force_rev: number | null; in_force_unapproved?: true; rev: number; author: Author; can_approve?: true };
 }
 
 export interface Snippet {

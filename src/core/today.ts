@@ -322,7 +322,7 @@ export interface TodayItem {
   proposal?: { doc_id?: string; path: string; human_required: boolean; stale: boolean; diff_lines?: string[] };
   unsorted?: { count: number; oldest_days: number; spaces: UnsortedSpaceOut[]; spaces_more: number };
   /** `rev` waits for approval; agents follow `in_force_rev` (null: no rules; the same number: rules nobody has approved yet). */
-  rules?: { path: string; rev: number; in_force_rev: number | null; diff_lines?: string[] };
+  rules?: { path: string; rev: number; content_hash: string; in_force_rev: number | null; diff_lines?: string[] };
 }
 
 export interface HandledWeek {
@@ -347,6 +347,8 @@ export interface TodayInput {
   cursor?: string | undefined;
   /** `curation_unsorted_list` is in the caller's tool set (decided by ops/, which owns the tool set). */
   curator: boolean;
+  /** The client knows rows of kind `rules` (an older one would take them for messages). */
+  rules: boolean;
 }
 
 type Candidate = Rankable &
@@ -473,7 +475,8 @@ function proposalItem(ctx: AccessContext, a: ProposalAccess, bucket: Bucket, now
 function rulesItem(ctx: AccessContext, { space, rules }: PendingRules, bucket: Bucket, now: number): TodayItem {
   const { doc, inForce, pending } = rules;
   const diff =
-    inForce && inForce.rev !== pending.rev
+    // Against a text that nobody approved a diff would hide what else approving puts in force.
+    inForce && !inForce.unapproved
       ? boundedPatch(doc.path, inForce.rev, pending.rev, bodyText(ctx, inForce.content_hash) ?? '', bodyText(ctx, doc.content_hash) ?? '')
       : undefined;
   const lines = diff !== undefined ? diffLinesOf(diff) : undefined;
@@ -487,7 +490,7 @@ function rulesItem(ctx: AccessContext, { space, rules }: PendingRules, bucket: B
     title: doc.title,
     space: space.slug,
     from: pending.author.name,
-    rules: { path: doc.path, rev: pending.rev, in_force_rev: inForce?.rev ?? null, ...(lines !== undefined ? { diff_lines: lines } : {}) },
+    rules: { path: doc.path, rev: pending.rev, content_hash: doc.content_hash, in_force_rev: inForce?.rev ?? null, ...(lines !== undefined ? { diff_lines: lines } : {}) },
   };
 }
 
@@ -555,7 +558,7 @@ const jsonBytes = (v: unknown): number => Buffer.byteLength(JSON.stringify(v), '
 /** `today`: see the module comment and spec §9.3.1. */
 export function today(ctx: AccessContext, input: TodayInput): TodayOut {
   const now = ctx.core.now();
-  const params = { limit: input.limit, tz: input.tz ?? null };
+  const params = { limit: input.limit, tz: input.tz ?? null, ...(input.rules ? { rules: true } : {}) };
   const offset = input.cursor === undefined ? 0 : openCursor(ctx, 'today', input.cursor, params);
   const visit = todayVisit(ctx, input.markVisit, now);
 
@@ -565,7 +568,7 @@ export function today(ctx: AccessContext, input: TodayInput): TodayOut {
     messages.map((m) => m.row.doc_id),
   );
   const proposals = decidableProposals(ctx);
-  const rules = approvableRules(ctx);
+  const rules = input.rules ? approvableRules(ctx) : [];
   const unsorted = input.curator ? unsortedCandidate(ctx, now) : undefined;
   const candidates: Candidate[] = [
     ...messages.map((m): Candidate => {

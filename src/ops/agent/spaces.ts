@@ -19,7 +19,7 @@ const SpaceInfo = z.object({
   protected_paths: z.array(z.string()),
   /** Present (true) only for an archived space; only superadmins see those. */
   archived: z.literal(true).optional(),
-  agents_md: z.object({ rev: z.number().int(), content: z.string(), truncated: z.boolean(), pending_rev: z.number().int().optional() }).optional(),
+  agents_md: z.object({ rev: z.number().int(), content: z.string(), truncated: z.boolean(), pending_rev: z.number().int().optional(), unapproved: z.literal(true).optional() }).optional(),
   /** 1.21, people only: 'home' when the home rule names this space someone's home (yours, or any for admins). */
   kind: z.literal('home').optional(),
   /** 1.21, people only: name of the principal whose home this is (with kind 'home'). */

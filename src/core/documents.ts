@@ -150,8 +150,8 @@ interface Intent {
   auditDetail?: Record<string, unknown>;
   /** Revision author, if not the caller: an accepted proposal. */
   author?: RevisionAuthor;
-  /** The body is an edit of the previous one, not a whole text the author sent; `reviewed`: made with `expected_rev`. */
-  edit?: { reviewed: boolean };
+  /** The body is not a whole text the author sent (core/rules.ts). */
+  source?: 'edit' | 'import' | undefined;
   /** Who accepted the proposal. */
   approvedBy?: string;
   proposalId?: string;
@@ -318,7 +318,7 @@ function applyRevision(ctx: WriteContext, it: Intent): DocumentView {
 
   // 10. Search index: only the head of a live document, in the same transaction.
   const after = reloadDoc(ctx, id);
-  trackRules(ctx, it.space, prev, after, { kind: it.kind, authorTrust: trust, edit: it.edit, refRev: it.refRev });
+  trackRules(ctx, it.space, prev, after, { kind: it.kind, authorTrust: trust, source: it.proposalId ? 'proposal' : it.source });
   const live = after.deleted_at === null;
   const wasLive = prev !== undefined && prev.deleted_at === null;
   if (it.body || live !== wasLive || (prev !== undefined && prev.path !== after.path)) {
@@ -487,6 +487,8 @@ export interface WriteInput {
   expectedRev?: number | undefined;
   ttlDays?: number | undefined;
   message: string;
+  /** Files taken from a disk: the caller has not written, or necessarily read, their text. */
+  imported?: boolean;
 }
 
 /** Lifetime: `ttl_days` of a write is at most the space's value. */
@@ -580,6 +582,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
       // Only move changes the case of a path.
       path: existing ? existing.path : target.path,
       body,
+      source: input.imported ? 'import' : undefined,
       message: input.message,
       expiresAt: existing && input.ttlDays === undefined ? renewedExpiry(ctx, target.space, existing) : expiresFor(ctx, target.space, input.ttlDays),
       ...(override ? { auditDetail: override } : {}),
@@ -679,7 +682,7 @@ export function editDocument(ctx: WriteContext, input: EditInput): CommitResult 
       kind: 'update',
       path: access.doc.path,
       body,
-      edit: { reviewed: input.expectedRev !== undefined },
+      source: 'edit',
       message: input.message,
       expiresAt: renewedExpiry(ctx, access.space, access.doc),
       ...(override ? { auditDetail: override } : {}),
@@ -838,7 +841,6 @@ export function revertDocument(
     if (unchangedBody) {
       // The body is already the same: no new revert revision; the restore, if any, is recorded.
       if (restored) return { status: 'committed', doc: docInfo(ctx, access.doc) };
-      approveUnchanged(ctx, access.space, access.doc);
       audit(ctx, { space_id: access.space.id, doc_id: access.doc.id, rev: access.doc.head_rev }, { unchanged: true });
       return { status: 'committed', doc: docInfo(ctx, access.doc), unchanged: true };
     }
@@ -994,9 +996,9 @@ export function acceptProposalInTx(ctx: WriteContext, a: ProposalAccess, expecte
   } else {
     if (a.doc.deleted_at !== null) throw conflict('deleted');
     const access: DocAccess = { space: a.space, doc: a.doc, role: a.role };
+    requireRulesSettled(ctx, a.space, a.doc, p.base_rev);
     if (expectedRev !== undefined) checkExpected(ctx, access, expectedRev);
     else if (a.doc.head_rev !== p.base_rev) throw conflictAt(ctx, access, 'stale_proposal', p.base_rev);
-    requireRulesSettled(ctx, a.space, a.doc);
     if (a.doc.content_hash === body.hash) {
       audit(ctx, { space_id: a.space.id, doc_id: a.doc.id, rev: a.doc.head_rev }, { ...detail, unchanged: true });
       return undefined;

@@ -127,7 +127,8 @@ describe('read', () => {
       ...(pending ? { rules_pending: { rev: 3, author: AGENT, ...pending } } : {}),
       ...(i.format === 'full' ? { content: SOURCE, ...over } : {}),
     });
-    const PATCH = '--- a\n+++ b\n@@ -1 +1,2 @@\n-old line\n+new line\n+note: folded away\n';
+    // Longer than a diff is shown at once elsewhere: here all of it stands above the decision.
+    const PATCH = `--- a\n+++ b\n@@ -1 +1,502 @@\n-old line\n${'+line\n'.repeat(500)}+new line\n+note: folded away\n`;
     const open = async () => {
       renderAt('/s/hive/d/AGENTS.md');
       await screen.findByRole('heading', { level: 1, name: 'Backlog' });
@@ -147,13 +148,20 @@ describe('read', () => {
       expect(document.querySelector<HTMLInputElement>('input.task-check')!.disabled).toBe(true);
       fireEvent.click(approveButton()!);
       await waitFor(() => expect(screen.queryByText(text)).toBeNull());
-      expect(s.of('space_rules_approve')).toEqual([{ id: '01DOC', rev: 3, request_id: expect.any(String) }]);
+      expect(s.of('space_rules_approve')).toEqual([{ id: '01DOC', rev: 3, content_hash: 'h', request_id: expect.any(String) }]);
       await waitFor(() => expect(document.querySelector<HTMLInputElement>('input.task-check')!.disabled).toBe(false));
+    });
+
+    it('no diff against a text that nobody approved: it would leave that text out', async () => {
+      const s = fakeServer({ read: page({ in_force_rev: 1, in_force_unapproved: true, can_approve: true }) });
+      await open();
+      expect(await screen.findByRole('region', { name: 'The whole text, as agents get it' })).toBeTruthy();
+      expect(s.of('diff')).toEqual([]);
     });
 
     it('without a revision to compare with: the whole source, frontmatter included; a failure is said', async () => {
       fakeServer({
-        read: page({ in_force_rev: 3, can_approve: true }),
+        read: page({ in_force_rev: 3, in_force_unapproved: true, can_approve: true }),
         space_rules_approve: () => {
           throw new Error('forbidden');
         },

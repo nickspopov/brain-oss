@@ -56,9 +56,10 @@ Every other document, and everything an external agent reads, is presented as da
 approved. Anyone with `write` can still edit the file; agents then keep getting the revision in force, and one line
 (`rules_notes` in the structured result, or in the note of the attached rules) says that a newer one waits. A space admin
 sees it on Today and on the document, and approves it there or with `space_rules_approve(id, rev)`; reverting the file
-refuses it. What an admin does counts as approval only for text the admin sent or named: an `edit` on top of an unapproved
-revision needs `expected_rev`, a proposal waits until that revision is decided, and a file moved, restored or imported to
-the path waits too. In an executable space only a person approves text that came from others.
+refuses it. Other actions of an admin count as approval only where nothing can come along unseen: a whole text the admin
+writes, an edit of text already in force, a revert to text that was approved before, and a proposal made on the revision
+in force. An edit on top of an unapproved revision, and a file moved, restored or imported to the path, wait for the
+explicit approval. In an executable space only a person approves text that came from others.
 A file that no admin has written or approved is not treated as rules. Only a space admin can delete, move or erase rules
 in force, and `AGENTS.md` never expires. At the upgrade to 0.9 every space keeps rules: the newest text by someone who is
 a space admin then, else the current text, marked as unapproved.

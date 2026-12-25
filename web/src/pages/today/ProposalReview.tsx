@@ -27,6 +27,7 @@ import { Scroller } from '../../ui/Scroller';
 import { Select } from '../../ui/Select';
 import { Tag, type TagTone } from '../../ui/Tag';
 import { useTopBar } from '../../ui/TopBar';
+import { isRulesFile } from './rows';
 import './today.css';
 
 const tp = tx.proposalsPage;
@@ -289,8 +290,8 @@ export function ProposalReview({ data, me }: { data: ProposalGetOut; me: Session
         <h2 id="prop-diff" className="prop-h2">
           {p.doc_id ? tp.diffTitle : tp.newDocText}
         </h2>
-        {data.diff_truncated ? <p className="today-empty">{tp.diffTooBig}</p> : <DiffView diff={data.diff} label={tp.diffLabel} />}
-        <details>
+        {data.diff_truncated ? <p className="today-empty">{tp.diffTooBig}</p> : <DiffView diff={data.diff} label={tp.diffLabel} whole={isRulesFile(p.path)} />}
+        <details open={isRulesFile(p.path) && data.diff_truncated === true}>
           <summary className="prop-summary">{tp.fullText}</summary>
           <Scroller code>
             <pre aria-label={tp.proposedText} className="prop-diff">

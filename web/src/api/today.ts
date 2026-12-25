@@ -38,7 +38,7 @@ export interface TodayItem {
   proposal?: { doc_id?: string; path: string; human_required: boolean; stale: boolean; diff_lines?: string[] };
   unsorted?: { count: number; oldest_days: number; spaces: { slug: string; name: string; home_of?: string }[]; spaces_more: number };
   /** 1.28: `rev` of a space's AGENTS.md waits for approval; agents follow `in_force_rev` meanwhile (null: nothing). */
-  rules?: { path: string; rev: number; in_force_rev: number | null; diff_lines?: string[] };
+  rules?: { path: string; rev: number; content_hash: string; in_force_rev: number | null; diff_lines?: string[] };
 }
 export interface HandledWeek {
   messages: number;
@@ -114,6 +114,8 @@ export interface ApiLevel {
   today: boolean;
   /** `digest` and `conversations` (contract 1.22). */
   digest: boolean;
+  /** Rows of kind `rules` (contract 1.28). */
+  rules?: boolean;
 }
 export const FALLBACK_LEVEL: ApiLevel = { today: false, digest: false };
 
@@ -127,7 +129,7 @@ export function atLeast(v: string | undefined, major: number, minor: number): bo
   return a > major || (a === major && b >= minor);
 }
 export function levelOf(contract: string | undefined): ApiLevel {
-  return { today: atLeast(contract, 1, 21), digest: atLeast(contract, 1, 22) };
+  return { today: atLeast(contract, 1, 21), digest: atLeast(contract, 1, 22), ...(atLeast(contract, 1, 28) ? { rules: true } : {}) };
 }
 /** The server's level; any failure of `whoami` means the 1.20 ops. */
 export async function fetchLevel(): Promise<ApiLevel> {
@@ -167,7 +169,7 @@ export const secretList = () => call<{ channels: SecretChannel[] }>('secret_list
 /** Decline as the named sender. */
 export const secretDecline = (channel_id: string) => call<{ state: 'closed' }>('secret_cancel', { channel_id });
 
-export const today = (input: { mark_visit?: boolean; tz?: string; limit?: number; cursor?: string }) => call<TodayOut>('today', input);
+export const today = (input: { rules?: boolean; mark_visit?: boolean; tz?: string; limit?: number; cursor?: string }) => call<TodayOut>('today', input);
 export const digest = (input: { since?: number; until?: number; author?: string; space?: string; kinds?: ('docs' | 'proposals' | 'mail' | 'notes')[]; per_actor?: 1; notable_only?: boolean; tz: string; cursor?: string; limit?: number }) =>
   call<DigestOut>('digest', input);
 export const recents = (input: { limit?: number; cursor?: string } = {}) => call<RecentsOut>('recents', input);
@@ -403,7 +405,7 @@ export async function todayFallback(me: string, now = Date.now()): Promise<Today
 export async function loadToday(input: { level: ApiLevel; me: string; markVisit: boolean; cursor?: string; tz?: string }): Promise<TodayOut & { fallback: boolean }> {
   if (input.level.today) {
     try {
-      const out = await today({ ...(input.markVisit ? { mark_visit: true } : {}), tz: input.tz ?? browserTz(), limit: PAGE, ...(input.cursor ? { cursor: input.cursor } : {}) });
+      const out = await today({ ...(input.markVisit ? { mark_visit: true } : {}), tz: input.tz ?? browserTz(), limit: PAGE, ...(input.level.rules ? { rules: true } : {}), ...(input.cursor ? { cursor: input.cursor } : {}) });
       return { ...out, fallback: false };
     } catch (err) {
       if (!isUnknownOp(err)) throw err;

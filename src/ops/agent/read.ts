@@ -1,6 +1,7 @@
 // read: the head or a revision of a document, with the author and trust level of the last edit.
 import { z } from 'zod';
 import { withAddressHelp } from '../../core/addresshelp.js';
+import { envelopeOf } from '../../core/guard.js';
 import { readDocument } from '../../core/revisions.js';
 import { readContext } from '../../core/messages.js';
 import { MESSAGE_STATUSES, type MessageStatus } from '../../core/inbox.js';
@@ -62,9 +63,11 @@ const ReadOutput = z.object({
   space_rules: z.literal(true).optional(),
   /**
    * 1.28, on a space's own AGENTS.md when its newest revision waits for a space admin: the revision agents follow (null:
-   * none), the one that waits, and for people whether the caller can approve it (space_rules_approve).
+   * none; unapproved: it only stands so that the space has rules), the one that waits, and for people whether the caller can approve it (space_rules_approve).
    */
-  rules_pending: z.object({ in_force_rev: z.number().int().nullable(), rev: z.number().int(), author: AuthorSchema, can_approve: z.literal(true).optional() }).optional(),
+  rules_pending: z.object({ in_force_rev: z.number().int().nullable(), in_force_unapproved: z.literal(true).optional(), rev: z.number().int(), author: AuthorSchema, can_approve: z.literal(true).optional() }).optional(),
+  /** 1.28, people only: the document is a message, also where `handoff` is absent (an old revision, a space that is no inbox any more). */
+  mail: z.literal(true).optional(),
   /** 1.24, people only: what a write of this document by you does now (commit, or propose for review); absent when you cannot write it. */
   write_route: z.enum(['commit', 'propose']).optional(),
 });
@@ -145,13 +148,14 @@ export const readOp = defineOp({
         ? {
             rules_pending: {
               in_force_rev: own.inForce?.rev ?? null,
+              ...(own.inForce?.unapproved ? { in_force_unapproved: true as const } : {}),
               ...own.pending,
               ...(ctx.principal.kind === 'human' && canApproveRules(ctx, space!, own) ? { can_approve: true as const } : {}),
             },
           }
         : {}),
     };
-    return { ...out, ...(handoff ? { handoff } : {}), ...rules, ...mark, ...(route ? { write_route: route } : {}) };
+    return { ...out, ...(handoff ? { handoff } : {}), ...(ctx.principal.kind === 'human' && envelopeOf(ctx, out.doc.id) ? { mail: true as const } : {}), ...rules, ...mark, ...(route ? { write_route: route } : {}) };
   },
   render: renderRead,
   auditTarget: (o) => ({ doc_id: o.doc.id, rev: o.revision.rev }),
@@ -223,7 +227,8 @@ function renderRead(o: z.output<typeof ReadOutput>): string {
         (p.in_force_rev === null ? 'The space has no rules in force from this file.' : `In force is rev ${p.in_force_rev}: read(space="${d.space}", path="AGENTS.md", rev=${p.in_force_rev}).`),
     );
   } else if (p && o.space_rules) {
-    lines.push(p.rev === p.in_force_rev ? 'No space admin has approved these rules yet; a space admin can approve them.' : `A newer, unapproved revision of these rules exists (rev ${p.rev} by ${p.author.name}); a space admin can approve it.`);
+    if (p.in_force_unapproved) lines.push('These rules have not been approved yet; a space admin can approve them.');
+    if (p.rev !== p.in_force_rev) lines.push(`A newer, unapproved revision of these rules exists (rev ${p.rev} by ${p.author.name}); a space admin can approve it.`);
   }
   lines.push(
     o.space_rules

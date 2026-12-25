@@ -443,6 +443,7 @@ export function importPlain(ctx: WriteContext, space: string, files: readonly Pl
           path: f.path,
           ...(text !== undefined ? { content: text } : { bytes: f.bytes }),
           message: 'import',
+          imported: true,
         });
         n++;
       }

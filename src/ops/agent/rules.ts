@@ -13,16 +13,16 @@ export const spaceRulesApproveOp = defineOp({
   description:
     'Agents follow the newest AGENTS.md revision that a space admin wrote or approved. This approves the current ' +
     'revision as it is. Read it whole first (compare with diff) and pass the id and rev you read: if the file changed ' +
-    'since, you get conflict "stale" and nothing is approved. In an executable space only a person can approve. To ' +
+    'since, you get conflict "stale" and nothing is approved (content_hash of that revision, optional, is checked too). In an executable space only a person can approve. To ' +
     'refuse a change, revert the file to the revision in force.',
-  input: z.object({ id: IdSchema, rev: RevNumber, ...writeMeta }).strict(),
+  input: z.object({ id: IdSchema, rev: RevNumber, content_hash: z.string().max(128).optional(), ...writeMeta }).strict(),
   output: z.object({ id: z.string(), space: z.string(), rev: z.number().int(), unchanged: z.literal(true).optional() }),
   effect: 'write',
   requires: 'any',
   expose: ['mcp', 'mcpl', 'rest'],
   featureSet: 'brain.review',
   idempotent: true,
-  handler: (ctx, input) => withAddressHelp(ctx, { ref: { id: input.id } }, () => approveRules(writeCtx(ctx, 'space_rules_approve', input.request_id), input.id, input.rev)),
+  handler: (ctx, input) => withAddressHelp(ctx, { ref: { id: input.id } }, () => approveRules(writeCtx(ctx, 'space_rules_approve', input.request_id), input.id, input.rev, input.content_hash)),
   replayCheck: (ctx, output) => {
     const { id } = output as { id: string };
     withAddressHelp(ctx, { ref: { id } }, () => requireDoc(ctx, { id }, 'read'));

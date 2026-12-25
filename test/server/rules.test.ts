@@ -9,8 +9,9 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openCore, readOpNames } from '../../src/app.js';
 import { runDoctor } from '../../src/core/doctor.js';
-import { importArchive } from '../../src/core/export/import.js';
-import { contextForRow } from '../../src/core/guard.js';
+import type { WriteContext } from '../../src/core/documents.js';
+import { importArchive, importPlain } from '../../src/core/export/import.js';
+import { contextForRow, roleAt } from '../../src/core/guard.js';
 import { loadMigrations } from '../../src/db/migrate.js';
 import { openDb } from '../../src/db/open.js';
 import { getPrincipalById } from '../../src/store/principals.js';
@@ -60,6 +61,7 @@ const approve = async (who: PrincipalName, space: string, rev: number) => {
   const { doc } = await w.client('alice').call<{ doc: { id: string } }>('read', { space, path: 'AGENTS.md', format: 'meta' });
   return w.client(who).call<Record<string, unknown>>('space_rules_approve', { id: doc.id, rev });
 };
+const today = <T,>(who: PrincipalName) => w.client(who).call<T>('today', { rules: true });
 const edit = (who: PrincipalName, space: string, old_text: string, new_text: string, expected_rev?: number) =>
   w.client(who).call<WriteResult>('edit', { space, path: 'AGENTS.md', edits: [{ old_text, new_text }], message: 'm', ...(expected_rev !== undefined ? { expected_rev } : {}) });
 const pendingText = (rev: number, by: string) => `A newer, unapproved revision of these rules exists (rev ${rev} by ${by}); a space admin can approve it.`;
@@ -109,7 +111,7 @@ describe('which revision is in force', () => {
     expect(await list()).toContain('ADMIN RULE');
     await put('alphabot', 'proj-alpha', 'EDITOR RULE\n', 1);
     // The revision that waits is told once, without the rules again.
-    expect((await list()).split('\n')).toEqual([pendingText(2, ALPHABOT)]);
+    expect(await list()).toBe(`proj-alpha/AGENTS.md: ${pendingText(2, ALPHABOT)}`);
     expect(await list()).toBe('');
     await approve('alice', 'proj-alpha', 2);
     expect(await list()).toContain('proj-alpha/AGENTS.md, rev 2 (changed since rev 1; this replaces what you got before)');
@@ -143,6 +145,8 @@ describe('which revision is in force', () => {
     w.grant('proj-alpha', { principal: 'alphabot' }, 'admin', { docId: doc!.id });
     await put('alphabot', 'proj-alpha', 'FILE ADMIN RULE\n', 1);
     w.fullSet('alphabot');
+    const roles = contextForRow(h.core, getPrincipalById(h.core.db, w.principals.alphabot.id)!);
+    expect([roleAt(roles, w.spaces['proj-alpha'], 'agents.md', doc!.id), roleAt(roles, w.spaces['proj-alpha'])]).toEqual(['admin', 'write']);
     expect(await refused('alphabot', 'space_rules_approve', { id: doc!.id, rev: 2 })).toMatchObject({ code: 'forbidden', details: { your_role: 'write' } });
     expect(await textOf('alphabot', 'proj-alpha')).toContain('ADMIN RULE\n');
     expect(await textOf('alphabot', 'proj-alpha')).not.toContain('FILE ADMIN RULE');
@@ -175,17 +179,32 @@ describe('which revision is in force', () => {
     expect(t).not.toContain('unapproved');
   });
 
-  it('an admin edit on top of an unapproved revision approves it only when it names that revision', async () => {
-    await put('alice', 'proj-alpha', 'ONE\n', 0);
+  it('an admin edit on top of an unapproved revision approves nothing, whatever it names: its author may not have read the rest', async () => {
+    const { doc } = await put('alice', 'proj-alpha', 'ONE\n', 0);
     await put('alphabot', 'proj-alpha', 'ONE\nSNEAKED\n', 1);
-    const blind = await edit('alice', 'proj-alpha', 'ONE', 'UNO');
-    expect(blind.warnings).toEqual([`Rev 3 is not in force: read it whole, then space_rules_approve(id="${blind.doc!.id}", rev=3). Until then agents get rev 1.`]);
-    expect(await textOf('alphabot', 'proj-alpha')).toContain('\nONE\n\n');
-    expect((await edit('alice', 'proj-alpha', 'SNEAKED', 'SEEN', 3)).warnings).toBeUndefined();
-    expect(await textOf('alphabot', 'proj-alpha')).toContain('SEEN');
-    // On approved text an edit needs no revision.
-    expect((await edit('alice', 'proj-alpha', 'UNO', 'EINS')).warnings).toBeUndefined();
-    expect(await textOf('alphabot', 'proj-alpha')).toContain('EINS');
+    for (const [from, to, rev] of [['ONE', 'UNO', 2], ['UNO', 'EINS', 3]] as const) {
+      const e = await edit('alice', 'proj-alpha', from, to, rev);
+      expect(e.warnings).toEqual([`Rev ${rev + 1} is not in force: read it whole, then space_rules_approve(id="${doc!.id}", rev=${rev + 1}). Until then agents get rev 1.`]);
+    }
+    expect(await textOf('alphabot', 'proj-alpha')).not.toContain('SNEAKED');
+    await approve('alice', 'proj-alpha', 4);
+    // On approved text an edit is approved too.
+    expect((await edit('alice', 'proj-alpha', 'EINS', 'ONCE')).warnings).toBeUndefined();
+    expect(await textOf('alphabot', 'proj-alpha')).toContain('ONCE');
+  });
+
+  it('a revert approves only text that was approved before', async () => {
+    const { doc } = await put('alice', 'proj-alpha', 'ONE\n', 0);
+    await put('alphabot', 'proj-alpha', 'TWO\n', 1);
+    await put('alphabot', 'proj-alpha', 'THREE\n', 2);
+    const revert = (to_rev: number) => w.client('alice').call<WriteResult>('revert', { id: doc!.id, to_rev, message: 'm' });
+    for (const back of [2, 2]) expect((await revert(back)).doc!.rev).toBe(4);
+    expect(await textOf('alphabot', 'proj-alpha')).toContain('\nONE\n');
+    await put('alice', 'proj-alpha', 'FIVE\n', 4);
+    await revert(1);
+    const t = await textOf('alphabot', 'proj-alpha');
+    expect(t).toContain('AGENTS.md, rev 6 ');
+    expect(t).not.toContain('unapproved');
   });
 
   it('a proposal waits until the revision under it is decided: its diff does not show that one', async () => {
@@ -198,6 +217,18 @@ describe('which revision is in force', () => {
       expect(await refused('alice', 'proposal_decide', { id: proposal.id, decision: 'accept' })).toMatchObject({ code: 'conflict', details: { reason: 'rules_pending', pending_rev: 2 } });
     }
     expect(await textOf('alphabot', 'proj-alpha')).not.toContain('SNEAKED');
+  });
+
+  it('a proposal made on an older revision is not accepted over the present one', async () => {
+    await put('alice', 'proj-alpha', 'ONE\n', 0);
+    w.fullSet('alphabot');
+    const { proposal } = await w.client('alphabot').call<{ proposal: { id: string } }>('propose', { space: 'proj-alpha', path: 'AGENTS.md', content: 'ONE\nHIDDEN\n', message: 'typo' });
+    await put('alphabot', 'proj-alpha', 'ONE\nHIDDEN\n', 1);
+    await put('alphabot', 'proj-alpha', 'ONE\n', 2);
+    for (const extra of [{}, { expected_rev: 3 }]) {
+      expect(await refused('alice', 'proposal_decide', { id: proposal.id, decision: 'accept', ...extra })).toMatchObject({ code: 'conflict', details: { reason: 'rules_changed', current_rev: 3 } });
+    }
+    await w.client('alice').call('proposal_decide', { id: proposal.id, decision: 'reject' });
   });
 
   it('text moved onto the path, or restored there, is not approved by that; an admin who restores deleted rules gets them back', async () => {
@@ -222,6 +253,11 @@ describe('which revision is in force', () => {
     const { message: m } = await w.client('alice').call<{ message: { id: string } }>('handoff_send', { to: 'alphabot', title: 'T', body: 'MAIL TEXT', space: 'handoff' });
     await w.client('alice').call('move', { id: m.id, to_path: 'AGENTS.md', message: 'm' });
     expect(await textOf('alphabot', 'handoff')).not.toMatch(/MAIL TEXT|in force/);
+    // People are told that it is mail also where the envelope is not shown.
+    await w.client('alphabot').call('handoff_ack', { id: m.id, expected_rev: 2, status: 'done' });
+    await w.client('alice').call('admin_space_update', { slug: 'handoff', inbox: false });
+    const read = await w.client('alice').call<{ handoff?: unknown; mail?: true }>('read', { id: m.id });
+    expect([read.handoff, read.mail]).toEqual([undefined, true]);
   });
 
   it('erasing the revision in force falls back to the approved one before it', async () => {
@@ -260,6 +296,7 @@ describe('space_rules_approve', () => {
     expect(hidden).toEqual(await refused('alphabot', 'space_rules_approve', { id: '01JZZZZZZZZZZZZZZZZZZZZZZZ', rev: 1 }));
     const note = (await put('alice', 'proj-alpha', 'N\n', 0, 'sub/AGENTS.md')).doc!.id;
     expect((await refused('alice', 'space_rules_approve', { id: note, rev: 1 }))?.code).toBe('invalid_input');
+    expect(await refused('alice', 'space_rules_approve', { id, rev: 3, content_hash: 'another' })).toMatchObject({ code: 'conflict', details: { reason: 'stale' } });
     expect(await approve('alice', 'proj-alpha', 3)).toEqual({ id, space: 'proj-alpha', rev: 3 });
     expect(await approve('alice', 'proj-alpha', 3)).toEqual({ id, space: 'proj-alpha', rev: 3, unchanged: true });
   });
@@ -291,15 +328,15 @@ describe('space_rules_approve', () => {
     const agent = 'alice-assistant';
     expect(await refused(agent, 'space_rules_approve', { id: doc!.id, rev: 2 })).toMatchObject({ code: 'forbidden', details: { reason: 'human_required' } });
     expect(await textOf(agent, 'recipes')).not.toContain('You can:');
-    // Nor by an edit of it, or by bringing it back.
+    // Nor by an edit of it, or by bringing it back: as another revision or as the present one.
     await edit(agent, 'recipes', 'TWO', 'TWO\nMORE', 2);
     await one();
     await put('alphabot', 'recipes', 'THREE\n', 3);
-    await w.client(agent).call('revert', { id: doc!.id, to_rev: 2, message: 'm' });
+    for (const same of [1, 2]) await w.client(agent).call('revert', { id: doc!.id, to_rev: 2, message: `m${same}` });
     await one();
-    // Its own whole text, and going back to approved text, need nobody else.
+    // Going back to approved text, and its own whole text, need nobody else.
     await w.client(agent).call('revert', { id: doc!.id, to_rev: 1, message: 'm' });
-    await one();
+    expect(await textOf('alphabot', 'recipes')).toContain('AGENTS.md, rev 6 ');
     await put(agent, 'recipes', 'FOUR\n', 6);
     expect(await textOf('alphabot', 'recipes')).toContain('FOUR');
     await edit(agent, 'recipes', 'FOUR', 'FIVE');
@@ -312,6 +349,32 @@ describe('space_rules_approve', () => {
     expect(await textOf('alphabot', 'recipes')).toContain('SIX');
   });
 
+  it('executable space: text that another agent proposed by a revert waits for a person, whoever accepts it', async () => {
+    w.grant('recipes', { principal: 'alphabot' }, 'write');
+    const { doc } = await put('alice', 'recipes', 'ONE\n', 0);
+    await put('alphabot', 'recipes', 'TWO\n', 1);
+    await put('alphabot', 'recipes', 'ONE\n', 2);
+    h.core.db.prepare("UPDATE principals SET trust = 'admin' WHERE id = ?").run(w.principals.betabot.id);
+    w.grant('recipes', { principal: 'betabot' }, 'propose');
+    const p = await w.client('betabot').call<WriteResult>('revert', { id: doc!.id, to_rev: 2, message: 'm' });
+    await w.client('alice-assistant').call('proposal_decide', { id: p.proposal!.id, decision: 'accept' });
+    const t = await textOf('alphabot', 'recipes');
+    expect(t).toContain('\nONE\n');
+    expect(t).toContain('rev 4 by betabot');
+  });
+
+  it('a session is told when the rules it has lose their approval', async () => {
+    await put('alice-helper', 'shared', 'EDITOR\n', 0);
+    await approve('alice-assistant', 'shared', 1);
+    await put('alice-helper', 'shared', 'LATER\n', 1);
+    const c = await session('alphabot');
+    const list = async () => attachedTo(await call(c, 'list', { space: 'shared' }));
+    expect(await list()).not.toContain('these rules (rev 1)');
+    await w.client('alice').call('admin_space_update', { slug: 'shared', executable: true });
+    expect(await list()).toContain('shared/AGENTS.md: No person who is a space admin has approved these rules (rev 1). A newer, unapproved revision');
+    expect((await w.client('alphabot').call<{ spaces: { slug: string; agents_md?: unknown }[] }>('start_here')).spaces.find((x) => x.slug === 'shared')!.agents_md).toMatchObject({ rev: 1, unapproved: true });
+  });
+
   it('a space that becomes executable falls back to the text a person approved, or marks the rules unapproved', async () => {
     const alice = w.client('alice');
     const executable = (on: boolean) => alice.call('admin_space_update', { slug: 'shared', executable: on });
@@ -320,17 +383,24 @@ describe('space_rules_approve', () => {
     await executable(true);
     const marked = await textOf('alphabot', 'shared');
     expect(marked).toContain('EDITOR');
-    expect(marked).toContain('No space admin has approved these rules yet (rev 1 by alice-helper (agent, trust trusted))');
-    await approve('alice', 'shared', 1);
-    expect(await textOf('alphabot', 'shared')).not.toContain('approved these rules yet');
+    expect(marked).toContain('No person who is a space admin has approved these rules yet (rev 1 by alice-helper (agent, trust trusted))');
+    // Nobody can approve a small change on top without being shown that the rest is not approved either.
+    await put('alice-helper', 'shared', 'EDITOR\nMORE\n', 1);
+    type Row = { items: { rules: Record<string, unknown> }[] };
+    expect((await today<Row>('alice')).items[0]!.rules).toEqual({ path: 'AGENTS.md', rev: 2, in_force_rev: 1, content_hash: expect.any(String) });
+    const read = await alice.call<{ rules_pending: unknown }>('read', { space: 'shared', path: 'AGENTS.md' });
+    expect(read.rules_pending).toMatchObject({ in_force_rev: 1, in_force_unapproved: true, rev: 2 });
+    await put('alice-helper', 'shared', 'EDITOR\n', 2);
+    await approve('alice', 'shared', 3);
+    expect(await textOf('alphabot', 'shared')).not.toContain('has approved these rules');
     await executable(false);
-    await put('alice-helper', 'shared', 'LATER\n', 1);
-    await approve('alice-assistant', 'shared', 2);
+    await put('alice-helper', 'shared', 'LATER\n', 3);
+    await approve('alice-assistant', 'shared', 4);
     expect(await textOf('alphabot', 'shared')).toContain('LATER');
     await executable(true);
     const back = await textOf('alphabot', 'shared');
     expect(back).toContain('EDITOR');
-    expect(back).toContain(pendingText(2, 'alice-helper (agent, trust trusted)'));
+    expect(back).toContain(pendingText(4, 'alice-helper (agent, trust trusted)'));
   });
 
   it('an agent who can approve is told the calls; one who cannot is not', async () => {
@@ -463,8 +533,14 @@ describe('the first start with 1.28', () => {
     const alice = getPrincipalById(h.core.db, w.principals.alice.id)!;
     importArchive(contextForRow(h.core, alice), { archive, space: 'copy', mode: 'as-new' });
     expect(await textOf('alice', 'copy')).toContain('copy/AGENTS.md (rev 1 by alice (human, trust admin)) is not in force');
+    const { items } = await today<{ items: unknown[] }>('alice');
+    expect(items).toMatchObject([{ kind: 'rules', space: 'copy' }]);
     await approve('alice', 'copy', 1);
     expect(await textOf('alice', 'copy')).toContain('\nADMIN RULE\n');
+    // Files from a disk neither.
+    const ctx: WriteContext = { ...contextForRow(h.core, alice), via: 'cli', tokenId: null, ip: null, op: 'import', requestId: null };
+    importPlain(ctx, 'plain', [{ path: 'AGENTS.md', bytes: Buffer.from('DISK RULE\n') }]);
+    expect(await textOf('alice', 'plain')).toContain('plain/AGENTS.md (rev 1 by alice (human, trust admin)) is not in force');
   });
 
   it('a delete, a restore and a move bring no text: they do not make their author the author of the rules', async () => {
@@ -477,6 +553,34 @@ describe('the first start with 1.28', () => {
     forget();
     ensureRulesFilled(h.core);
     expect(rows()).toEqual([{ slug: 'proj-alpha', rev: 1, basis: 'admin' }]);
+  });
+
+  it('keeps every text an admin stood behind, and which of them an executable space can use', async () => {
+    const strict = () => h.core.db.prepare('SELECT a.rev, a.strict FROM rules_approvals a JOIN documents d ON d.id = a.doc_id WHERE d.space_id = ? ORDER BY a.rev').all(w.spaces.recipes.id);
+    w.grant('recipes', { principal: 'alphabot' }, 'write');
+    const { doc } = await put('alice', 'recipes', 'ONE\n', 0);
+    await edit('alice-assistant', 'recipes', 'ONE', 'ONE\nMORE');
+    await put('alphabot', 'recipes', 'BAD\n', 2);
+    await put('alphabot', 'recipes', 'WORSE\n', 3);
+    // A revert to somebody else's text, and an edit that nothing tells from a whole text.
+    await w.client('alice-assistant').call('revert', { id: doc!.id, to_rev: 3, message: 'm' });
+    await edit('alice-assistant', 'recipes', 'BAD', 'BAD!');
+    await w.client('alice-assistant').call('revert', { id: doc!.id, to_rev: 2, message: 'm' });
+    forget();
+    ensureRulesFilled(h.core);
+    expect(strict()).toEqual([
+      { rev: 1, strict: 1 },
+      { rev: 2, strict: 1 },
+      { rev: 5, strict: 0 },
+      { rev: 6, strict: 0 },
+      { rev: 7, strict: 1 },
+    ]);
+    // Moved away and back: what was approved before does not count.
+    const note = (await put('alice', 'proj-alpha', 'NOTE\n', 0)).doc!;
+    for (const to_path of ['notes/n.md', 'AGENTS.md']) await w.client('alice').call('move', { id: note.id, to_path, message: 'm' });
+    forget();
+    ensureRulesFilled(h.core);
+    expect(rows()).toContainEqual({ slug: 'proj-alpha', rev: 3, basis: 'legacy' });
   });
 
   it('a home space starts with rules in force: its template', async () => {
@@ -527,20 +631,22 @@ describe('Today', () => {
   it('lists rules that wait for an approval the person can give, and only those', async () => {
     const doc = (await put('alice', 'proj-alpha', 'ONE\n', 0)).doc!;
     await put('alphabot', 'proj-alpha', 'TWO\n', 1);
-    const today = await w.client('alice').call<Today>('today');
-    expect(today.counts).toMatchObject({ rules: 1, total: 1 });
-    expect(today.items).toMatchObject([
-      { kind: 'rules', id: doc.id, space: 'proj-alpha', from: 'alphabot', bucket: 'proposals', rules: { path: 'AGENTS.md', rev: 2, in_force_rev: 1, diff_lines: ['-ONE', '+TWO'] } },
+    const before = await today<Today>('alice');
+    expect(before.counts).toMatchObject({ rules: 1, total: 1 });
+    expect(before.items).toMatchObject([
+      { kind: 'rules', id: doc.id, space: 'proj-alpha', from: 'alphabot', bucket: 'proposals', rules: { path: 'AGENTS.md', rev: 2, in_force_rev: 1, content_hash: expect.any(String), diff_lines: ['-ONE', '+TWO'] } },
     ]);
+    // A client that does not know such rows is not sent any.
+    expect(await w.client('alice').call('today')).toMatchObject({ counts: { rules: 0, total: 0 }, items: [] });
     // An editor of the same space sees the revision, not a task.
     const bob = createPrincipal(h.core, { name: 'bob', kind: 'human', trust: 'trusted', ownerId: null }, w.principals.alice.id);
     setGrant(h.core, { spaceId: w.spaces['proj-alpha'].id, scope: 'space', subjectType: 'principal', subjectId: bob.id, role: 'write' }, w.principals.alice.id);
     const token = issueToken(h.core, bob.id, { label: 'bob', createdBy: w.principals.alice.id }).token;
-    const res = await fetch(`${h.url}/api/v1/ops/today`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{}' });
+    const res = await fetch(`${h.url}/api/v1/ops/today`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{"rules":true}' });
     const seen = ((await res.json()) as { result: Today }).result;
     expect(seen.counts).toMatchObject({ rules: 0, total: 0 });
     await approve('alice', 'proj-alpha', 2);
-    expect((await w.client('alice').call<Today>('today')).counts.total).toBe(0);
+    expect((await today<Today>('alice')).counts.total).toBe(0);
   });
 });
 
@@ -581,8 +687,9 @@ describe('attached rules come before the result (1.28)', () => {
     await list();
     await put('alphabot', 'proj-alpha', 'TWO\n', 1);
     const waits = await list();
-    expect(notes(waits)).toEqual([pendingText(2, ALPHABOT)]);
-    expect([Object.keys(waits.structuredContent!)[0], blocks(waits)[0]]).toEqual(['rules_notes', pendingText(2, ALPHABOT)]);
+    const told = `proj-alpha/AGENTS.md: ${pendingText(2, ALPHABOT)}`;
+    expect(notes(waits)).toEqual([told]);
+    expect([Object.keys(waits.structuredContent!)[0], blocks(waits)[0]]).toEqual(['rules_notes', told]);
     await w.client('alice').call('delete', { id: doc!.id, message: 'm' });
     const gone = 'The rules of proj-alpha that you got earlier in this session (AGENTS.md rev 1) no longer apply.';
     expect(notes(await list())).toEqual([gone]);
