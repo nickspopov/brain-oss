@@ -472,6 +472,7 @@ describe('Today on the `today` op (contract ≥ 1.21)', () => {
       const row = within(rowOf(l, title));
       expect(row.queryByRole('button', { name: 'Accept' })).toBeNull();
       expect(row.getByText('These are the rules agents follow in this space.')).toBeTruthy();
+      expect(row.getByRole('link', { name: 'Read and decide' })).toBeTruthy();
     }
     for (let i = 0; i < 3; i++) fireEvent.keyDown(document.body, { key: 'j' });
     expect(rowOf(l, 'Old').getAttribute('aria-current')).toBe('true');

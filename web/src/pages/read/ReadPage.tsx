@@ -349,13 +349,9 @@ function RulesPending({ doc, pending: p, source }: { doc: DocInfo; pending: NonN
       </Banner>
       {p.can_approve && source === null && <p className="note-acc">{t.rulesTooLong}</p>}
       {p.can_approve && typeof source === 'string' && (
-        <section className="prose" aria-label={t.rulesSource}>
+        <section className="rules-src" aria-label={t.rulesSource}>
           <p className="dim">{t.rulesSource}</p>
-          <div className="scroller code">
-            <div className="in" data-scroll tabIndex={0} role="region" aria-label={t.codeLabel}>
-              <pre>{source}</pre>
-            </div>
-          </div>
+          <pre>{source}</pre>
           <Button icon="check" busy={busy} disabled={busy} onClick={() => void approve()}>
             {t.approveRules}
           </Button>

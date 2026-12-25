@@ -188,7 +188,7 @@ export function TodayRow({
                 {t.reject}
               </Button>
               <ButtonLink to={openProposal(it.id)} variant="quiet">
-                {t.openDocument}
+                {isRulesFile(p.path) ? t.reviewProposal : t.openDocument}
               </ButtonLink>
             </>
           )

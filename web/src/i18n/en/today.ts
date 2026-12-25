@@ -58,6 +58,7 @@ export const today = {
   changedRules: ' changed the rules for agents',
   rulesProposal: 'These are the rules agents follow in this space.',
   reviewRules: 'Read and approve',
+  reviewProposal: 'Read and decide',
   rulesNote: (rev: number, inForce: number | null) =>
     inForce === null
       ? 'Agents get no rules from this file until a space admin approves it.'

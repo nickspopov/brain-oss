@@ -271,6 +271,26 @@ test('task-list checkboxes: click and Space flip that item in the source, a stal
   for (let i = 0; i < 3; i++) await expect(boxes.nth(i)).toBeDisabled();
 });
 
+test('rules that wait: the whole text is in sight above Approve, long lines included, and Approve puts it in force', async ({ page }, info) => {
+  const s = state();
+  const call = async (op: string, data: Record<string, unknown>) => page.request.post(`${s.origin}/api/v1/ops/${op}`, { headers: { Authorization: `Bearer ${s.tokens.alphabot}` }, data });
+  const at = { space: 'proj-alpha', path: 'AGENTS.md' };
+  const before = await call('read', { ...at, format: 'meta' });
+  const rev = before.ok() ? ((await before.json()) as { result: { doc: { rev: number } } }).result.doc.rev : 0;
+  const content = `---\nnote: folded in the page below\n---\n# Rules ${info.project.name}\n\n${'a rule that goes on and on '.repeat(20)}THE END\n`;
+  expect((await call('write', { ...at, content, expected_rev: rev, message: 'rules' })).status()).toBe(200);
+  await login(page, '/s/proj-alpha/d/AGENTS.md');
+  const source = page.getByRole('region', { name: 'The whole text, as agents will get it when you approve it' });
+  await expect(source.locator('pre')).toContainText('note: folded in the page below');
+  const cut = await source.locator('pre').evaluate((el) => [el, el.parentElement!].map((e) => e.scrollWidth - e.clientWidth));
+  expect(cut).toEqual([0, 0]);
+  await a11y(page, 'rules to approve');
+  await source.getByRole('button', { name: 'Approve this text' }).click();
+  await expect(source).toHaveCount(0);
+  const read = ((await (await call('read', at)).json()) as { result: { space_rules?: boolean; rules_pending?: unknown } }).result;
+  expect([read.space_rules, read.rules_pending]).toEqual([true, undefined]);
+});
+
 test('markdown extras: alignment, h4, strike and callouts look the same in the reader and in the editor preview', async ({ page }, info) => {
   const path = `extras-${info.project.name}.md`;
   const s = state();

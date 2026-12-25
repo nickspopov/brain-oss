@@ -96,7 +96,10 @@
 .editp .pv{padding:var(--s4);border-radius:var(--r-lg);background:var(--bg-raised);box-shadow:var(--shadow-card);min-width:0;overflow-wrap:anywhere}
 .editp .path-f{display:flex;flex-direction:column;gap:var(--s1);color:var(--text-2)}
 .cm-host{min-height:50vh;border-radius:var(--r-lg);background:var(--bg-raised);box-shadow:var(--shadow-card);overflow:hidden;isolation:isolate}
-:is(.cm-loading,.editp .pv)>pre{white-space:pre-wrap;overflow-wrap:anywhere}
+:is(.cm-loading,.editp .pv,.rules-src)>pre{white-space:pre-wrap;overflow-wrap:anywhere}
+/* What an approval puts in force: every line of it in sight, nothing to scroll sideways. */
+.rules-src{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s3);margin:var(--s4) 0 var(--s7)}
+.rules-src>pre{align-self:stretch;margin:0;padding:var(--s3) var(--s4);border-radius:var(--r-md);background:var(--bg-sunken);font:var(--t-code)}
 .cm-loading{min-height:50vh;padding:var(--s3);border-radius:var(--r-lg);background:var(--bg-sunken);color:var(--text-3)}
 .conflict{display:flex;flex-direction:column;gap:var(--s4);padding:var(--s4);border-radius:var(--r-lg);background:var(--bg-raised);box-shadow:0 0 0 1px var(--warn);min-width:0}
 .conflict h2{font:var(--t-title)}
