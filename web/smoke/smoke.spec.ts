@@ -369,7 +369,8 @@ test('after a delete, a log out and a login as someone else in the same tab, Bac
   await expect(page).toHaveURL(/\/s\/shared$/);
   await expect(line).toBeVisible();
   expect(await page.evaluate(() => JSON.stringify(history.state))).toBe(entry);
-  expect(await page.locator('body').innerText()).not.toMatch(/zebra|offer/i);
+  // Of this run's document only: the folder of the run before is open to bob again.
+  expect(await page.locator('body').innerText()).not.toMatch(new RegExp(`offer ${p}|private-${p}`, 'i'));
 
   await post('auth/login', { name: 'alice', password: ALICE_PASSWORD });
   await post('ops/admin_grant_remove', { ...bob, scope: 'space' });

@@ -699,7 +699,7 @@ describe('document actions', () => {
     fakeServer({});
     for (const [state, shown] of [
       [{ notice: '“Zebra offer” is in the trash. You can restore it from the trash.' }, null],
-      [{ notice: 'toString' }, null],
+      [{ notice: 'toString', rev: 1 }, null],
       [{ notice: { deleted: 'Zebra offer' } }, null],
       [{ notice: 'saved', rev: 'Zebra offer' }, null],
       [{ notice: 'unchanged' }, 'No changes: no revision was created.'],
