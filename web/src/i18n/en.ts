@@ -263,6 +263,7 @@ export const en = {
     revertMessage: (rev: number) => `Revert to revision ${rev}`,
     revertUnchanged: 'The body already matches this revision.',
     revertDone: (rev: number | string) => `Reverted: revision ${rev}.`,
+    reverted: 'Reverted.',
     revertButton: 'Revert to this revision',
     moveMessage: (to: string) => `Move to ${to}`,
     moved: 'Moved.',

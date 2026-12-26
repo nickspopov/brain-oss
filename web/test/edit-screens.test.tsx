@@ -694,6 +694,27 @@ describe('document actions', () => {
     expect(screen.getByRole('menuitem', { name: 'Trash' }).getAttribute('href')).toBe('/s/handoff/trash');
   });
 
+  it('a save and a revert that changed nothing, and a server that names no revision: a fixed line and nothing else in the entry', async () => {
+    for (const [answer, saved, reverted] of [
+      [{ status: 'committed', unchanged: true, doc: doc() }, ['No changes: no revision was created.', { notice: 'unchanged' }], ['The body already matches this revision.', { notice: 'revertUnchanged' }]],
+      [{ status: 'committed' }, ['Saved.', { notice: 'saved' }], ['Reverted.', { notice: 'reverted' }]],
+      [{ status: 'committed', doc: doc({ rev: 'Zebra offer' }) }, ['Saved.', { notice: 'saved' }], ['Reverted.', { notice: 'reverted' }]],
+    ] as const) {
+      fakeServer({ read: (i) => ({ doc: doc(), revision: rev(Number(i.rev ?? 2)), content: 'line', encoding: 'utf8', truncated: false }), write: () => answer, revert: () => answer });
+      const edit = renderAt('/s/handoff/edit/notes/plan.md');
+      fireEvent.change(await editorText(), { target: { value: 'other line' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(document.querySelector('.note-ok')?.textContent).toBe(saved[0]));
+      expect(edit.state()).toEqual(saved[1]);
+      cleanup();
+      const old = renderAt('/s/handoff/d/notes/plan.md?rev=1');
+      fireEvent.click(await screen.findByRole('button', { name: 'Revert to this revision' }));
+      await waitFor(() => expect(document.querySelector('.note-ok')?.textContent).toBe(reverted[0]));
+      expect(old.state()).toEqual(reverted[1]);
+      cleanup();
+    }
+  });
+
   // The browser keeps history state for the tab, whoever signs in next: a text in it could name what they may not see.
   it('a history entry shows only the fixed lines: no text, as versions up to 0.9.0 left it there, and no unknown code', async () => {
     fakeServer({});
@@ -701,7 +722,9 @@ describe('document actions', () => {
       [{ notice: '“Zebra offer” is in the trash. You can restore it from the trash.' }, null],
       [{ notice: 'toString', rev: 1 }, null],
       [{ notice: { deleted: 'Zebra offer' } }, null],
-      [{ notice: 'saved', rev: 'Zebra offer' }, null],
+      [{ notice: 'saved', rev: 'Zebra offer' }, 'Saved.'],
+      [{ notice: 'reverted', rev: NaN }, 'Reverted.'],
+      [{ notice: 'saved', rev: -1.5 }, 'Saved.'],
       [{ notice: 'unchanged' }, 'No changes: no revision was created.'],
       [{ notice: 'revertUnchanged' }, 'The body already matches this revision.'],
       [{ notice: 'deleted', title: 'Zebra offer' }, 'The document is in the trash. You can restore it from there.'],

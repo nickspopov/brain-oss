@@ -4,9 +4,9 @@
 import { tx } from '../i18n';
 
 const LINES = {
-  saved: (rev: number) => tx.editPage.saved(rev),
+  saved: (rev?: number) => (rev === undefined ? tx.common.saved : tx.editPage.saved(rev)),
   unchanged: tx.editPage.unchanged,
-  reverted: (rev: number) => tx.docActions.revertDone(rev),
+  reverted: (rev?: number) => (rev === undefined ? tx.docActions.reverted : tx.docActions.revertDone(rev)),
   revertUnchanged: tx.docActions.revertUnchanged,
   moved: tx.docActions.moved,
   deleted: tx.docActions.deleted,
@@ -16,9 +16,12 @@ const LINES = {
   personCreated: tx.principals.created,
 };
 
+const revOf = (rev: unknown): number | undefined => (Number.isSafeInteger(rev) && (rev as number) > 0 ? (rev as number) : undefined);
+
 /** The state for `navigate(to, { state })`; components/DocActions `Notice` shows its line there. */
 export function notice(code: keyof typeof LINES, rev?: number): { notice: string; rev?: number } {
-  return rev === undefined ? { notice: code } : { notice: code, rev };
+  const n = revOf(rev);
+  return n === undefined ? { notice: code } : { notice: code, rev: n };
 }
 
 /** The line of a history entry; none for anything but a code, such as the whole text that versions up to 0.9.0 kept. */
@@ -26,6 +29,5 @@ export function noticeLine(state: unknown): string | undefined {
   const { notice: code, rev } = (state ?? {}) as { notice?: unknown; rev?: unknown };
   if (typeof code !== 'string' || !Object.hasOwn(LINES, code)) return undefined;
   const line = LINES[code as keyof typeof LINES];
-  if (typeof line === 'string') return line;
-  return typeof rev === 'number' ? line(rev) : undefined;
+  return typeof line === 'string' ? line : line(revOf(rev));
 }
