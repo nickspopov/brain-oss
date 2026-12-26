@@ -7,6 +7,7 @@ import type { SpaceSettingsInput } from '../api/types';
 import { Field, INPUT, useAdminMutation } from '../components/admin';
 import { Page } from '../components/controls';
 import { BTN_PRIMARY, WriteError } from '../components/edit';
+import { notice } from '../lib/notices';
 import { routes } from '../lib/routes';
 import { tx } from '../i18n';
 
@@ -33,7 +34,7 @@ export function NewSpacePage() {
   const effective = slug ?? slugOf(name);
   const create = useAdminMutation(
     (i: { slug: string } & SpaceSettingsInput & { request_id: string }) => admin.spaceCreate(i),
-    (out) => navigate(routes.spaceMembers(out.space.slug), { state: { notice: tx.spacesAdmin.created(out.space.name) } }),
+    (out) => navigate(routes.spaceMembers(out.space.slug), { state: notice('spaceCreated') }),
   );
   const submit = (e: FormEvent) => {
     e.preventDefault();

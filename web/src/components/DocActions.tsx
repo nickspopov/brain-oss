@@ -7,6 +7,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { api } from '../api/client';
 import type { DocInfo } from '../api/types';
 import { invalidateSpace, pathProblem, requestIdFor } from '../lib/edit';
+import { notice, noticeLine } from '../lib/notices';
 import { routes } from '../lib/routes';
 import { Button, ButtonLink } from '../ui/Button';
 import { Icon } from '../ui/Icon';
@@ -18,13 +19,13 @@ import { tx } from '../i18n';
 
 export type DocPanel = 'move' | 'delete' | 'upload' | null;
 
-/** A message passed along with navigation (`navigate(..., { state: { notice } })`). */
+/** The line passed along with the navigation to this screen (lib/notices). */
 export function Notice() {
-  const notice = (useLocation().state as { notice?: unknown } | null)?.notice;
-  if (typeof notice !== 'string') return null;
+  const line = noticeLine(useLocation().state);
+  if (line === undefined) return null;
   return (
     <p role="status" className="note-ok">
-      {notice}
+      {line}
     </p>
   );
 }
@@ -136,7 +137,7 @@ export function RevertButton({ space, doc, toRev }: { space: string; doc: DocInf
     onSuccess: async (res) => {
       await invalidateSpace(qc, space);
       if (res.status === 'committed') {
-        navigate(routes.doc(space, doc.path), { state: { notice: res.unchanged ? tx.docActions.revertUnchanged : tx.docActions.revertDone(res.doc?.rev ?? '') } });
+        navigate(routes.doc(space, doc.path), { state: res.unchanged ? notice('revertUnchanged') : notice('reverted', res.doc?.rev) });
       }
     },
     onError: () => invalidateSpace(qc, space),
@@ -165,7 +166,7 @@ function MovePanel({ space, doc, onClose }: { space: string; doc: DocInfo; onClo
     },
     onSuccess: async (res) => {
       await invalidateSpace(qc, space);
-      navigate(routes.doc(space, res.doc.path), { replace: true, state: { notice: tx.docActions.moved(doc.path, res.doc.path) } });
+      navigate(routes.doc(space, res.doc.path), { replace: true, state: notice('moved') });
     },
   });
   return (
@@ -208,7 +209,7 @@ function DeletePanel({ space, doc, onClose }: { space: string; doc: DocInfo; onC
     },
     onSuccess: async () => {
       await invalidateSpace(qc, space);
-      navigate(routes.space(space), { replace: true, state: { notice: tx.docActions.deleted(doc.title || doc.path) } });
+      navigate(routes.space(space), { replace: true, state: notice('deleted') });
     },
   });
   return (

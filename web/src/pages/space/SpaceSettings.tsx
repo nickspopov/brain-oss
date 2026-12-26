@@ -14,6 +14,7 @@ import { ErrorView, Spinner } from '../../components/ui';
 import { settingsFromForm, spaceForm, type SpaceForm } from '../../lib/admin';
 import { REVIEW_LABEL } from '../../lib/format';
 import { approvalScopeOf, presetFields, presetOf, type ApprovalScope, type Preset } from '../../lib/roles';
+import { notice } from '../../lib/notices';
 import { routes } from '../../lib/routes';
 import { tx } from '../../i18n';
 
@@ -253,7 +254,7 @@ function RenameForm({ s }: { s: AdminSpace }) {
   const [problem, setProblem] = useState<string | null>(null);
   const rename = useAdminMutation(
     (i: { slug: string; new_slug: string; request_id: string }) => admin.spaceUpdate(i),
-    (out) => navigate(routes.spaceSettings(out.space.slug), { replace: true, state: { notice: tx.spacesAdmin.renamed(out.space.slug) } }),
+    (out) => navigate(routes.spaceSettings(out.space.slug), { replace: true, state: notice('spaceRenamed') }),
   );
   const submit = (e: FormEvent) => {
     e.preventDefault();

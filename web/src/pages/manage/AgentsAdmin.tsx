@@ -16,6 +16,7 @@ import { GRANT_ROLE_LABEL, LEVEL_LABEL as GRANT_LEVEL, targetText, tokenStatus, 
 import { formatTime, ROLE_LABEL } from '../../lib/format';
 import { accessLine, ENGINE_ROLE, LADDER_LABEL, ladderOptions, requiresApproval } from '../../lib/roles';
 import { displayOf, type DisplayOf } from '../../lib/names';
+import { notice } from '../../lib/notices';
 import { routes } from '../../lib/routes';
 import { managePaths } from './paths';
 import { useTopBar } from '../../ui/TopBar';
@@ -170,9 +171,7 @@ function CreatePrincipal({ kind, principals, onCancel }: { kind: 'agent' | 'huma
   const create = useAdminMutation(
     (i: Parameters<typeof admin.principalCreate>[0] & { request_id: string }) => admin.principalCreate(i),
     (out) =>
-      navigate(managePaths.agent(out.principal.name), {
-        state: { notice: out.principal.kind === 'agent' ? tx.principals.agentCreated(out.principal.display_name || out.principal.name) : tx.principals.created(out.principal.display_name || out.principal.name) },
-      }),
+      navigate(managePaths.agent(out.principal.name), { state: notice(out.principal.kind === 'agent' ? 'agentCreated' : 'personCreated') }),
   );
   const set = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }));
   const external = kind === 'agent' && f.manager === OUTSIDE;

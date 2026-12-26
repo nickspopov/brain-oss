@@ -24,6 +24,7 @@ import { fileLink, uploadNew } from '../lib/upload';
 import { errorText } from '../ui/InlineError';
 import { useMaxFileBytes } from './library/DropUpload';
 import { splitFrontmatter } from '../lib/frontmatter';
+import { notice } from '../lib/notices';
 import { routes } from '../lib/routes';
 import { useSession } from '../session';
 import { UI_MAX_BYTES } from './DocPage';
@@ -212,7 +213,7 @@ function EditorScreen({
       done.current = true;
       if (latest.current.blocker.state === 'blocked') return latest.current.blocker.proceed();
       const to = res.doc?.path ?? path;
-      navigate(routes.doc(space, to), { state: { notice: res.unchanged ? tx.editPage.unchanged : tx.editPage.saved(res.doc?.rev ?? '') } });
+      navigate(routes.doc(space, to), { state: res.unchanged ? notice('unchanged') : notice('saved', res.doc?.rev) });
     },
     onError: (err) => {
       setConflict(asConflict(err));

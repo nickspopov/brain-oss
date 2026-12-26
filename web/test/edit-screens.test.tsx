@@ -3,7 +3,7 @@
 // CodeMirror is replaced by a textarea (the real one is tested in codemirror.test.tsx).
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createMemoryRouter, RouterProvider, type InitialEntry } from 'react-router';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setFetch, setUnauthenticatedHandler } from '../src/api/client';
 import { App } from '../src/App';
@@ -97,7 +97,7 @@ function fakeServer(ops: Record<string, Handler>, opts: { put?: (url: string, bo
   return { calls, of: (op: string) => calls.filter((c) => c.op === op) };
 }
 
-function renderAt(...paths: string[]) {
+function renderAt(...paths: InitialEntry[]) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: paths });
   render(
@@ -105,7 +105,7 @@ function renderAt(...paths: string[]) {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  return { qc, router, at: () => router.state.location.pathname };
+  return { qc, router, at: () => router.state.location.pathname, state: () => router.state.location.state as unknown };
 }
 
 beforeAll(() => {
@@ -145,7 +145,7 @@ describe('editor', () => {
           : { doc: doc(), revision: rev(2), content: '# Plan\n\nline\n', encoding: 'utf8', truncated: false },
       write: () => ((saved = true), { status: 'committed', doc: doc({ rev: 3 }) }),
     });
-    renderAt('/s/handoff/edit/notes/plan.md');
+    const { state } = renderAt('/s/handoff/edit/notes/plan.md');
     const ta = await editorText();
     expect(ta.value).toBe('# Plan\n\nline\n');
     expect(barState()).toBe('Saved');
@@ -159,6 +159,7 @@ describe('editor', () => {
     fireEvent.change(screen.getByLabelText('Revision message'), { target: { value: 'refined the plan' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved: revision 3.')).toBeTruthy();
+    expect(state()).toEqual({ notice: 'saved', rev: 3 });
     const w = s.of('write')[0]!.input;
     expect(w).toMatchObject({ space: 'handoff', path: 'notes/plan.md', content: '# Plan\n\nnew line\n', expected_rev: 2, message: 'refined the plan' });
     expect(String(w.request_id)).toMatch(/^ui-/);
@@ -642,9 +643,10 @@ describe('history', () => {
       read: (i) => ({ doc: doc({ rev: 3 }), revision: rev(Number(i.rev ?? 3)), content: 'old', encoding: 'utf8', truncated: false }),
       revert: () => ({ status: 'committed', doc: doc({ rev: 4 }) }),
     });
-    renderAt('/s/handoff/d/notes/plan.md?rev=1');
+    const { state } = renderAt('/s/handoff/d/notes/plan.md?rev=1');
     fireEvent.click(await screen.findByRole('button', { name: 'Revert to this revision' }));
     expect(await screen.findByText('Reverted: revision 4.')).toBeTruthy();
+    expect(state()).toEqual({ notice: 'reverted', rev: 4 });
     expect(s.of('revert')[0]!.input).toMatchObject({ to_rev: 1, expected_rev: 3 });
     expect(screen.queryByRole('button', { name: 'Revert to this revision' })).toBeNull();
   });
@@ -665,28 +667,74 @@ describe('document actions', () => {
       read: () => ({ doc: doc(moved ? { path: 'archive/plan.md' } : {}), revision: rev(2), content: 'x', encoding: 'utf8', truncated: false }),
       move: (i) => ((moved = true), { doc: doc({ path: String(i.to_path), rev: 3 }) }),
     });
-    renderAt('/s/handoff/d/notes/plan.md');
+    const { at, state } = renderAt('/s/handoff/d/notes/plan.md');
     // Move and Delete sit in the toolbar's ⋯ menu (spec §2.1 Read: Edit · History · ⋯).
     fireEvent.click(within(await screen.findByRole('toolbar', { name: 'Actions' })).getByRole('button', { name: 'More actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Move' }));
     const form = within(screen.getByRole('form', { name: 'Move' }));
     fireEvent.change(form.getByLabelText('New path'), { target: { value: 'archive/plan.md' } });
     fireEvent.click(form.getByRole('button', { name: 'Move' }));
-    expect(await screen.findByText('Moved: notes/plan.md → archive/plan.md.')).toBeTruthy();
+    expect(await screen.findByText('Moved.')).toBeTruthy();
+    expect(at()).toBe('/s/handoff/d/archive/plan.md');
+    expect(state()).toEqual({ notice: 'moved' });
     expect(s.of('move')[0]!.input).toMatchObject({ id: '01DOC', to_path: 'archive/plan.md', expected_rev: 2 });
   });
 
   it('delete asks first, sends expected_rev and returns to the space with a pointer to the trash', async () => {
     const s = fakeServer({ delete: () => ({ doc: doc({ deleted: true, rev: 3 }) }) });
-    renderAt('/s/handoff/d/notes/plan.md');
+    const { state } = renderAt('/s/handoff/d/notes/plan.md');
     fireEvent.click(within(await screen.findByRole('toolbar', { name: 'Actions' })).getByRole('button', { name: 'More actions' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(s.of('delete')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Move to trash' }));
-    expect(await screen.findByText('“Plan” is in the trash. You can restore it from the trash.')).toBeTruthy();
+    expect(await screen.findByText('The document is in the trash. You can restore it from there.')).toBeTruthy();
+    expect(state()).toEqual({ notice: 'deleted' });
     expect(s.of('delete')[0]!.input).toMatchObject({ id: '01DOC', expected_rev: 2 });
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     expect(screen.getByRole('menuitem', { name: 'Trash' }).getAttribute('href')).toBe('/s/handoff/trash');
+  });
+
+  it('a save and a revert that changed nothing, and a server that names no revision: a fixed line and nothing else in the entry', async () => {
+    for (const [answer, saved, reverted] of [
+      [{ status: 'committed', unchanged: true, doc: doc() }, ['No changes: no revision was created.', { notice: 'unchanged' }], ['The body already matches this revision.', { notice: 'revertUnchanged' }]],
+      [{ status: 'committed' }, ['Saved.', { notice: 'saved' }], ['Reverted.', { notice: 'reverted' }]],
+      [{ status: 'committed', doc: doc({ rev: 'Zebra offer' }) }, ['Saved.', { notice: 'saved' }], ['Reverted.', { notice: 'reverted' }]],
+    ] as const) {
+      fakeServer({ read: (i) => ({ doc: doc(), revision: rev(Number(i.rev ?? 2)), content: 'line', encoding: 'utf8', truncated: false }), write: () => answer, revert: () => answer });
+      const edit = renderAt('/s/handoff/edit/notes/plan.md');
+      fireEvent.change(await editorText(), { target: { value: 'other line' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(document.querySelector('.note-ok')?.textContent).toBe(saved[0]));
+      expect(edit.state()).toEqual(saved[1]);
+      cleanup();
+      const old = renderAt('/s/handoff/d/notes/plan.md?rev=1');
+      fireEvent.click(await screen.findByRole('button', { name: 'Revert to this revision' }));
+      await waitFor(() => expect(document.querySelector('.note-ok')?.textContent).toBe(reverted[0]));
+      expect(old.state()).toEqual(reverted[1]);
+      cleanup();
+    }
+  });
+
+  // The browser keeps history state for the tab, whoever signs in next: a text in it could name what they may not see.
+  it('a history entry shows only the fixed lines: no text, as versions up to 0.9.0 left it there, and no unknown code', async () => {
+    fakeServer({});
+    for (const [state, shown] of [
+      [{ notice: '“Zebra offer” is in the trash. You can restore it from the trash.' }, null],
+      [{ notice: 'toString', rev: 1 }, null],
+      [{ notice: { deleted: 'Zebra offer' } }, null],
+      [{ notice: 'saved', rev: 'Zebra offer' }, 'Saved.'],
+      [{ notice: 'reverted', rev: NaN }, 'Reverted.'],
+      [{ notice: 'saved', rev: -1.5 }, 'Saved.'],
+      [{ notice: 'unchanged' }, 'No changes: no revision was created.'],
+      [{ notice: 'revertUnchanged' }, 'The body already matches this revision.'],
+      [{ notice: 'deleted', title: 'Zebra offer' }, 'The document is in the trash. You can restore it from there.'],
+    ] as const) {
+      renderAt({ pathname: '/s/handoff/d/notes/plan.md', state });
+      await screen.findByText('line');
+      expect(document.querySelector('.note-ok')?.textContent ?? null, JSON.stringify(state)).toBe(shown);
+      expect(document.body.textContent).not.toContain('Zebra');
+      cleanup();
+    }
   });
 });
 

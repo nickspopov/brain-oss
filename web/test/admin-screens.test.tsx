@@ -322,11 +322,13 @@ function adminServer(opts: { session?: Session; extra?: Record<string, (i: Recor
 
 function renderAt(path: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const router = createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: [path] });
+  render(
     <QueryClientProvider client={qc}>
-      <RouterProvider router={createMemoryRouter([{ path: '*', element: <App /> }], { initialEntries: [path] })} />
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return { state: () => router.state.location.state as unknown };
 }
 
 afterEach(() => cleanup());
@@ -369,7 +371,7 @@ describe('access to the admin section', () => {
 describe('spaces: New space → Members → Settings', () => {
   it('New space asks for a name (slug derived, under Advanced), then opens Members; all-agents is not offered for proj-*', async () => {
     const s = adminServer();
-    renderAt('/');
+    const { state } = renderAt('/');
     const nav = await screen.findByRole('complementary', { name: 'Navigation' });
     fireEvent.click(await within(nav).findByRole('link', { name: '+ New space' }));
     const form = await screen.findByRole('form', { name: 'New space' });
@@ -379,7 +381,8 @@ describe('spaces: New space → Members → Settings', () => {
     expect((within(form).getByLabelText('Address (slug)') as HTMLInputElement).value).toBe('proj-x');
     change(within(form).getByLabelText('Description'), 'An isolated project');
     fireEvent.click(within(form).getByRole('button', { name: 'Create space' }));
-    expect(await screen.findByText(/Space Proj X created/)).toBeTruthy();
+    expect(await screen.findByText('Space created. Add members: for now only you can see it.')).toBeTruthy();
+    expect(state()).toEqual({ notice: 'spaceCreated' });
     expect(s.of('admin_space_create')[0]).toMatchObject({ slug: 'proj-x', name: 'Proj X', description: 'An isolated project' });
     expect(String(s.of('admin_space_create')[0]!.request_id)).toMatch(/^ui-/);
     // Members tab: only the superadmin so far.
@@ -494,7 +497,7 @@ describe('spaces: New space → Members → Settings', () => {
   it('Settings: Advanced fields send only what changed; rename and archive in the Danger zone', async () => {
     const s = adminServer();
     s.state.spaces[0]!.ttl_days = 14;
-    renderAt('/s/shared/settings');
+    const { state } = renderAt('/s/shared/settings');
     const settings = await screen.findByRole('form', { name: 'Settings' });
     change(within(settings).getByLabelText('Document TTL, days'), '');
     change(within(settings).getByLabelText('Quota, MB'), '100');
@@ -511,6 +514,8 @@ describe('spaces: New space → Members → Settings', () => {
     change(within(rename).getByLabelText('New slug'), 'common');
     fireEvent.click(within(rename).getByRole('button', { name: 'Rename' }));
     await waitFor(() => expect(s.of('admin_space_update')[1]).toMatchObject({ slug: 'shared', new_slug: 'common' }));
+    expect(await screen.findByText('Slug changed. The space id is the same.')).toBeTruthy();
+    expect(state()).toEqual({ notice: 'spaceRenamed' });
 
     fireEvent.click(await screen.findByRole('button', { name: 'Archive…' }));
     expect(s.of('admin_space_archive')).toHaveLength(0);
@@ -593,7 +598,7 @@ describe('spaces: New space → Members → Settings', () => {
 describe('agents and tokens', () => {
   it('creates an agent with trust, harness and manager, then opens its page', async () => {
     const s = adminServer();
-    renderAt('/manage/agents');
+    const { state } = renderAt('/manage/agents');
     // Wait for the list (the managers offered come from it), then open the form: no race with admin_principal_list.
     await screen.findByRole('link', { name: 'alice-helper' });
     fireEvent.click(await screen.findByRole('button', { name: 'Add agent' }));
@@ -607,10 +612,25 @@ describe('agents and tokens', () => {
     expect([...harness.options].map((o) => o.text)).toEqual(['not set', 'Claude Code', 'Codex', 'Connectome', 'Hermes', 'Letta', 'OpenClaw', 'Script/cron', 'Other…']);
     change(harness, 'letta');
     fireEvent.click(within(form).getByRole('button', { name: 'Create' }));
-    expect(await screen.findByText(/Agent alice-coder created/)).toBeTruthy();
+    expect(await screen.findByText('Agent created. Issue it a token and access to spaces.')).toBeTruthy();
+    expect(state()).toEqual({ notice: 'agentCreated' });
     expect(s.of('admin_principal_create')[0]).toMatchObject({ name: 'alice-coder', kind: 'agent', trust: 'limited', harness: 'letta', owner: 'alice' });
     expect(s.of('admin_principal_create')[0]).not.toHaveProperty('admin');
     expect(screen.getByRole('heading', { name: 'alice-coder' })).toBeTruthy();
+  });
+
+  it('creates a person', async () => {
+    const s = adminServer();
+    const { state } = renderAt('/manage/agents?tab=people');
+    await within(await screen.findByRole('main')).findByRole('link', { name: 'alice' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add person' }));
+    const form = screen.getByRole('form', { name: 'New person' });
+    change(within(form).getByLabelText('Name'), 'zoe');
+    change(within(form).getByLabelText('UI password'), 'a-long-enough-password');
+    fireEvent.click(within(form).getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText('Person created.')).toBeTruthy();
+    expect(s.of('admin_principal_create')[0]).toMatchObject({ name: 'zoe', kind: 'human' });
+    expect(state()).toEqual({ notice: 'personCreated' });
   });
 
   it('creates an external agent with its owner label (trust limited by default)', async () => {
@@ -638,7 +658,7 @@ describe('agents and tokens', () => {
     expect(within(form).queryByText(/Owner/)).toBeNull();
     change(within(form).getByLabelText('Manager’s name (outside Brain)'), 'Erin');
     fireEvent.click(within(form).getByRole('button', { name: 'Create' }));
-    expect(await screen.findByText(/Agent friend-bot created/)).toBeTruthy();
+    expect(await screen.findByText(/^Agent created\./)).toBeTruthy();
     expect(s.of('admin_principal_create')[0]).toMatchObject({ name: 'friend-bot', kind: 'agent', trust: 'limited', external: true, owner_label: 'Erin' });
     expect(s.of('admin_principal_create')[0]).not.toHaveProperty('owner');
     expect(screen.getAllByText('external').length).toBeGreaterThan(0);

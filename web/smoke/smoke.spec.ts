@@ -9,10 +9,10 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 
 const ALICE_PASSWORD = 'correct-horse-battery-staple';
 
-function state(): { origin: string; tokens: Record<string, string> } {
+function state(): { origin: string; tokens: Record<string, string>; passwords: Record<string, string> } {
   const p = process.env.SMOKE_STATE;
   if (!p) throw new Error('SMOKE_STATE is not set');
-  return JSON.parse(fs.readFileSync(p, 'utf8')) as { origin: string; tokens: Record<string, string> };
+  return JSON.parse(fs.readFileSync(p, 'utf8')) as { origin: string; tokens: Record<string, string>; passwords: Record<string, string> };
 }
 
 const isPhone = (info: TestInfo) => info.project.name === 'phone';
@@ -329,6 +329,52 @@ test('markdown extras: alignment, h4, strike and callouts look the same in the r
   await page.goto(`/s/shared/edit/${path}`);
   if (info.project.name === 'phone') await page.getByRole('tab', { name: 'Preview' }).click();
   await check('.pane.pv .md');
+});
+
+test('after a delete, a log out and a login as someone else in the same tab, Back does not name the document', async ({ page }, info) => {
+  const p = info.project.name;
+  const s = state();
+  const post = async (url: string, data: object) => {
+    const res = await page.request.post(`${s.origin}/api/v1/${url}`, { headers: { 'X-Brain-Client': 'brain-web', Origin: s.origin }, data });
+    expect(res.status(), url).toBe(200);
+  };
+  const bob = { space: 'shared', subject: { type: 'principal', name: 'bob' } };
+  const folder = { ...bob, scope: 'path', path_prefix: `private-${p}/` };
+  await login(page);
+  await post('ops/write', { space: 'shared', path: `private-${p}/offer.md`, content: `# Zebra offer ${p}\n`, message: 'smoke' });
+  await post('ops/admin_grant_set', { ...bob, scope: 'space', role: 'read' });
+  await post('ops/admin_grant_set', { ...folder, role: 'none' });
+
+  await page.goto(`/s/shared/d/private-${p}/offer.md`);
+  await page.getByRole('button', { name: 'More actions' }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
+  await page.getByRole('button', { name: 'Move to trash' }).click();
+  const line = page.getByText('The document is in the trash.');
+  await expect(line).toBeVisible();
+  const entry = await page.evaluate(() => JSON.stringify(history.state));
+  expect(entry).toContain('deleted');
+  expect(entry).not.toMatch(/zebra|offer/i);
+
+  // On to another page first, so that logging out leaves the entry of the delete as it is.
+  await page.getByRole('main').locator('a[href="/s/shared/d/welcome.md"]').first().click();
+  await expect(page.getByText('Shared team knowledge.')).toBeVisible();
+  await page.getByRole('button', { name: /^Account menu/ }).click();
+  await page.getByRole('menuitem', { name: 'Log out' }).click();
+  await page.getByLabel('Name').fill('bob');
+  await page.getByLabel('Password').fill(s.passwords.bob!);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('button', { name: /^Account menu.*bob/ })).toBeVisible();
+
+  for (let i = 0; i < 4 && !/\/s\/shared$/.test(page.url()); i++) await page.goBack();
+  await expect(page).toHaveURL(/\/s\/shared$/);
+  await expect(line).toBeVisible();
+  expect(await page.evaluate(() => JSON.stringify(history.state))).toBe(entry);
+  // Of this run's document only: the folder of the run before is open to bob again.
+  expect(await page.locator('body').innerText()).not.toMatch(new RegExp(`offer ${p}|private-${p}`, 'i'));
+
+  await post('auth/login', { name: 'alice', password: ALICE_PASSWORD });
+  await post('ops/admin_grant_remove', { ...bob, scope: 'space' });
+  await post('ops/admin_grant_remove', folder);
 });
 
 test('issue a token shown once', async ({ page }, info) => {
