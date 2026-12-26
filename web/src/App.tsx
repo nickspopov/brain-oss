@@ -135,7 +135,7 @@ export function App() {
 export function LegacyRedirect() {
   const { pathname, search, state } = useLocation();
   const to = redirectTarget(pathname, search);
-  // The state travels along (a screen that navigates to an old address may pass a notice, e.g. "Agent … created").
+  // The state travels along (a screen that navigates to an old address may pass a notice, e.g. "Agent created").
   return to ? <Navigate to={to} replace state={state} /> : <NotFound />;
 }
 
