@@ -6,6 +6,21 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-26
+
+A privacy fix in the web UI (contract 1.28 unchanged; no migration).
+
+### Changes by default
+
+- Web UI: the line shown after a delete, a move, a rename, or after creating a space, an agent or a person no longer names
+  the item ("The document is in the trash. You can restore it from there.").
+
+### Security
+
+- Web UI: that line was kept in the browser's history with the title, path or name in it. After a log out and a login as
+  someone else in the same tab, Back could show it to a person who may not see the document. The history now holds only a
+  code and at most a revision number, and entries left by earlier versions are not shown.
+
 ## [0.9.0] - 2026-12-25
 
 Space rules come from people who may set them, and arrive before the result (contract 1.28; one migration, one way).
@@ -533,7 +548,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/nickspopov/brain-oss/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/nickspopov/brain-oss/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/nickspopov/brain-oss/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/nickspopov/brain-oss/compare/v0.6.1...v0.7.0
