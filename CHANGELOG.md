@@ -6,6 +6,16 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-28
+
+A clearer hint (contract 1.29 unchanged; no migration).
+
+### Changes by default
+
+- Creating a document in a member's folder of a space with messages now points everyone who can write to that member to
+  `handoff_send`, whatever the role. Before, a Viewer was told to ask for `propose` and a Guest that the path is not
+  available. For everyone else the answer is as it was.
+
 ## [0.10.0] - 2026-12-28
 
 Mail goes by membership: one rule instead of document rights (contract 1.29; no migration).
@@ -590,7 +600,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.10.1...HEAD
+[0.10.1]: https://github.com/nickspopov/brain-oss/compare/v0.10.0...v0.10.1
 [0.10.0]: https://github.com/nickspopov/brain-oss/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/nickspopov/brain-oss/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/nickspopov/brain-oss/compare/v0.8.0...v0.9.0

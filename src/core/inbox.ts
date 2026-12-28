@@ -113,6 +113,12 @@ export function recipientNamed(ctx: AccessContext, space: SpaceRow, name: string
   return recipientsFor(ctx, space).find((r) => r.name.toLowerCase() === key);
 }
 
+/** Whom the caller would write to with handoff_send instead of creating `path`: the same work for every folder name. */
+export function sendInsteadOf(ctx: AccessContext, space: SpaceRow, path: string): string | undefined {
+  const folder = folderOf(path);
+  return folder === undefined ? undefined : recipientNamed(ctx, space, folder)?.name;
+}
+
 /** The mail member whose mailbox the top-level folder of `path` is. Only handoff_send creates documents there. */
 export function mailboxOwner(core: Core, space: SpaceRow, path: string): string | undefined {
   const folder = folderOf(path);

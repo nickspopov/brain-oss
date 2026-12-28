@@ -310,6 +310,37 @@ describe('only handoff_send puts something in a mailbox', () => {
     expect([await write(e.c, 'nobody/x.md'), (await upload('nobody/up.bin')).status]).toEqual(['ok', 200]);
   });
 
+  it('every role is pointed to handoff_send, not to a role it does not need; who cannot send learns nothing', async () => {
+    const a = member('ann', 'write');
+    member('ben', 'write');
+    const hidden = (await a.c.call<{ message: { path: string } }>('handoff_send', { to: 'ben', title: 'Hidden', body: 'x', space: 'desk' })).message.path;
+    const text = async (c: Client, path: string) => {
+      const r = await c.raw('write', { space: 'desk', path, content: 'x', message: 'm' });
+      return `${r.status} ${JSON.stringify(r.body)}`;
+    };
+    // `handoff` keeps the write tool listed for those who could not write anywhere else.
+    const viewers = [member('gus', 'guest'), member('vic', 'read'), member('pip', 'propose'), member('xeno', 'read', { external: true })];
+    for (const p of viewers) w.h.core.db.prepare("INSERT INTO grants (id, space_id, scope, subject_type, subject_id, role, granted_at) VALUES (?, ?, 'space', 'principal', ?, 'write', 1)").run(`w-${p.row.name}`, w.spaces.shared.id, p.row.id);
+    h.core.acl.version++;
+    for (const p of viewers) {
+      for (const path of ['ann/x.md', 'ANN/x.md', 'ben/x.md', hidden]) expect(await text(p.c, path), `${p.row.name} ${path}`).toMatch(/^400 .*Send a message with handoff_send\(to=/);
+      // An ordinary folder keeps the ordinary answer.
+      expect(await text(p.c, 'nobody/x.md'), p.row.name).not.toContain('handoff_send');
+    }
+    const vic = viewers[1]!;
+    expect(await text(vic.c, 'nobody/x.md')).toMatch(/this needs propose/);
+    // A message the Viewer sent itself: a change of an existing document, so its role is what matters.
+    const own = (await vic.c.call<{ message: { path: string } }>('handoff_send', { to: 'ann', title: 'Mine', body: 'x', space: 'desk' })).message.path;
+    expect(await text(vic.c, own)).toMatch(/this needs propose/);
+    // Denied ann's folder: as for a denied folder of anybody.
+    give(vic.row, 'none', { path: 'ann/' });
+    give(vic.row, 'none', { path: 'zed/' });
+    expect((await text(vic.c, 'ann/x.md')).replaceAll('ann', 'N')).toBe((await text(vic.c, 'zed/x.md')).replaceAll('zed', 'N'));
+    // Not a member at all, with write elsewhere.
+    const out = w.client('alice-helper');
+    expect((await text(out, 'ann/x.md')).replaceAll('ann', 'N')).toBe((await text(out, 'zed/x.md')).replaceAll('zed', 'N'));
+  });
+
   it('the refusal is the same whether the path is free or taken by a message the writer cannot see', async () => {
     const a = member('ann', 'write');
     member('ben', 'write');

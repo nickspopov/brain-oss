@@ -30,10 +30,11 @@ import {
   type DocAccess,
   type DocRefInput,
   type ProposalAccess,
+  isMailMember,
   isMailSend,
 } from './guard.js';
 import { isAgentCard, isInboxSpace } from './handoff.js';
-import { applyMessagePlan, getMessage, isResolved, mailboxOwner, planMessage, recipientNamed, statusOf } from './inbox.js';
+import { applyMessagePlan, getMessage, isResolved, mailboxOwner, planMessage, recipientNamed, sendInsteadOf, statusOf } from './inbox.js';
 import { newId } from './ids.js';
 import { normalizePath, pathKey, shownPath } from './paths.js';
 import { proposalOut, type ProposalOut } from './proposalview.js';
@@ -525,8 +526,27 @@ function refuseInMailbox(ctx: AccessContext, space: SpaceRow, path: string): voi
   if (isMailSend(ctx, space, pathKey(path))) return;
   const owner = mailboxOwner(ctx.core, space, path);
   if (owner === undefined) return;
-  const how = recipientNamed(ctx, space, owner) ? `is the mailbox of ${owner}. Send a message with handoff_send(to="${owner}", title, body), or use another folder.` : 'is reserved for messages; use another folder.';
-  throw invalidInput('path', `${space.slug}/${owner}/ ${how}`);
+  if (recipientNamed(ctx, space, owner)) throw useSend(space, owner);
+  throw invalidInput('path', `${space.slug}/${owner}/ is reserved for messages; use another folder.`);
+}
+
+const useSend = (space: SpaceRow, owner: string): OpError =>
+  invalidInput('path', `${space.slug}/${owner}/ is the mailbox of ${owner}. Send a message with handoff_send(to="${owner}", title, body), or use another folder.`);
+
+/**
+ * Before the document role is checked: someone who can send to the owner of this folder is pointed to handoff_send
+ * whatever its role (a Viewer would otherwise be told to ask for a role that does not help). Everyone else gets the
+ * ordinary answer, so nothing new is said about who is a member. An existing document the caller can read is left to the
+ * ordinary checks; a hidden one answers like a free path.
+ */
+function pointToSend(ctx: AccessContext, slug: string, path: string): void {
+  const space = ctx.snapshot.spaceBySlug.get(slug);
+  if (!space || !isMailMember(ctx, space) || isMailSend(ctx, space, pathKey(path))) return;
+  const owner = sendInsteadOf(ctx, space, path);
+  if (owner === undefined) return;
+  const found = getLiveDocViewByPathKey(ctx.core.db, space.id, pathKey(path));
+  if (found && atLeast(roleAt(ctx, space, found.path_key, found.id), 'read')) return;
+  throw useSend(space, owner);
 }
 
 /** `write`: create or replace the body, checking `expected_rev`. */
@@ -551,6 +571,7 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
   checkBypassFlag(ctx);
   return tx(ctx, () => {
     // 2. Guard and routing.
+    pointToSend(ctx, input.space, path);
     const target = requireWriteTarget(ctx, input.space, path, 'propose');
     if (!target.existing) refuseInMailbox(ctx, target.space, target.path);
     if (body.kind === 'text') checkSize(body.size, maxDocBytes(ctx, target.space));
@@ -971,6 +992,7 @@ export function proposeDocument(ctx: WriteContext, input: ProposeInput): { propo
   const body = textBody(normalizeText(input.content));
   checkBypassFlag(ctx);
   return tx(ctx, () => {
+    pointToSend(ctx, input.space, path);
     const target = requireWriteTarget(ctx, input.space, path, 'propose');
     if (!target.existing) refuseInMailbox(ctx, target.space, target.path);
     checkSize(body.size, maxDocBytes(ctx, target.space));
