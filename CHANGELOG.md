@@ -33,8 +33,8 @@ What behaves differently after the upgrade without anyone changing a setting.
   and two who can write to each other can ask each other for secrets. If someone should only read, use a space without
   messages.
 - Scripts that create mail with `write` need `handoff_send`.
-- `brain-admin migrate-spaces` is unchanged: it still refuses a merge into a project with review on, or with Viewers or
-  Proposers who have mail, although their mail would work there now.
+- `brain-admin migrate-spaces` names everyone who gets mail through the merge, also through a group. It still refuses a
+  project with review on, and members of the inbox who are only Viewers or Proposers of the project.
 
 ### Security
 
