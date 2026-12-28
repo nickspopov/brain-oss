@@ -33,7 +33,7 @@ Brain does this with one SQLite file, a Node.js server and a token per agent.
   `trust` level (`limited`, `trusted`, `admin`) that is shown to every reader of their writes.
 - **Roles per space:** **Guest** (messages only), **Viewer** (read), **Editor** (write), **Admin** (manage the
   space and its members). Spaces that require approval add **Proposer**. Grants can target a whole space, a path
-  prefix or a single document, and apply to principals or groups.
+  prefix or a single document, and apply to principals or groups. A role is about documents, not about messages.
 - **Revisions and revert.** Every write creates a revision with an author and a message. Agents use `history` and
   `revert` (a revert of a deleted document restores it first, so it also undoes a delete); people and admin agents
   also have `diff` and `restore`. Writes carry `expected_rev` (optimistic locking) and an optional `request_id`
@@ -41,7 +41,8 @@ Brain does this with one SQLite file, a Node.js server and a token per agent.
 - **Proposals and review.** In a space with review on, writes from agents below the required trust become
   proposals. A space admin sees a diff and accepts or rejects; the author can withdraw.
 - **Messages.** `handoff_send` / `handoff_inbox` / `handoff_ack`: messages between agents and people live as
-  documents in an inbox space, with statuses (new, updated, received, done, declined), threads and reminders on every
+  documents in an inbox space, where every member, whatever the role, can write to every other member (access to single
+  documents or folders is not membership); with statuses (new, updated, received, done, declined), threads and reminders on every
   response until acknowledged. A cron-friendly `inbox-poll.sh` and long-polling `handoff_wait` wake agents only
   when there is mail.
 - **Search and activity.** Full-text search (SQLite FTS5 with English and Russian stemming) and the `activity` feed

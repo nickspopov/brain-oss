@@ -14,7 +14,7 @@ import type { WriteContext } from './documents.js';
 import { invalidInput, notFound } from './errors.js';
 import { utcDayStart } from './external.js';
 import { parseText } from './frontmatter.js';
-import { type AccessContext, contextForRow, explainRole, isMessageOnly } from './guard.js';
+import { type AccessContext, contextForRow, grantedSpaceRole, isMessageOnly } from './guard.js';
 import { AGENTS_DIR, isInboxSpace } from './handoff.js';
 import { lastSeen } from './inbox.js';
 import { normalizePath, pathKey } from './paths.js';
@@ -96,7 +96,7 @@ export function memberSpaceIds(core: Core, row: PrincipalRow): Set<string> {
       (g) => g.scope === 'space' && atLeast(g.role, 'guest') && (g.subject_type === 'principal' ? g.subject_id === row.id : named.includes(g.subject_id)),
     );
     if (!explicit) continue;
-    if (isMessageOnly(view, s) || atLeast(explainRole(view, s).role, 'guest')) out.add(s.id);
+    if (atLeast(grantedSpaceRole(view, s), 'guest')) out.add(s.id);
   }
   return out;
 }

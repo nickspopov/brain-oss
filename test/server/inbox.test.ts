@@ -125,15 +125,16 @@ describe('send', () => {
   it('Letta → bob-agent: server path, sender from the token, status new; unknown recipient suggests a name and creates nothing', async () => {
     const day = new Date(h.clock.now()).toISOString().slice(0, 10);
     const s = await send(letta.rest, 'bob-agent', 'Shop weekly numbers', 'Post the numbers to the sheet.');
-    expect(s.message).toMatchObject({ from: 'alice-coder', to: 'bob-agent', status: 'new', rev: 1, space: 'handoff', path: `bob-agent/${day}-shop-weekly-numbers.md`, reply_to: null });
+    expect(s.message).toMatchObject({ from: 'alice-coder', to: 'bob-agent', status: 'new', rev: 1, space: 'handoff', path: expect.stringMatching(new RegExp(`^bob-agent/${day}-shop-weekly-numbers-[0-9a-f]{8}\\.md$`)), reply_to: null });
     expect(s.message.thread_id).toBe(s.message.id);
     expect(s.recipient_last_seen).toBeNull();
     const read = await bobAgent.rest.call<{ content: string; doc: { author: { name: string } } }>('read', { id: s.message.id });
     expect(read.content).toBe('# Shop weekly numbers\n\nPost the numbers to the sheet.\n');
     expect(read.doc.author.name).toBe('alice-coder');
-    // A second message with the same title gets its own path.
+    // A second message with the same title gets its own path, without counting.
     const again = await send(letta.rest, 'bob-agent', 'Shop weekly numbers', 'Again.');
-    expect(again.message.path).toBe(`bob-agent/${day}-shop-weekly-numbers-2.md`);
+    expect(again.message.path).toMatch(new RegExp(`^bob-agent/${day}-shop-weekly-numbers-[0-9a-f]{8}\\.md$`));
+    expect(again.message.path).not.toBe(s.message.path);
 
     const bad = await err(send(letta.rest, 'bob', 'X', 'y'));
     expect(bad.code).toBe('invalid_input');
@@ -144,7 +145,7 @@ describe('send', () => {
     expect(out.messages).toHaveLength(2);
   });
 
-  it('request_id makes a retry safe; secrets are refused; a sender without write cannot send', async () => {
+  it('request_id makes a retry safe; secrets are refused; a Viewer can send', async () => {
     const a = await send(letta.rest, 'bob-agent', 'Once', 'body', { request_id: 'req-inbox-0001' });
     const b = await send(letta.rest, 'bob-agent', 'Once', 'body', { request_id: 'req-inbox-0001' });
     expect(b.message.id).toBe(a.message.id);
@@ -153,7 +154,7 @@ describe('send', () => {
     expect(secret.code).toBe('secret_detected');
     const reader = agent('alice-reader', 'none');
     setGrant(h.core, { spaceId: w.spaces.handoff.id, scope: 'space', pathPrefix: null, docId: null, role: 'read', subjectType: 'principal', subjectId: h.core.db.prepare("SELECT id FROM principals WHERE name = 'alice-reader'").pluck().get() as string }, w.principals.alice.id);
-    expect((await err(send(reader.rest, 'bob-agent', 'X', 'y'))).code).toBe('forbidden');
+    expect((await send(reader.rest, 'bob-agent', 'X', 'y')).message).toMatchObject({ from: 'alice-reader', to: 'bob-agent', status: 'new' });
   });
 });
 
@@ -249,11 +250,12 @@ describe('the Letta → bob-agent scenario', () => {
     expect((await bobAgent.rest.call<Inbox>('handoff_inbox')).messages[0]!.status).toBe('updated');
   });
 
-  it('a plain write into handoff/<name>/ is a message too; the recipient own edit reopens it as well', async () => {
+  it('a plain write into handoff/<name>/ is refused with a pointer to handoff_send; the recipient own edit reopens a message as well', async () => {
     const l = await oriented(letta.token);
     const wr = await l.call('write', { space: 'handoff', path: 'bob-agent/setup-recipes.md', content: '# Setup recipes\n\nPlease.\n', message: 'for bobAgent' });
-    const id = (wr.out as unknown as WriteResult).doc!.id;
-    expect(wr.text.slice(1)).toEqual([`Registered as a message to bob-agent (id ${id}). Next time use handoff_send.`]);
+    expect(wr.r.isError).toBe(true);
+    expect(wr.text[0]).toContain('handoff/bob-agent/ is the mailbox of bob-agent. Send a message with handoff_send(to="bob-agent"');
+    const id = (await send(letta.rest, 'bob-agent', 'Setup recipes', 'Please.')).message.id;
     const inbox = await bobAgent.rest.call<Inbox>('handoff_inbox');
     expect(inbox.messages[0]).toMatchObject({ id, from: 'alice-coder', status: 'new' });
     await bobAgent.rest.call('handoff_ack', { id, expected_rev: 1, status: 'received' });
@@ -422,15 +424,14 @@ describe('recipient enumeration', () => {
     const c = await oriented(letta.token);
     const r = await c.call('write', { space: 'handoff', path: 'test-fz/a.md', content: '# A\n', expected_rev: 0, message: 'm' });
     expect(r.r.isError).toBeFalsy();
-    expect(r.text.join('\n')).not.toContain('is not an agent name');
-    expect(r.text.join('\n')).not.toContain('Registered as a message');
+    expect(r.text.join('\n')).not.toContain('nobody is told about it');
     const id = (r.out.doc as { id: string }).id;
     expect(h.core.db.prepare('SELECT COUNT(*) FROM handoff_messages WHERE doc_id = ?').pluck().get(id)).toBe(0);
     const near = await c.call('write', { space: 'handoff', path: 'test-f/a.md', content: '# A\n', expected_rev: 0, message: 'm' });
     expect(near.text.join('\n')).not.toContain('test-fz');
-    // A valid recipient's folder still registers.
-    const ok = await c.call('write', { space: 'handoff', path: 'bob-agent/a.md', content: '# A\n', expected_rev: 0, message: 'm' });
-    expect(ok.text.join('\n')).toContain('Registered as a message to bob-agent');
+    // The folder of someone it can write to is a mailbox.
+    const box = await c.call('write', { space: 'handoff', path: 'bob-agent/a.md', content: '# A\n', expected_rev: 0, message: 'm' });
+    expect(box.r.isError).toBe(true);
   });
 });
 
@@ -463,18 +464,20 @@ describe('export / import and migration', () => {
   });
 
   it('migration 0006 registers existing documents under handoff/<principal>/ as not received, sender = author of rev 1', async () => {
-    const d = await letta.rest.call<WriteResult>('write', { space: 'handoff', path: 'bob-agent/old.md', content: '# Old\n', message: 'm', ttl_days: 3 });
-    await bobAgent.rest.call('write', { space: 'handoff', path: 'bob-agent/old.md', content: '# Old 2\n', expected_rev: 1, message: 'm' });
+    // The document of a message, as a write by path left it before 0006 (its envelope is dropped below).
+    const old = (await send(letta.rest, 'bob-agent', 'Old', 'x')).message;
+    const d = { doc: { id: old.id } };
+    await bobAgent.rest.call('write', { space: 'handoff', path: old.path, content: '# Old 2\n', expected_rev: 1, message: 'm' });
     await letta.rest.call('write', { space: 'handoff', path: '_agents/alice-coder.md', content: '# Letta\n', message: 'card' });
     await letta.rest.call('write', { space: 'handoff', path: 'bobagent/misaddressed.md', content: '# Mis\n', message: 'm' });
     h.core.db.exec('DELETE FROM handoff_messages');
-    h.core.db.prepare('UPDATE documents SET expires_at = 1 WHERE id = ?').run(d.doc!.id);
+    h.core.db.prepare('UPDATE documents SET expires_at = 1 WHERE id = ?').run(d.doc.id);
     const sql = loadMigrations().find((m) => m.name === '0006_inbox.sql')!.sql;
     h.core.db.exec(sql.slice(sql.indexOf('INSERT INTO handoff_messages')));
     const rows = h.core.db.prepare('SELECT * FROM handoff_messages').all() as { doc_id: string; content_rev: number; received_rev: number | null }[];
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ doc_id: d.doc!.id, content_rev: 2, received_rev: null });
-    expect(expiresAt(d.doc!.id)).toBeNull();
+    expect(rows[0]).toMatchObject({ doc_id: d.doc.id, content_rev: 2, received_rev: null });
+    expect(expiresAt(d.doc.id)).toBeNull();
     expect((await bobAgent.rest.call<Inbox>('handoff_inbox')).messages[0]).toMatchObject({ from: 'alice-coder', status: 'new' });
   });
 });

@@ -8,7 +8,7 @@ import { bodyText } from '../../core/documents.js';
 import { feed } from '../../core/guard.js';
 import type { SpaceRow } from '../../core/types.js';
 import { EXTERNAL_TITLE_MAX, externalInfo } from '../../core/external.js';
-import { answeredFor, boxMessages, byStatus, guestSpacesOf, handoffRecipients, INBOX_SHOWN, inboxSpacesOf, isWaiting, messageOut } from '../../core/inbox.js';
+import { answeredFor, boxMessages, byStatus, guestSpacesOf, INBOX_SHOWN, isWaiting, mailSpacesOf, messageOut, recipientsFor } from '../../core/inbox.js';
 import { normalizePath } from '../../core/paths.js';
 import { guideText } from '../../core/orient.js';
 import { profileMissing } from '../../core/profiles.js';
@@ -185,7 +185,8 @@ export const startHereOp = defineOp({
       already = st.oriented && input.cursor === undefined;
       st.oriented = true;
     }
-    const inboxes = inboxSpacesOf(ctx);
+    const inboxes = mailSpacesOf(ctx);
+    const mailIn = new Set(inboxes.map((s) => s.id));
     const visible = visibleSpaces(ctx);
     const seen = [...visible];
     // A message-only member (Guest, external) never sees its inbox spaces as such; they are listed
@@ -206,7 +207,9 @@ export const startHereOp = defineOp({
     const home = homeSpaceOf(ctx);
     const rest = ctx.caller.via === 'rest';
     const spaces = page.map(({ space, role }) => {
-      const inbox = isInboxSpace(space) ? inboxFor(ctx, space) : undefined;
+      // Access to single documents or folders is not a mailbox; mail from an earlier membership is still shown.
+      const box = isInboxSpace(space) ? inboxFor(ctx, space) : undefined;
+      const inbox = box && (mailIn.has(space.id) || box.total > 0 || box.outbox.open > 0 || box.outbox.answered > 0) ? box : undefined;
       const rules = spaceRules(ctx, space);
       return {
         slug: space.slug,
@@ -277,7 +280,7 @@ function externalOrientation(ctx: OpContext, inboxes: readonly SpaceRow[]) {
     owner: info.owner_label,
     inboxes: inboxes.map((s) => ({
       space: s.slug,
-      recipients: handoffRecipients(ctx.core, s)
+      recipients: recipientsFor(ctx, s)
         .map((r) => r.name)
         .filter((n) => n !== ctx.principal.name),
     })),

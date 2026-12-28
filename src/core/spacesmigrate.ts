@@ -22,7 +22,7 @@ import { recordAudit } from './audit.js';
 import { ALL_AGENTS_GROUP } from './bootstrap.js';
 import type { Core } from './context.js';
 import { invalidInput, OpError } from './errors.js';
-import { contextForRow, isMessageOnly, isSpaceAdmin, isSuperadmin, roleAt, type AccessContext } from './guard.js';
+import { contextForRow, grantedSpaceRole, isMessageOnly, isSpaceAdmin, isSuperadmin, roleAt, type AccessContext } from './guard.js';
 import { AGENTS_DIR, isInboxSpace } from './handoff.js';
 import { newId } from './ids.js';
 import { isValidName } from './names.js';
@@ -57,9 +57,7 @@ export type MemberFlag =
   | 'gains_oversight'
   /** An inbox Admin who is not a project Admin: no longer reads other people's mail of this inbox (never promoted). */
   | 'loses_oversight'
-  /** Project member without a personal membership: cannot receive messages in the project (as before in the inbox). */
-  | 'not_a_recipient'
-  /** Project member with a personal membership who was not in the inbox: can be messaged in the project from now on. */
+  /** Project member, personally or through a group, who was not in the inbox: writes and is written to in the project from now on. */
   | 'becomes_recipient';
 
 export type MemberBlock =
@@ -175,7 +173,7 @@ function plan(core: Core, pair: SpacePair, opts: { acceptOversight: boolean }): 
   if (inbox.alias_of) throw invalidInput('pair', `${pair.inbox} is already an alias: it was migrated before.`);
   if (!isInboxSpace(inbox)) blocked.push(`${inbox.slug} is not a space with messages (the inbox setting is off).`);
   if (project.archived_at !== null) blocked.push(`${project.slug} is archived.`);
-  if (project.review_mode !== 'off') blocked.push(`${project.slug} has review on (${project.review_mode}): messages would need review. Turn review off first.`);
+  if (project.review_mode !== 'off') blocked.push(`${project.slug} has review on (${project.review_mode}): this tool merges only into projects without review.`);
 
   const snap = aclSnapshot(core);
   const inboxGrants = snap.grantsBySpace.get(inbox.id) ?? [];
@@ -273,10 +271,8 @@ function plan(core: Core, pair: SpacePair, opts: { acceptOversight: boolean }): 
         add = projectRole;
         flags.push('membership_made_explicit');
       }
-    } else if (personalProject && personalProject.role !== 'none') {
+    } else if (atLeast(grantedSpaceRole(ctx, project), 'guest')) {
       flags.push('becomes_recipient');
-    } else if (atLeast(projectRole, 'read')) {
-      flags.push('not_a_recipient');
     }
     const inboxAdmin = isSpaceAdmin(ctx, inbox);
     const othersMail = msgs.length > own;
@@ -285,8 +281,8 @@ function plan(core: Core, pair: SpacePair, opts: { acceptOversight: boolean }): 
       flags.push('gains_oversight');
       if (!opts.acceptOversight) blocks.push('oversight_not_accepted');
     }
-    // Everyone who can receive in the project afterwards has a mail folder there.
-    if (member || add !== null || flags.includes('becomes_recipient')) mailFolders.add(row.name.toLowerCase());
+    // Everyone who is a mail member of the project afterwards (core/guard `isMailMember`) has a mail folder there.
+    if (superadmin || member || add !== null || atLeast(grantedSpaceRole(ctx, project), 'guest')) mailFolders.add(row.name.toLowerCase());
     const mailBefore = msgs.filter((m) => atLeast(roleAt(ctx, inbox, m.path_key, m.doc_id), 'read')).length;
     const mailAfter = superadmin || after === 'admin' ? msgs.length : after === 'none' && !member ? 0 : own;
     members.push({
@@ -348,9 +344,9 @@ function blockText(b: MemberBlock): string {
     case 'project_deny':
       return 'has a personal "none" on the project';
     case 'project_propose':
-      return 'is a Proposer of the project; its messages would need review';
+      return 'is a Proposer of the project; this tool does not merge that case';
     case 'loses_send':
-      return 'can send in the inbox but is only a Viewer of the project; it could no longer send';
+      return 'can write in the inbox but is only a Viewer of the project; this tool does not merge that case';
     case 'inbox_custom_grant':
       return 'folder, document, group, propose or none grant in the inbox space';
     case 'oversight_not_accepted':

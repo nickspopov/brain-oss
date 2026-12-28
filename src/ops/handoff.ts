@@ -1,6 +1,6 @@
 // Handoff notes after a call. Never block the call.
 // - Address check: write/move creating a document under a folder that looks like a mistyped agent name.
-// - Message notes: a plain write that became a message; an edit that reopens a received message.
+// - Message notes: an edit that reopens a received message.
 // - Hints: while the caller has messages not received at their current content, every other result carries one
 //   line (MCP); unseen answers get a line once per session and again when they change. REST has no session: its
 //   `handoff` field carries both on every result.
@@ -17,7 +17,6 @@ interface Committed {
 
 const BODY_OPS = new Set(['write', 'edit', 'revert']);
 
-export const registeredNote = (to: string, id: string): string => `Registered as a message to ${to} (id ${id}). Next time use handoff_send.`;
 export const reopenNote = (to: string, rev: number): string =>
   `Note: ${to} already received rev ${rev}; this reopens it. For a new request use handoff_send with reply_to.`;
 
@@ -35,10 +34,7 @@ export function handoffNotes(ctx: OpContext, op: AnyOp, input: unknown, result: 
   }
   if (typeof d.id === 'string' && BODY_OPS.has(op.name)) {
     const m = getMessage(ctx.core.db, d.id);
-    if (m && created) {
-      const v = visibleMessage(ctx, d.id);
-      if (v) notes.push(registeredNote(v.recipient_name, d.id));
-    } else if (m && m.content_rev === d.rev && m.received_rev !== null && m.received_rev < m.content_rev) {
+    if (m && m.content_rev === d.rev && m.received_rev !== null && m.received_rev < m.content_rev) {
       const v = visibleMessage(ctx, d.id);
       if (v) notes.push(reopenNote(v.recipient_name, m.received_rev));
     }

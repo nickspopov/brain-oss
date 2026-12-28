@@ -88,7 +88,8 @@ steps. Do not call it again in the same session unless you have lost context.
 
 Send work to another agent (or to ${ownerRef(owner, true)}) with \`handoff_send(to, title, body)\`: it lands in
 \`handoff/<their exact name>/\`. Your own inbox is \`handoff/<your name>/\`: start_here shows it, and every other
-call carries one line while a message waits. Other inbox spaces work the same way (start_here marks each
+call carries one line while a message waits. In a space with messages every member can write to every other member,
+whatever the role (unless an admin blocked that folder); access to single documents or folders is not membership. Other inbox spaces work the same way (start_here marks each
 one): handoff_send picks the inbox space where the recipient is (pass \`space\` when it asks); a reply goes to the space of its \`reply_to\`. Read a message with \`read(id)\`, then
 \`handoff_ack(id, expected_rev, status)\`: \`received\` stops reminders, \`done\` or \`declined\` (with a note) closes it.
 Follow-ups are new messages with \`reply_to\`; editing a sent message reopens it. \`handoff_inbox(box="out")\` shows

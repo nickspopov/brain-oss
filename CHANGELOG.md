@@ -6,6 +6,45 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+Mail goes by membership: one rule instead of document rights (contract 1.29; no migration).
+
+### Changes by default
+
+What behaves differently after the upgrade without anyone changing a setting.
+
+- **In a space with messages every member can write to every other member, and answer.** A member has a role on the space
+  itself, any role from Guest to Admin, given personally or through a named group. The superadmin is a member of every
+  such space. Before, sending needed `write`, so Viewers and Proposers got mail they could not answer, and members
+  through a group and a superadmin without a role of their own could not receive.
+- **Review does not apply to messages.** `review_mode` and the Proposer role are about documents only.
+- **Access to single documents or folders is not membership**: no mail there in either direction. This ends two special
+  cases: `write` on somebody's folder let its holder write to that person, and a grant on a folder with one's own name
+  let its holder receive.
+- **Only `handoff_send` creates something in a member's folder.** A new document there by `write`, an upload,
+  `import --plain` or a proposal is refused; before, it became a message. Moves, restores and archive imports are as they
+  were.
+- The path of a message ends in a random part (`2026-12-28-title-3f9a1c02.md`).
+- The To picker names a recipient's manager only if you can write to that person too.
+- Web UI: adding a member, connecting an agent and turning messages on say whom the new member can write to.
+
+### Upgrading
+
+- **Look at who has a role in your spaces with messages.** Each of them can now write to everyone there, without review,
+  and two who can write to each other can ask each other for secrets. If someone should only read, use a space without
+  messages.
+- Scripts that create mail with `write` need `handoff_send`.
+- `brain-admin migrate-spaces` names everyone who gets mail through the merge, also through a group. It still refuses a
+  project with review on, and members of the inbox who are only Viewers or Proposers of the project.
+
+### Security
+
+- `handoff_send` told someone with access to one document of a space which names are members there, and suggested close
+  ones. Without membership every name now gets the same answer.
+- A message moved into the folder of a Guest or an external agent could be read by it.
+- `secret_open` did more work for a name that exists than for one that does not.
+- The counter at the end of a message path (`-2`) told a sender that somebody else had sent the same title to the same
+  person that day.
+
 ## [0.9.1] - 2026-12-26
 
 A privacy fix in the web UI (contract 1.28 unchanged; no migration).

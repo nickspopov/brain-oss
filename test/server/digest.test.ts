@@ -342,9 +342,8 @@ describe('mail events', () => {
 
   it('sender twin: mailbot sending to bob is a kindless actor, and turning it into a person changes no byte of bob’s digest', async () => {
     const t0 = h.clock.now();
-    // mailbot may now write into bob's folder, so 1.20 lets it send to bob.
-    u.grant('handoff', 'mailbot', 'write', { path: 'bob/' });
-    const sent = await send('mailbot', 'bob', 'Report from mailbot');
+    // mailbot sends as a Guest and is no member afterwards: bob sees its mail, not its profile.
+    const sent = await u.asGuest('mailbot', () => send('mailbot', 'bob', 'Report from mailbot'));
     const window = { since: t0 - 1, until: t0 + 60 * MIN };
     const calls = [{}, { author: 'mailbot' }, { kinds: ['mail'] }, { per_actor: 1 }, { author: 'bob', kinds: ['mail'] }];
     const snap = async () => Promise.all(calls.map(async (c) => masked((await rawDg('bob', { ...window, ...c })).body)));

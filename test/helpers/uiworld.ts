@@ -5,11 +5,12 @@
 //
 // Who / what (§9.4): bob (main caller), gammabot (hidden identity), ext-carol (external agent, Guest on handoff),
 // erin (pure Guest human), dora (mixed Guest: Guest on handoff, read on recipes, write on studio), studio (second
-// inbox space), pathbot (sendable twin, no public profile), mailbot (digest-only twin, mail with bob), olga (delegated
+// inbox space), pathbot (folder access only: no mail), mailbot (digest-only twin: mail with bob from an earlier membership,
+// now folder access only, so no public profile), olga (delegated
 // admin, overseer of proj-alpha with a narrower deny), ops-admin (admin-capable agent without document read),
 // bob-helper (bob's own agent), old-space (archived during a test), old-indexer (disabled), and the partial threads.
 import { randomBytes } from 'node:crypto';
-import { setGrant } from '../../src/core/grants.js';
+import { removeGrant, setGrant } from '../../src/core/grants.js';
 import { createPrincipal, setDisabled } from '../../src/core/principals.js';
 import { createSpace, findSpace, setArchived } from '../../src/core/spaces.js';
 import { issueToken } from '../../src/core/tokens.js';
@@ -118,6 +119,8 @@ export interface UiWorld {
   /** UI client: logs the human in (`/api/v1/auth/login`) and calls ops with the session cookie, as web/ does. */
   session(name: 'alice' | UiHuman): Promise<SessionClient>;
   grant(space: UiSpace, principal: UiName, role: Role, target?: { path?: string; docId?: string }): void;
+  /** Runs `fn` while `who` is a Guest of handoff, then ends that membership. */
+  asGuest<T>(who: UiName, fn: () => Promise<T>): Promise<T>;
   /** Archives old-space (by alice). */
   archiveOldSpace(): void;
   /**
@@ -336,9 +339,17 @@ export async function buildUiWorld(h: Harness, opts: UiWorldOptions = {}): Promi
   const carolToBob = await send('ext-carol', 'bob', 'Question from Carol');
   const indexerToBob = await send('old-indexer', 'bob', 'Index rebuilt');
   const oldSpaceToBob = await send('alice-helper', 'bob', 'Old space handover', { space: 'old-space' });
-  // mailbot holds only `write` on handoff/mailbot/, so 1.20 lets it receive but not send (a send writes into the
-  // recipient's folder): the exchange is bob's message and mailbot's answer (ack done with a note).
-  const bobToMailbot = await send('bob', 'mailbot', 'Report request for mailbot');
+  // mailbot is a member only while mail is exchanged; what stays is its own folder, where it reads that mail. bob then has
+  // mail with someone whose profile he cannot see.
+  const asGuest = async <T,>(who: UiName, fn: () => Promise<T>): Promise<T> => {
+    grant('handoff', who, 'guest');
+    try {
+      return await fn();
+    } finally {
+      removeGrant(core, { spaceId: spaces.handoff.id, scope: 'space', subjectType: 'principal', subjectId: principals[who].id });
+    }
+  };
+  const bobToMailbot = await asGuest('mailbot', () => send('bob', 'mailbot', 'Report request for mailbot'));
   await client('mailbot').call('handoff_ack', { id: bobToMailbot.id, expected_rev: bobToMailbot.rev, status: 'done', note: 'Report filed.' });
 
   // dora: > 50 sent in handoff (to bob and alphabot); two older ones declined, by the recipient and by alice.
@@ -412,6 +423,7 @@ export async function buildUiWorld(h: Harness, opts: UiWorldOptions = {}): Promi
       studioLinkTarget: undefined as unknown as WMsg,
     },
     client,
+    asGuest,
     session: (name) => sessionLogin(h, name, name === 'alice' ? ALICE_PASSWORD : uiPassword(name)),
     grant,
     archiveOldSpace() {

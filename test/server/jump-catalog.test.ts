@@ -328,19 +328,24 @@ describe('jump', () => {
     const out = await client('bob').call<JumpOut>('jump', { query: 'bot', limit: 10 });
     for (const p of out.people) expect(Object.keys(p).every((k) => ['name', 'display_name', 'kind', 'external'].includes(k))).toBe(true);
     expect(JSON.stringify(out)).not.toContain('trust');
-    // A sendable agent with no shared membership (a path grant only) has no public profile: no kind.
+    // Someone bob can write to without a shared membership has no public profile, so no kind: the superadmin, once it has
+    // no grant of its own where bob is. Folder access alone does not even make a recipient.
     principal('pathbot', 'agent');
     setGrant(h.core, { spaceId: w.spaces.handoff.id, scope: 'path', pathPrefix: 'pathbot/', docId: null, role: 'write', subjectType: 'principal', subjectId: ids.pathbot! }, w.principals.alice.id);
+    h.core.db.prepare('DELETE FROM grants WHERE subject_id = ?').run(w.principals.alice.id);
+    h.core.acl.version++;
     const recipients = (await client('bob').call<{ recipients: { name: string; external?: boolean }[] }>('handoff_recipients', {})).recipients;
     const recips = recipients.map((r) => r.name);
     // Both actors must be sendable, or the checks below would pass on an empty list.
-    expect(recips).toContain('pathbot');
+    expect(recips).toContain('alice');
+    expect(recips).not.toContain('pathbot');
     expect(recips).toContain('ext-carol');
-    // The independent outcome first: profile_get gives bob no profile of pathbot, so jump must carry no kind.
-    const pathbotProfile = await client('bob').raw('profile_get', { name: 'pathbot' });
-    expect(pathbotProfile.body).toMatchObject({ ok: false, error: { code: 'not_found' } });
-    const pathbot = (await client('bob').call<JumpOut>('jump', { query: 'pathbot' })).people;
-    expect(pathbot).toEqual([{ name: 'pathbot', display_name: 'pathbot', external: false }]);
+    // The independent outcome first: profile_get gives bob no profile of alice, so jump must carry no kind.
+    const aliceProfile = await client('bob').raw('profile_get', { name: 'alice' });
+    expect(aliceProfile.body).toMatchObject({ ok: false, error: { code: 'not_found' } });
+    const found = (await client('bob').call<JumpOut>('jump', { query: 'alice' })).people.filter((p) => p.name === 'alice');
+    expect(found).toEqual([{ name: 'alice', display_name: 'Alice', external: false }]);
+    expect((await client('bob').call<JumpOut>('jump', { query: 'pathbot' })).people).toEqual([]);
     // Positive control: betabot shares a space with bob, profile_get answers, and jump carries its kind.
     expect((await client('bob').raw('profile_get', { name: 'betabot' })).body).toMatchObject({ ok: true });
     const betabot = (await client('bob').call<JumpOut>('jump', { query: 'betabot' })).people;

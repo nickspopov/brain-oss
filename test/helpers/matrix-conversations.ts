@@ -98,10 +98,10 @@ export function conversationsMatrix() {
     u = await buildUiWorld(h);
     bob = await u.session('bob');
 
-    // dora's plain-document target: committed under her handoff folder, then its envelope row removed (as if written
-    // before dora was a recipient) — readable by her by id, never listable.
-    fx.report = await write('alice', 'handoff', 'dora/report.md', '# Dora report\n\nNo envelope.\n');
-    h.core.db.prepare('DELETE FROM handoff_messages WHERE doc_id = ?').run(fx.report);
+    // dora's plain-document target: moved into her handoff folder (a new one cannot be created there) — readable by her
+    // by id, never listable.
+    fx.report = await write('alice', 'handoff', 'drafts/report.md', '# Dora report\n\nNo envelope.\n');
+    await u.client('alice').call('move', { id: fx.report, to_path: 'dora/report.md', message: 'for dora' });
     fx.recipes = [await write('alice', 'recipes', 'w3/one.md', '# Recipe one\n'), await write('alice', 'recipes', 'w3/two.md', '# Recipe two\n'), await write('alice', 'recipes', 'w3/three.md', '# Recipe three\n')];
     const [r1, r2, r3] = fx.recipes.map((id) => ({ kind: 'doc', id }));
     const a = await send('alice', { to: 'dora', title: 'With report', space: 'studio', related_to: [{ kind: 'doc', id: fx.report }, r1, r2] });

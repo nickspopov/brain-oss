@@ -11,6 +11,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setGrant } from '../../src/core/grants.js';
+import { addGroupMember, createGroup } from '../../src/core/groups.js';
 import { applySpacesMigration, parsePair, previewSpacesMigration, renderSpacesMigration, type SpacePair } from '../../src/core/spacesmigrate.js';
 import type { SpaceRow } from '../../src/store/types.js';
 import type { ChangesResult, SearchResult } from '../helpers/api.js';
@@ -250,6 +251,29 @@ describe('migrate-spaces preview', () => {
     expect(() => previewSpacesMigration(h.core, [PAIR, { project: 'proj-beta', inbox: 'proj-alpha-inbox' }])).toThrow(/more than one pair/);
     expect(() => previewSpacesMigration(h.core, [{ project: 'proj-alpha', inbox: 'proj-alpha' }])).toThrow(/two different spaces/);
     expect(previewSpacesMigration(h.core, [{ project: 'proj-beta', inbox: 'shared' }]).pairs[0]!.blocked[0]).toContain('shared is not a space with messages');
+  });
+
+  it('who gets mail through a group, and the superadmin, are named, and documents in their folders block the pair', async () => {
+    const s = await setup();
+    const by = w.principals.alice.id;
+    const crew = createGroup(h.core, 'crew', '', by);
+    addGroupMember(h.core, crew.id, w.principals.betabot.id, by);
+    setGrant(h.core, { spaceId: space('proj-alpha').id, scope: 'space', role: 'read', subjectType: 'group', subjectId: crew.id }, by);
+    h.core.db.prepare('DELETE FROM grants WHERE subject_id = ?').run(by);
+    h.core.acl.version++;
+    const preview = () => previewSpacesMigration(h.core, [PAIR], { acceptOversight: true }).pairs[0]!;
+    expect(preview().ok).toBe(true);
+    expect(preview().members.find((m) => m.name === 'betabot')!.flags).toEqual(['becomes_recipient']);
+    expect(preview().mail_folders).toEqual(expect.arrayContaining(['alice', 'betabot']));
+    for (const name of ['betabot', 'alice']) {
+      const doc = await s.alphabot.call<{ doc: { id: string } }>('write', { space: 'proj-alpha', path: `${name}/notes.md`, content: '# N\n', message: 'm' });
+      expect(preview().blocked.join(' '), name).toContain(`proj-alpha/${name}/ holds 1 project document(s)`);
+      await s.alphabot.call('delete', { id: doc.doc.id, expected_rev: 1 });
+    }
+    // The preview is what happens: after the merge they write to each other.
+    applySpacesMigration(h.core, [PAIR], { acceptOversight: true, actorId: by, via: 'cli' });
+    const offered = (await s.alphabot.call<{ recipients: { name: string; spaces: string[] }[] }>('handoff_recipients', {})).recipients;
+    for (const name of ['betabot', 'alice']) expect(offered.find((r) => r.name === name)?.spaces, name).toContain('proj-alpha');
   });
 
   it('admin_spaces_preview: the same dry run for admins; invisible to others', async () => {

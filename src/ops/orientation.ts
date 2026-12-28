@@ -6,7 +6,7 @@ import { bodyText } from '../core/documents.js';
 import { homeSpaceOf } from '../core/homespace.js';
 import { readableDocsFilter, visibleDocsIn, visibleSpaces, type AccessContext } from '../core/guard.js';
 import type { DocAtRev } from '../core/orient.js';
-import { answeredFor, inboxSpacesOf, waitingFor } from '../core/inbox.js';
+import { answeredFor, mailSpacesOf, waitingFor } from '../core/inbox.js';
 import { isInForce, type RulesInForce, type SpaceRules } from '../core/rules.js';
 import type { SpaceRow } from '../core/types.js';
 import { ownerRef } from './owner.js';
@@ -106,9 +106,10 @@ export function orientationText(ctx: AccessContext, opts: { owner: string | null
   const tail: string[] = [];
   tail.push('Rules:', ...START_HERE_RULES.map((r, i) => `${i + 1}. ${r}`));
   tail.push(RULES_ATTACHED, SECRETS_LINE);
-  if (inboxSpacesOf(ctx).length > 0) {
+  const [waiting, answered] = [waitingFor(ctx).length, answeredFor(ctx).length];
+  if (mailSpacesOf(ctx).length > 0 || waiting > 0 || answered > 0) {
     tail.push(
-      `Mail: ${waitingFor(ctx).length} waiting, ${answeredFor(ctx).length} answered. Tool results announce new mail; to wait for mail ` +
+      `Mail: ${waiting} waiting, ${answered} answered. Tool results announce new mail; to wait for mail ` +
         'use handoff_wait(minutes=30), never a loop of tool calls.',
     );
   }

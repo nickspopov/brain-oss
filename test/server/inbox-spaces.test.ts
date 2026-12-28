@@ -242,7 +242,7 @@ describe('a project inbox space', () => {
     const day = new Date(h.clock.now()).toISOString().slice(0, 10);
     // friend can write only to alpha-handoff: that is the default.
     const s = await send(friend.rest, 'pine', 'Hello');
-    expect(s.message).toMatchObject({ space: 'alpha-handoff', path: `pine/${day}-hello.md`, from: 'friend', to: 'pine', status: 'new' });
+    expect(s.message).toMatchObject({ space: 'alpha-handoff', path: expect.stringMatching(new RegExp(`^pine/${day}-hello-[0-9a-f]{8}\\.md$`)), from: 'friend', to: 'pine', status: 'new' });
 
     const f = await oriented(alpha.token);
     const sh = f.start.structuredContent as { spaces: { slug: string; inbox?: { path: string; waiting: number; docs: { id: string }[] } }[] };
@@ -256,7 +256,7 @@ describe('a project inbox space', () => {
     await alpha.rest.call('handoff_ack', { id: s.message.id, expected_rev: 1, status: 'done' });
     // The reply goes to the space of reply_to without naming it.
     const r = await send(alpha.rest, 'friend', 'Re: Hello', { reply_to: s.message.id });
-    expect(r.message).toMatchObject({ space: 'alpha-handoff', path: `friend/${day}-re-hello.md`, thread_id: s.message.id, reply_to: s.message.id });
+    expect(r.message).toMatchObject({ space: 'alpha-handoff', path: expect.stringMatching(new RegExp(`^friend/${day}-re-hello-[0-9a-f]{8}\\.md$`)), thread_id: s.message.id, reply_to: s.message.id });
     const fr = await oriented(friend.token);
     expect(lineOf((await fr.call('whoami')).text, 'Outbox:')).toBe('Outbox: 1 answered — "Hello" done by pine in alpha-handoff. Call handoff_inbox(box="out").');
   });
@@ -300,13 +300,14 @@ describe('a project inbox space', () => {
     expect((await none.rest.raw('handoff_send', { to: 'pine', title: 'X', body: 'b' })).text).toBe((await none.rest.raw('no_such_operation', {})).text);
   });
 
-  it('plain write registers; legacy agent cards there never expire; onboarding asks for the profile; TTL rules as in handoff', async () => {
+  it('a plain write into a mailbox is refused; legacy agent cards there never expire; onboarding asks for the profile; TTL rules as in handoff', async () => {
     const f = await oriented(friend.token);
     const sh = f.start.structuredContent as { onboarding: { pending: boolean; op?: string } };
     expect(sh.onboarding).toEqual({ pending: true, op: 'profile_update' });
     const card = await friend.rest.call<{ doc: { id: string } }>('write', { space: 'alpha-handoff', path: '_agents/friend.md', content: '# Friend\n', message: 'card', ttl_days: 2 });
     expect(expiresAt(card.doc.id)).toBeNull();
-    const plain = await friend.rest.call<{ doc: { id: string } }>('write', { space: 'alpha-handoff', path: 'pine/plain.md', content: '# Plain\n', message: 'm' });
+    expect((await err(friend.rest.call('write', { space: 'alpha-handoff', path: 'pine/plain.md', content: '# Plain\n', message: 'm' }))).message).toContain('handoff_send(to="pine"');
+    const plain = { doc: (await send(friend.rest, 'pine', 'Plain')).message };
     expect((await alpha.rest.call<Inbox>('handoff_inbox')).messages.map((m) => m.id)).toEqual([plain.doc.id]);
     expect(expiresAt(plain.doc.id)).toBeNull();
     h.clock.advanceDays(15);
