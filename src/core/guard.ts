@@ -107,9 +107,9 @@ export function mailFolderOpen(ctx: AccessContext, space: SpaceRow, name: string
   return atLeast(baseResolution(ctx, space, `${name.toLowerCase()}/`).role, 'guest');
 }
 
-/** The role the caller's grants give on the space itself (or a path in it), before the message-only and mail rules. */
-export function grantedSpaceRole(ctx: AccessContext, space: SpaceRow, pathKey?: string): Role {
-  return baseResolution(ctx, space, pathKey).role;
+/** The role the caller's grants give on the space itself, before the message-only rule of a space with messages. */
+export function grantedSpaceRole(ctx: AccessContext, space: SpaceRow): Role {
+  return baseResolution(ctx, space).role;
 }
 
 const MAIL_SEND = { role: 'write', level: 'path', decisive: [], personal: false } as const satisfies Resolution<GrantRow>;

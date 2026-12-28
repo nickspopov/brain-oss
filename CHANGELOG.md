@@ -25,9 +25,6 @@ What behaves differently after the upgrade without anyone changing a setting.
   were.
 - The path of a message ends in a random part (`2026-12-28-title-3f9a1c02.md`).
 - The To picker names a recipient's manager only if you can write to that person too.
-- `brain-admin migrate-spaces` no longer blocks on Viewers, Proposers or review in the project, and no longer turns a
-  role that comes from a group into a personal one. It does block when a
-  member would lose its own mail, or access to single folders or documents, through the merge.
 - Web UI: adding a member, connecting an agent and turning messages on say whom the new member can write to.
 
 ### Upgrading
@@ -36,6 +33,8 @@ What behaves differently after the upgrade without anyone changing a setting.
   and two who can write to each other can ask each other for secrets. If someone should only read, use a space without
   messages.
 - Scripts that create mail with `write` need `handoff_send`.
+- `brain-admin migrate-spaces` is unchanged: it still refuses a merge into a project with review on, or with Viewers or
+  Proposers who have mail, although their mail would work there now.
 
 ### Security
 

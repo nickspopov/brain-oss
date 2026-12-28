@@ -22,7 +22,7 @@ import { recordAudit } from './audit.js';
 import { ALL_AGENTS_GROUP } from './bootstrap.js';
 import type { Core } from './context.js';
 import { invalidInput, OpError } from './errors.js';
-import { contextForRow, grantedSpaceRole, isMessageOnly, isSpaceAdmin, isSuperadmin, roleAt, type AccessContext } from './guard.js';
+import { contextForRow, isMessageOnly, isSpaceAdmin, isSuperadmin, roleAt, type AccessContext } from './guard.js';
 import { AGENTS_DIR, isInboxSpace } from './handoff.js';
 import { newId } from './ids.js';
 import { isValidName } from './names.js';
@@ -51,13 +51,15 @@ export type MemberFlag =
   | 'external'
   /** Becomes Guest of the project: messages only, no documents (an inbox-only member). */
   | 'becomes_guest'
-  /** The superadmin's personal membership of the inbox is kept as one in the project. */
+  /** Keeps its project role; a personal membership is added at that role so it stays a recipient (its role came from a group). */
   | 'membership_made_explicit'
   /** A project Admin who will read other people's historic mail of the inbox space (needs --accept-oversight). */
   | 'gains_oversight'
   /** An inbox Admin who is not a project Admin: no longer reads other people's mail of this inbox (never promoted). */
   | 'loses_oversight'
-  /** Project member (a role on the project itself, personal or through a group) who was not in the inbox: writes and is written to in the project from now on. */
+  /** Project member without a personal membership: cannot receive messages in the project (as before in the inbox). */
+  | 'not_a_recipient'
+  /** Project member with a personal membership who was not in the inbox: can be messaged in the project from now on. */
   | 'becomes_recipient';
 
 export type MemberBlock =
@@ -65,10 +67,10 @@ export type MemberBlock =
   | 'external_loses_documents'
   /** Inbox member with a personal `none` on the project. */
   | 'project_deny'
-  /** Inbox-only member with access to single folders or documents of the project: becoming its Guest would hide them. */
-  | 'narrow_access_hidden'
-  /** A folder of the project is closed to an inbox member whose messages would lie there. */
-  | 'project_folder_deny'
+  /** Inbox member whose project role is Proposer: a message would need review. */
+  | 'project_propose'
+  /** Inbox member who could send there but is only a Viewer of the project. */
+  | 'loses_send'
   /** Folder, document, group, propose or none grants in the inbox space: no simple mapping. */
   | 'inbox_custom_grant'
   /** gains_oversight without --accept-oversight. */
@@ -173,6 +175,7 @@ function plan(core: Core, pair: SpacePair, opts: { acceptOversight: boolean }): 
   if (inbox.alias_of) throw invalidInput('pair', `${pair.inbox} is already an alias: it was migrated before.`);
   if (!isInboxSpace(inbox)) blocked.push(`${inbox.slug} is not a space with messages (the inbox setting is off).`);
   if (project.archived_at !== null) blocked.push(`${project.slug} is archived.`);
+  if (project.review_mode !== 'off') blocked.push(`${project.slug} has review on (${project.review_mode}): messages would need review. Turn review off first.`);
 
   const snap = aclSnapshot(core);
   const inboxGrants = snap.grantsBySpace.get(inbox.id) ?? [];
@@ -234,9 +237,6 @@ function plan(core: Core, pair: SpacePair, opts: { acceptOversight: boolean }): 
     const inboxSpaceRole = roleAt(ctx, inbox);
     const inboxRole: LadderRole = isMessageOnly(ctx, inbox) ? (member ? 'guest' : 'none') : LADDER[inboxSpaceRole];
     const projectRole = roleAt(ctx, project);
-    // Its role on the project itself, also where the message-only rule already hides documents (messages on, external).
-    const projectGranted = grantedSpaceRole(ctx, project);
-    const narrow = projectMine.some((g) => g.scope !== 'space' && atLeast(g.role, 'read'));
     const flags: MemberFlag[] = [];
     const blocks: MemberBlock[] = [];
     let after: LadderRole = LADDER[projectRole];
@@ -253,40 +253,30 @@ function plan(core: Core, pair: SpacePair, opts: { acceptOversight: boolean }): 
         add = 'admin';
         flags.push('membership_made_explicit');
       }
-    } else if (member && personalProject?.role === 'none') {
-      // The deny wins after the merge as well, for an external too.
-      if (external) flags.push('external');
-      blocks.push('project_deny');
-      after = 'none';
     } else if (external) {
       flags.push('external');
-      if (atLeast(projectRole, 'read') || (narrow && !isInboxSpace(project))) blocks.push('external_loses_documents');
-      if (member && !atLeast(projectGranted, 'guest')) {
+      if (atLeast(projectRole, 'read')) blocks.push('external_loses_documents');
+      if (member && !personalProject) {
         add = 'guest';
         flags.push('becomes_guest');
       }
-      after = member || atLeast(projectGranted, 'guest') ? 'guest' : 'none';
+      after = member || personalProject ? 'guest' : 'none';
     } else if (member) {
-      // A role in the project, through a group too, is a mail membership there: nothing to add, so it still ends with the group.
-      if (!atLeast(projectGranted, 'guest')) {
-        // A Guest reads no documents: the membership would hide the folders and documents it can read there now.
-        if (narrow) blocks.push('narrow_access_hidden');
+      if (personalProject?.role === 'none') blocks.push('project_deny');
+      else if (!atLeast(projectRole, 'read')) {
         add = 'guest';
         after = 'guest';
         flags.push('becomes_guest');
+      } else if (projectRole === 'propose') blocks.push('project_propose');
+      else if (projectRole === 'read' && atLeast(inboxSpaceRole, 'write')) blocks.push('loses_send');
+      else if (!personalProject) {
+        add = projectRole;
+        flags.push('membership_made_explicit');
       }
-    } else if (atLeast(projectGranted, 'guest')) {
+    } else if (personalProject && personalProject.role !== 'none') {
       flags.push('becomes_recipient');
-    }
-    // A folder of the project closed to it would hide its own messages there (mail can lie outside `<name>/`).
-    if (!superadmin && own > 0 && !blocks.includes('project_deny')) {
-      const closed = msgs.some(
-        (m) =>
-          (m.sender_id === row.id || m.recipient_id === row.id) &&
-          projectMine.some((g) => g.scope === 'path' && g.path_prefix !== null && m.path_key.startsWith(g.path_prefix)) &&
-          grantedSpaceRole(ctx, project, m.path_key) === 'none',
-      );
-      if (closed) blocks.push('project_folder_deny');
+    } else if (atLeast(projectRole, 'read')) {
+      flags.push('not_a_recipient');
     }
     const inboxAdmin = isSpaceAdmin(ctx, inbox);
     const othersMail = msgs.length > own;
@@ -295,8 +285,8 @@ function plan(core: Core, pair: SpacePair, opts: { acceptOversight: boolean }): 
       flags.push('gains_oversight');
       if (!opts.acceptOversight) blocks.push('oversight_not_accepted');
     }
-    // Everyone who is a mail member of the project afterwards has a mail folder there (the superadmin always is).
-    if (superadmin || member || add !== null || flags.includes('becomes_recipient')) mailFolders.add(row.name.toLowerCase());
+    // Everyone who can receive in the project afterwards has a mail folder there.
+    if (member || add !== null || flags.includes('becomes_recipient')) mailFolders.add(row.name.toLowerCase());
     const mailBefore = msgs.filter((m) => atLeast(roleAt(ctx, inbox, m.path_key, m.doc_id), 'read')).length;
     const mailAfter = superadmin || after === 'admin' ? msgs.length : after === 'none' && !member ? 0 : own;
     members.push({
@@ -357,10 +347,10 @@ function blockText(b: MemberBlock): string {
       return 'external with document access in the project; with messages on it would read only its own mail there';
     case 'project_deny':
       return 'has a personal "none" on the project';
-    case 'narrow_access_hidden':
-      return 'can read single folders or documents of the project; as a Guest there it no longer could. Give it a role on the project, or remove that access';
-    case 'project_folder_deny':
-      return 'a project folder that would hold its messages is closed to it';
+    case 'project_propose':
+      return 'is a Proposer of the project; its messages would need review';
+    case 'loses_send':
+      return 'can send in the inbox but is only a Viewer of the project; it could no longer send';
     case 'inbox_custom_grant':
       return 'folder, document, group, propose or none grant in the inbox space';
     case 'oversight_not_accepted':
