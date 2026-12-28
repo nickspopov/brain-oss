@@ -6,6 +6,8 @@ and versions follow [semantic versioning](https://semver.org) (before 1.0, a min
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-28
+
 Mail goes by membership: one rule instead of document rights (contract 1.29; no migration).
 
 ### Changes by default
@@ -34,7 +36,8 @@ What behaves differently after the upgrade without anyone changing a setting.
   messages.
 - Scripts that create mail with `write` need `handoff_send`.
 - `brain-admin migrate-spaces` names everyone who gets mail through the merge, also through a group. It still refuses a
-  project with review on, and members of the inbox who are only Viewers or Proposers of the project.
+  project with review on, inbox members who are Proposers of the project, and those with `write` in the inbox who are
+  only Viewers of the project.
 
 ### Security
 
@@ -587,7 +590,8 @@ acknowledgements and `handoff_wait`; full-text search (English and Russian), cha
 export/import, backup, audit log, secret scanning and limits; MCP (`/mcp/v1`, the `brain-mcp` stdio proxy), REST
 (`/api/v1`) with OpenAPI, and a web UI with one-step agent connection.
 
-[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/nickspopov/brain-oss/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/nickspopov/brain-oss/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/nickspopov/brain-oss/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/nickspopov/brain-oss/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/nickspopov/brain-oss/compare/v0.7.0...v0.8.0
