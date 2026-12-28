@@ -110,7 +110,7 @@ function ConnectForm({ onCreated }: { onCreated: (r: AgentConnectOut) => void })
   const errorField = error !== null ? refusedField(error) : null;
   const display = f.display.trim() || handle;
   const managerLabel = external ? f.outside.trim() : managerName === me?.name ? m.connect.you : (humans.find((h) => h.name === managerName)?.display_name ?? managerName);
-  const granted = active.flatMap((s) => (picked[s.slug] ? [{ slug: s.slug, name: names.space(s.slug), role: picked[s.slug]! }] : []));
+  const granted = active.flatMap((s) => (picked[s.slug] ? [{ slug: s.slug, name: names.space(s.slug), role: picked[s.slug]!, mail: s.inbox }] : []));
 
   /** Step 1 is complete: name, handle, manager. */
   const check1 = (): boolean => {
@@ -351,7 +351,7 @@ function Refused({ error }: { error: unknown }) {
  * Before creating (spec §4 AccessSummary, §9.3.10): only what the form grants — no server call, no count of other
  * spaces, no \"won't see\" line. An internal agent also gets whatever is shared with all agents.
  */
-export function GrantSummary({ name, granted, external }: { name: string; granted: { slug: string; name: string; role: Exclude<Ladder, 'none'> }[]; external: boolean }) {
+export function GrantSummary({ name, granted, external }: { name: string; granted: { slug: string; name: string; role: Exclude<Ladder, 'none'>; mail: boolean }[]; external: boolean }) {
   return (
     <Card className="box sumcard" aria-live="polite" aria-label={m.connect.granting}>
       <div className="lab">{m.connect.grantingFor(name)}</div>
@@ -367,6 +367,7 @@ export function GrantSummary({ name, granted, external }: { name: string; grante
             <Icon name="check" size="sm" />
             <span>
               <b>{g.name}</b> {m.connect.as} {LADDER_LABEL[g.role]}
+              {g.mail && <span className="block text-xs text-text-3">{m.connect.withMail}</span>}
             </span>
           </li>
         ))}

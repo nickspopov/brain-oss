@@ -200,9 +200,8 @@ describe('secret channel: who may exchange (the pair rule)', () => {
 
   it('one direction is not enough: a sender who could not mail the receiver back is refused', async () => {
     const { r } = await setup();
-    // betabot keeps a read grant on handoff: still a recipient alphabot can mail, but it can't write alphabot's folder.
-    removeGrant(h.core, { spaceId: w.spaces.handoff.id, scope: 'space', subjectType: 'principal', subjectId: w.principals.betabot.id });
-    setGrant(h.core, { spaceId: w.spaces.handoff.id, scope: 'space', pathPrefix: null, docId: null, role: 'read', subjectType: 'principal', subjectId: w.principals.betabot.id }, w.principals.alice.id);
+    // betabot is denied alphabot's mail folder: alphabot can still mail it, not the other way round.
+    setGrant(h.core, { spaceId: w.spaces.handoff.id, scope: 'path', pathPrefix: 'alphabot/', docId: null, role: 'none', subjectType: 'principal', subjectId: w.principals.betabot.id }, w.principals.alice.id);
     const forR = (await r.call<{ recipients: { name: string }[] }>('handoff_recipients', {})).recipients.map((x) => x.name);
     const forS = (await w.client('betabot').call<{ recipients: { name: string }[] }>('handoff_recipients', {})).recipients.map((x) => x.name);
     // The precondition of this test: exactly one direction holds.

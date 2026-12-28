@@ -176,6 +176,12 @@ function MemberRow({ m, d, onCustom }: { m: SpaceMember; d: SpaceMembersOut; onC
   );
 }
 
+/** Whom a new member can write to: everyone with a role on the space itself (core/guard `isMailMember`), not folder-only access. */
+function mailMembers(d: SpaceMembersOut): number {
+  const granted = ({ access: a }: SpaceMember) => a.superadmin || (a.personal !== null ? a.personal !== 'none' : a.groups.some((g) => g.role !== 'none'));
+  return d.members.filter((m) => !m.disabled && granted(m)).length;
+}
+
 /** "Add member": active people, agents and groups (all-agents never where it gives nothing), with a role. */
 function AddMember({ d }: { d: SpaceMembersOut }) {
   const [pick, setPick] = useState('');
@@ -218,6 +224,9 @@ function AddMember({ d }: { d: SpaceMembersOut }) {
       <button type="submit" className={pick ? BTN_PRIMARY : BTN} disabled={!chosen || add.isPending}>
         {t.add}
       </button>
+      {d.space.inbox && chosen && (
+        <p className="w-full text-xs text-text-3">{t.mailHint(chosen.display_name || chosen.name, mailMembers(d), chosen.type === 'group')}</p>
+      )}
       {done && (
         <p role="status" className="w-full text-sm text-ok">
           {done}

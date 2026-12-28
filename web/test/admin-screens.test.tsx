@@ -401,6 +401,31 @@ describe('spaces: New space → Members → Settings', () => {
     expect(await screen.findByText('Only these 2 can see this space.')).toBeTruthy();
   });
 
+  it('Add member in a space with messages says how many it can write to, without folder-only access; not where messages are off', async () => {
+    const s = adminServer();
+    s.state.spaces.push(mkSpace('desk', { name: 'Desk', inbox: true }));
+    s.state.principals.push(mkPrincipal('betabot'), mkPrincipal('foldy'), mkPrincipal('newbie'));
+    s.state.groups.push({ id: '01Gcrew', name: 'crew', description: '', system: false, members: [] });
+    s.state.grants.push(
+      { id: '01D1', space: 'desk', scope: 'space', path_prefix: null, doc_id: null, subject: { type: 'principal', name: 'betabot' }, role: 'read', granted_by: 'alice', granted_at: T },
+      { id: '01D2', space: 'desk', scope: 'path', path_prefix: 'bugs/', doc_id: null, subject: { type: 'principal', name: 'foldy' }, role: 'write', granted_by: 'alice', granted_at: T },
+    );
+    const pick = async (name: string) => {
+      fireEvent.focus(await screen.findByRole('combobox', { name: 'Person, agent or group' }));
+      fireEvent.click(within(await screen.findByRole('listbox', { name: 'Person, agent or group' })).getByText(name));
+    };
+    renderAt('/s/desk/members');
+    await pick('newbie');
+    // alice (superadmin) and betabot; foldy only has a folder.
+    expect(screen.getByText(/^Messages are on here \(2 members now\)\. Whatever the role, newbie and the members of this space can write to each other, without review/)).toBeTruthy();
+    await pick('crew');
+    expect(screen.getByText(/the members of crew and the members of this space can write to each other/)).toBeTruthy();
+    cleanup();
+    renderAt('/s/shared/members');
+    await pick('newbie');
+    expect(screen.queryByText(/Messages are on here/)).toBeNull();
+  });
+
   it('Members: name · People/Agent · role select on the ladder · ⋯ remove; Proposer kept; Custom access opens Advanced', async () => {
     const s = adminServer();
     s.state.principals.push(mkPrincipal('bob', { kind: 'human', owner: null, display_name: 'Bob' }), mkPrincipal('betabot', { what_i_do: 'Beta things.' }));
@@ -1133,7 +1158,7 @@ describe('Connect agent', () => {
     // The summary repeats only what the form grants (no server call, no count of other spaces, no ✗ line).
     const summary = within(screen.getByRole('generic', { name: 'You are granting' }));
     expect(summary.getByText('You are granting Project agent')).toBeTruthy();
-    expect(summary.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === 'Alpha as Editor')).toBeTruthy();
+    expect(summary.getByText((_, el) => el?.tagName === 'SPAN' && el.textContent === 'Alpha as Editorand can write to its members, without review')).toBeTruthy();
     expect(summary.getByText('plus whatever is shared with all agents')).toBeTruthy();
     expect(summary.queryByText(/other space/)).toBeNull();
     expect(s.calls.some((c) => c.op === 'admin_agent_connect' || c.op === 'admin_access_explain')).toBe(false);

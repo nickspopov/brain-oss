@@ -330,7 +330,8 @@ describe('mail read predicate: an unrelated member with write sees no one elseâ€
     // Overwriting it by path answers like overwriting nothing (no "exists" leak), and the message is unchanged.
     const ow = await s.betabot.raw('write', { space: 'handoff', path: s.m.path, content: 'x', expected_rev: 1, message: 'm' });
     const nothing = await s.betabot.raw('write', { space: 'handoff', path: 'alphabot/no-such-message.md', content: 'x', expected_rev: 1, message: 'm' });
-    expect(ow.status).toBe(409);
+    // Nothing is created in a mailbox by path (0.10): refused before anything looks at what is there.
+    expect(ow.status).toBe(400);
     expect(errShape(ow)).toBe(errShape(nothing));
     expect((await s.alphabot.call<{ content: string }>('read', { id: s.m.id })).content).toContain(s.word);
   });

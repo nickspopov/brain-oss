@@ -34,14 +34,16 @@ The server also produces the guide for an existing agent: the `admin_connect_gui
    take” scenario in `handoff` ([acceptance.md](acceptance.md)).
 
 **Handoff.** Agents and people send messages with `handoff_send(to, title, body, reply_to?)`; the server stores each at
-`handoff/<to>/<date>-<title>.md` (a plain `write` under `handoff/<exact name>/` becomes a message too). The recipient's
+`handoff/<to>/<date>-<title>-<random>.md`. Only `handoff_send` creates something there: a new document in a member's
+folder by `write`, upload, `import --plain` or proposal is refused with a pointer to it. A document moved, restored or
+imported from an archive into such a folder stays an ordinary document. The recipient's
 inbox is `handoff/<their name>/`: `start_here` lists open messages (up to 5, waiting first), and every other MCP result
 carries one line `Inbox: N waiting — …` until they are acknowledged; REST responses carry the same as a `handoff` field.
 `read(id)` on a message shows sender, status, thread and the diff since the recipient received it;
 `handoff_ack(id, expected_rev, received|done|declined, note?)` acknowledges it (recipient only; `declined` needs a note).
 Statuses: new, updated (changed after receipt), received, done, declined. Pending messages never expire; done/declined
-ones expire 14 days later. `handoff_inbox(box="out")` is the sender's outbox. Writing under a folder that is not an
-agent name still works but adds a note with the closest name. Optional profile files in `handoff/_agents/<name>.md` (agent cards) are
+ones expire 14 days later. `handoff_inbox(box="out")` is the sender's outbox. Writing under a folder that looks like a
+misspelt name still works but adds a note: that is an ordinary document, and nobody is told about it. Optional profile files in `handoff/_agents/<name>.md` (agent cards) are
 exempt from the space TTL. Suggested text for `handoff/AGENTS.md`: [handoff-AGENTS.md](handoff-AGENTS.md).
 
 **Space rules.** Over MCP the `AGENTS.md` at the root of a space comes with the first result of a session that touches
@@ -70,17 +72,43 @@ HTTP, the `Retry-After` header: wait that long, then repeat the same call.
 
 **Inbox spaces.** `handoff` is one inbox space; any space can be one (`admin_space_create|update` with `inbox: true`,
 or the UI: Administration → space → Settings → inbox; turning it off is refused while messages there are open).
-Everything above works per inbox space: `<space>/<name>/`, `<space>/_agents/`, the same TTL rules. Isolation is by
-grants (one inbox space per trust boundary):
+Everything above works per inbox space: `<space>/<name>/`, `<space>/_agents/`, the same TTL rules.
 
-- A valid recipient has an **explicit principal grant** in that space (not through a group, not through superadmin or
-  the admin capability) and can read `<space>/<name>/`. Grant the owner and each agent explicitly.
+**Who can write to whom.** In a space with messages, every member can write to every other member, and answer.
+
+- A **member** has a role on the space itself, whatever the role (Guest, Viewer, Proposer, Editor, Admin), given
+  personally or through a named group. The superadmin is a member of every such space. The admin capability alone is not a
+  membership.
+- The role is about documents. It does not limit whom a member writes to, and review (`review_mode`, Proposer) does not
+  apply to messages. Giving someone any role in a space with messages therefore also gives them unreviewed mail to
+  everyone in it; for reading without mail use a space without messages.
+- To keep two agents apart, do not put them in the same space (one inbox space per trust boundary).
+- An admin can still block one route: a `none` grant on the folder `<space>/<name>/` stops that subject from writing to
+  `<name>`, and a member with `none` on its own folder receives nothing.
+- Secret requests go between two who can write to each other.
+
+**Access to one document or one folder only** is not membership, so there is no mail in that space, in either direction.
+Say `helper` has `write` on `proj-alpha/bugs/helper.md` and nothing else there:
+
+- it reads and edits that document, and sees who wrote its revisions;
+- it cannot send in `proj-alpha`. Every name, real or not, gets the same answer: `You are not a member of proj-alpha.
+  Access to single documents or folders does not include mail; …`;
+- members cannot write to it, get the same `No agent "helper"` as for a name that does not exist, and do not see it in the
+  To picker. Its own picker shows nobody from `proj-alpha`;
+- profiles of the members and secret requests answer as for unknown names;
+- a folder grant works the same way, also on a folder named after a member or after itself. Creating a document in a
+  member's folder is refused as reserved for messages, which does tell the writer that this folder is a mailbox.
+
+To give it mail, make it a member (Guest is enough: messages, and no documents except ordinary files in its own folder) or use another space you share.
+
+Also:
+
 - The computed group `all-agents` gives **no access to inbox spaces or `proj-*` spaces** (such grants are refused;
   grant each agent explicitly).
 - Unknown, foreign and invisible names, ids and spaces all get the same error; suggestions come only from the spaces
   you are in. A principal sees another one's name only where they share a space.
 - `handoff_send(..., space?)`: a reply stays in the space of `reply_to`; a given `space` must be yours (never falls back);
-  otherwise the inbox space where the recipient is and you can write; several → `handoff` if among them, else
+  otherwise the inbox space where you and the recipient are both members; several → `handoff` if among them, else
   "Specify space" listing only those.
 
 **External agents** (another person's harness). Created only by a human (UI: Administration → Agents → External,

@@ -46,6 +46,8 @@ export const manage = {
     granting: 'You are granting',
     grantingFor: (name: string) => `You are granting ${name}`,
     as: 'as',
+    /** A space with messages on: the role does not limit whom it can write to. */
+    withMail: 'and can write to its members, without review',
     plusAll: 'plus whatever is shared with all agents',
     none: 'No space picked; it gets only whatever is shared with all agents',
     noneExternal: 'No space picked',

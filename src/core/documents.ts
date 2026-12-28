@@ -30,9 +30,10 @@ import {
   type DocAccess,
   type DocRefInput,
   type ProposalAccess,
+  isMailSend,
 } from './guard.js';
 import { isAgentCard, isInboxSpace } from './handoff.js';
-import { applyMessagePlan, getMessage, isResolved, planMessage, statusOf } from './inbox.js';
+import { applyMessagePlan, getMessage, isResolved, mailboxOwner, planMessage, recipientNamed, statusOf } from './inbox.js';
 import { newId } from './ids.js';
 import { normalizePath, pathKey, shownPath } from './paths.js';
 import { proposalOut, type ProposalOut } from './proposalview.js';
@@ -216,10 +217,11 @@ function applyRevision(ctx: WriteContext, it: Intent): DocumentView {
   let expiresAt = it.expiresAt;
   if (lasts(it.path)) expiresAt = null;
   else if (prev && expiresAt === undefined && lasts(prev.path)) expiresAt = expiresFor(ctx, it.space, undefined);
-  // Handoff messages: a create under handoff/<name>/ registers one, a body change reopens
+  // Handoff messages: the one create of a handoff_send registers one, a body change reopens
   // it; a message that is not done/declined never expires.
   const bodyChanged = it.body !== undefined && BODY_KINDS.has(it.kind) && (!prev || it.body.hash !== prev.content_hash);
-  const message = planMessage(core, it.space, prev, it.path, it.kind, bodyChanged);
+  const sendTo = !prev && isMailSend(ctx, it.space, pathKey(it.path)) ? ctx.inboxSend?.recipientId : undefined;
+  const message = planMessage(core, it.space, prev, sendTo, bodyChanged);
   if (message?.pendingAfter) expiresAt = null;
 
   // 9. Revision and head.
@@ -513,6 +515,20 @@ function renewedExpiry(ctx: AccessContext, space: SpaceRow, doc: DocumentView): 
   return expiresFor(ctx, space, days);
 }
 
+/**
+ * A new document in the folder of a mail member is refused: only handoff_send puts mail there, and a file would lie in
+ * a mailbox without being mail. Checked right after the caller's right to write there and before anything that depends
+ * on what is at the path, so a free path and one taken by a hidden message get the same answer. Whoever cannot send to
+ * the owner (no member, or denied that folder) is told only that the folder is reserved.
+ */
+function refuseInMailbox(ctx: AccessContext, space: SpaceRow, path: string): void {
+  if (isMailSend(ctx, space, pathKey(path))) return;
+  const owner = mailboxOwner(ctx.core, space, path);
+  if (owner === undefined) return;
+  const how = recipientNamed(ctx, space, owner) ? `is the mailbox of ${owner}. Send a message with handoff_send(to="${owner}", title, body), or use another folder.` : 'is reserved for messages; use another folder.';
+  throw invalidInput('path', `${space.slug}/${owner}/ ${how}`);
+}
+
 /** `write`: create or replace the body, checking `expected_rev`. */
 export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResult {
   // 1. Normalise path and content (before permissions: the error depends only on the input).
@@ -536,8 +552,10 @@ export function writeDocument(ctx: WriteContext, input: WriteInput): CommitResul
   return tx(ctx, () => {
     // 2. Guard and routing.
     const target = requireWriteTarget(ctx, input.space, path, 'propose');
+    if (!target.existing) refuseInMailbox(ctx, target.space, target.path);
     if (body.kind === 'text') checkSize(body.size, maxDocBytes(ctx, target.space));
-    const route = routeWrite(target.space, target.path, target.role, ctx.principal.trust);
+    // Review is about documents: a message goes straight to its recipient.
+    const route = isMailSend(ctx, target.space, target.pathKey) ? 'commit' : routeWrite(target.space, target.path, target.role, ctx.principal.trust);
     // A proposal is the full text; files are never turned into proposals.
     if (route === 'propose' && body.kind !== 'text') throw reviewRequired(target.space, target.role);
     const existing = target.existing;
@@ -954,6 +972,7 @@ export function proposeDocument(ctx: WriteContext, input: ProposeInput): { propo
   checkBypassFlag(ctx);
   return tx(ctx, () => {
     const target = requireWriteTarget(ctx, input.space, path, 'propose');
+    if (!target.existing) refuseInMailbox(ctx, target.space, target.path);
     checkSize(body.size, maxDocBytes(ctx, target.space));
     const existing = target.existing;
     const override = scanSecrets(ctx, { path: target.path, message: input.message, content: body.text, previous: headText(ctx, existing) });
@@ -995,6 +1014,8 @@ export function acceptProposalInTx(ctx: WriteContext, a: ProposalAccess, expecte
   const detail = { proposal_id: p.id, ...(note ? { note: true } : {}) };
   let existing: DocumentView | undefined;
   if (!a.doc) {
+    // The folder may have become a mailbox since the proposal was made.
+    refuseInMailbox(ctx, a.space, a.path);
     const taken = requirePathIn(ctx, a.space, a.path, 'none').existing;
     if (taken) throw pathTaken(a.space, a.path, taken);
   } else {

@@ -64,6 +64,9 @@ const inboxOf = (r: StartHere): Inbox | undefined => r.spaces.find((s) => s.slug
 const leave = (from: 'alice-helper' | 'betabot' | 'alice', path: string, title: string) =>
   w.client(from).call<WriteResult>('write', { space: 'handoff', path, content: `# ${title}\n\nfor you\n`, expected_rev: 0, message: 'handoff' });
 
+const mail = async (from: 'alice-helper' | 'betabot' | 'alice', to: string, title: string) =>
+  (await w.client(from).call<{ message: { id: string; path: string } }>('handoff_send', { to, title, body: 'for you' })).message;
+
 describe('inbox in start_here', () => {
   it('empty inbox: one line, no read step; only the handoff space has an inbox', async () => {
     const r = await w.client('alphabot').call<StartHere>('start_here', {});
@@ -77,15 +80,15 @@ describe('inbox in start_here', () => {
 
   it('lists up to 5 open messages, waiting first, with sender and status; read step while any waits', async () => {
     for (let i = 1; i <= 6; i++) {
-      await leave('alice-helper', `alphabot/task-${i}.md`, `Task ${i}`);
+      await mail('alice-helper', 'alphabot', `Task ${i}`);
       h.clock.advance(1000);
     }
-    await leave('alice-helper', 'betabot/other.md', 'Not yours'); // another inbox
+    await mail('alice-helper', 'betabot', 'Not yours'); // another inbox
     await leave('alice-helper', 'alphabot-notes.md', 'Root file'); // not in the folder
     const first = await w.client('alphabot').call<StartHere>('start_here', {});
     const ib = inboxOf(first)!;
     expect(ib.total).toBe(6);
-    expect(ib.docs.map((d) => d.path)).toEqual(['alphabot/task-6.md', 'alphabot/task-5.md', 'alphabot/task-4.md', 'alphabot/task-3.md', 'alphabot/task-2.md']);
+    expect(ib.docs.map((d) => d.path.replace(/^(alphabot\/).*(task-\d)-[0-9a-f]{8}\.md$/, '$1$2'))).toEqual(['alphabot/task-6', 'alphabot/task-5', 'alphabot/task-4', 'alphabot/task-3', 'alphabot/task-2']);
     expect(ib.docs[0]).toMatchObject({ title: 'Task 6', author: 'alice-helper', new: true });
     expect(ib.docs.every((d) => d.new)).toBe(true);
     expect(first.next_steps[0]).toBe(READ_INBOX_STEP);
@@ -97,12 +100,12 @@ describe('inbox in start_here', () => {
     expect(again.next_steps[0]).toBe(READ_INBOX_STEP);
 
     h.clock.advance(1000);
-    await leave('betabot', 'Alphabot/reply.md', 'Reply'); // folder case does not matter
+    const reply = await mail('betabot', 'Alphabot', 'Reply'); // the case of the name does not matter
     const c = await mcp(w.tokens.alphabot);
     const res = (await c.callTool({ name: 'start_here', arguments: {} })) as CallToolResult;
     const s = res.structuredContent as unknown as StartHere;
     expect(inboxOf(s)!.total).toBe(7);
-    expect(inboxOf(s)!.docs[0]!.path).toBe('Alphabot/reply.md');
+    expect(inboxOf(s)!.docs[0]!.path).toBe(reply.path);
     const text = blocks(res)[0]!;
     expect(text).toContain('  Inbox: handoff/alphabot/ — 7 open messages, 7 waiting');
     expect(text).toMatch(/ {2}- NEW "Reply" from betabot, 0m ago \(id \w{26}, rev 1\)/);
@@ -111,12 +114,13 @@ describe('inbox in start_here', () => {
   });
 
   it('counts only documents the caller can read', async () => {
-    await leave('alice', 'alphabot/visible.md', 'Visible');
-    await leave('alice', 'alphabot/secret/hidden.md', 'Hidden');
+    const visible = await mail('alice', 'alphabot', 'Visible');
+    const hidden = await mail('alice', 'alphabot', 'Hidden');
+    await w.client('alice').call('move', { id: hidden.id, to_path: 'alphabot/secret/hidden.md', message: 'm' });
     w.grant('handoff', { principal: 'alphabot' }, 'none', { path: 'alphabot/secret' });
     const r = await w.client('alphabot').call<StartHere>('start_here', {});
     expect(inboxOf(r)!.total).toBe(1);
-    expect(inboxOf(r)!.docs.map((d) => d.path)).toEqual(['alphabot/visible.md']);
+    expect(inboxOf(r)!.docs.map((d) => d.path)).toEqual([visible.path]);
   });
 });
 
@@ -130,7 +134,7 @@ describe('recipient name check', () => {
     expect(r.isError).toBeFalsy();
     expect((r.structuredContent as { status: string }).status).toBe('committed');
     expect(blocks(r).slice(1)).toEqual([
-      "Note: 'helper' is not an agent name; recipients find documents only under their exact name (e.g. 'alice-helper').",
+      "Note: 'helper' is nobody's mailbox, so this is an ordinary document and nobody is told about it. To write to alice-helper use handoff_send.",
     ]);
   });
 
@@ -138,9 +142,8 @@ describe('recipient name check', () => {
     const c = await oriented(w.tokens['alice-helper']);
     const write = async (path: string, extra: Record<string, unknown> = {}) =>
       blocks((await c.callTool({ name: 'write', arguments: { space: 'handoff', path, content: '# X\n', message: 'm', ...extra } })) as CallToolResult);
-    // Exact names (any case) are messages: no address note, only the registration note.
-    expect((await write('betabot/a.md')).slice(1)).toEqual([expect.stringMatching(/^Registered as a message to betabot/)]);
-    expect(await write('Betabot/b.md')).toHaveLength(2);
+    // Exact names (any case) are mailboxes: refused, with what to do instead.
+    for (const path of ['betabot/a.md', 'Betabot/b.md']) expect((await write(path)).join(), path).toContain('handoff/betabot/ is the mailbox of betabot. Send a message with handoff_send(to="betabot"');
     expect(await write('_agents/alice-helper.md')).toHaveLength(1);
     expect(await write('readme.md')).toHaveLength(1);
     for (const path of ['zzz/a.md', 'design/x.md', 'notes/x.md', 'archive/x.md']) expect(await write(path), path).toHaveLength(1);
@@ -153,11 +156,10 @@ describe('recipient name check', () => {
 
   it('move into an unknown folder gets the note; disabled principals do not count', async () => {
     const c = await oriented(w.tokens['alice-helper']);
-    await c.callTool({ name: 'write', arguments: { space: 'handoff', path: 'betabot/x.md', content: '# X\n', message: 'm' } });
-    const m = (await c.callTool({ name: 'move', arguments: { space: 'handoff', path: 'betabot/x.md', to_path: 'beta/x.md', expected_rev: 1, message: 'mv' } })) as CallToolResult;
+    await c.callTool({ name: 'write', arguments: { space: 'handoff', path: 'drafts/x.md', content: '# X\n', message: 'm' } });
+    const m = (await c.callTool({ name: 'move', arguments: { space: 'handoff', path: 'drafts/x.md', to_path: 'beta/x.md', expected_rev: 1, message: 'mv' } })) as CallToolResult;
     expect(m.isError).toBeFalsy();
-    expect(blocks(m)[1]).toContain("'beta' is not an agent name");
-    expect(blocks(m)[1]).toContain("(e.g. 'betabot')");
+    expect(blocks(m)[1]).toContain("'beta' is nobody's mailbox, so this is an ordinary document and nobody is told about it. To write to betabot use handoff_send.");
     const p = createPrincipal(h.core, { name: 'gone-bot', kind: 'agent', trust: 'limited', ownerId: w.principals.alice.id }, w.principals.alice.id);
     const space = w.spaces.handoff;
     const check = (path: string) => recipientCheck(contextFor(h.core, toAuthenticated(w.principals['alice-helper'])), space, path);
@@ -165,7 +167,7 @@ describe('recipient name check', () => {
     expect(check('gone-bto/a.md')).toBeUndefined();
     setGrant(h.core, { spaceId: space.id, scope: 'space', pathPrefix: null, docId: null, role: 'read', subjectType: 'principal', subjectId: p.id }, w.principals.alice.id);
     expect(check('gone-bot/a.md')).toBeUndefined();
-    expect(check('gone-bto/a.md')).toContain("(e.g. 'gone-bot')");
+    expect(check('gone-bto/a.md')).toContain('To write to gone-bot use handoff_send');
     h.core.db.prepare('UPDATE principals SET disabled_at = 1 WHERE id = ?').run(p.id);
     expect(check('gone-bto/a.md')).toBeUndefined();
   });
@@ -185,18 +187,18 @@ describe('recipient name check', () => {
       return blocks(r).join('\n');
     };
     for (const folder of ['design', 'notes', 'archive', 'atlas', 'ops', 'specs']) {
-      expect(await call('write', { path: `${folder}/x.md`, content: '# X\n' }), folder).not.toContain('is not an agent name');
+      expect(await call('write', { path: `${folder}/x.md`, content: '# X\n' }), folder).not.toContain('nobody is told about it');
     }
     await call('write', { path: 'plan.md', content: '# Plan\n' });
-    expect(await call('move', { path: 'plan.md', to_path: 'done/plan.md', expected_rev: 1 })).not.toContain('is not an agent name');
+    expect(await call('move', { path: 'plan.md', to_path: 'done/plan.md', expected_rev: 1 })).not.toContain('nobody is told about it');
     for (const folder of ['atlas-led', 'atlas_lead', 'altas-lead', 'AtlasLead']) {
-      expect(await call('write', { path: `${folder}/x.md`, content: '# X\n' }), folder).toContain(`Note: '${folder}' is not an agent name; recipients find documents only under their exact name (e.g. 'atlas-lead').`);
+      expect(await call('write', { path: `${folder}/x.md`, content: '# X\n' }), folder).toContain(`Note: '${folder}' is nobody's mailbox, so this is an ordinary document and nobody is told about it. To write to atlas-lead use handoff_send.`);
     }
     // A document the caller cannot read does not silence the note.
     const hidden = await w.client('alice').call<{ doc: { id: string } }>('write', { space: 'proj-alpha', path: 'atlas-laed/hidden.md', content: 'x', message: 'm' });
     w.grant('proj-alpha', { principal: 'alice-helper' }, 'none', { docId: hidden.doc.id });
-    expect(await call('write', { path: 'atlas-laed/x.md', content: '# X\n' })).toContain("(e.g. 'atlas-lead')");
-    // A recipient whose folder the caller cannot write is not suggested.
+    expect(await call('write', { path: 'atlas-laed/x.md', content: '# X\n' })).toContain('To write to atlas-lead use handoff_send');
+    // Someone the caller cannot write to is not suggested.
     w.grant('proj-alpha', { principal: 'alice-helper' }, 'none', { path: 'atlas-lead/' });
     expect(await call('write', { path: 'atlaslaed/x.md', content: '# X\n' })).not.toContain('atlas-lead');
   });

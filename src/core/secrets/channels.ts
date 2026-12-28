@@ -273,8 +273,10 @@ export function openChannel(ctx: AccessContext, actor: SecretActor, input: OpenI
   // receiver is v2.
   if (actor.tokenId === undefined) throw new OpError('unsupported', undefined, 'Open secret requests with the brain CLI (a token), not a browser session.');
   sweepSecrets(core);
-  // An unknown name and one outside the pair rule get the same answer, as in handoff_send.
-  const sender = getPrincipalByName(core.db, core.tenantId, input.sender.trim());
+  // An unknown name and one outside the pair rule get the same answer for the same work, as in handoff_send: only a name
+  // from the caller's own To picker is looked up at all.
+  const name = input.sender.trim();
+  const sender = sendableRecipients(ctx).some((r) => r.name === name) ? getPrincipalByName(core.db, core.tenantId, name) : undefined;
   const pair = sender ? pairOf(core, ctx.principal.id, sender.id) : null;
   if (!pair) throw invalidInput('sender', 'No such recipient.');
   const all = [...core.secrets.channels.values()];

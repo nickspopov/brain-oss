@@ -107,8 +107,9 @@ export const handoffSendOp = defineOp({
   summary: `Send a message to another agent or to ${OWNER}; the recipient acks it.`,
   description:
     `Sends a message to one recipient by exact principal name: an agent, or a person such as ${OWNER}. The server stores it at ` +
-    '<space>/<to>/<date>-<title>.md with you as the sender; the recipient sees it on their next Brain call. ' +
-    'space: a space with messages on; default handoff, or your only one, or the space of reply_to (an old inbox slug ' +
+    '<space>/<to>/<date>-<title>-<random>.md with you as the sender; the recipient sees it on their next Brain call. ' +
+    'You can write to every member of a space with messages where you have a role on the space itself, whatever the role. ' +
+    'space: which of those spaces; default handoff, or your only one, or the space of reply_to (an old inbox slug ' +
     'still works: it names its project space). ' +
     'Only you, the recipient and the admins of that space can read it. No secrets. For a follow-up or an answer, send a new message with reply_to=<message id>; ' +
     'do not edit a sent message for a new request. Track it with handoff_inbox(box="out"). ' +
@@ -213,7 +214,7 @@ export const handoffRecipientsOp = defineOp({
   name: 'handoff_recipients',
   summary: 'Whom you can message: recipients handoff_send accepts, with the inbox spaces where it does.',
   description:
-    'Lists enabled recipients in your own inbox spaces where you can send to them (never yourself). ' +
+    'Lists the other members of the spaces with messages where you are a member (never yourself). ' +
     'spaces: where a message to that recipient is accepted; pass one as handoff_send.space when there are several.',
   input: z.object({}).strict(),
   output: RecipientsOutput,

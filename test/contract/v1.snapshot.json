@@ -1,5 +1,5 @@
 {
-  "contract_version": "1.28",
+  "contract_version": "1.29",
   "operations": {
     "activity": {
       "effect": "read",

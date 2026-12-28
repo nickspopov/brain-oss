@@ -11,7 +11,7 @@ import { readTextBlob } from './blobs.js';
 import type { Core } from './context.js';
 import { iso } from './docview.js';
 import { OpError } from './errors.js';
-import { atLeast, contextForRow, isMessageOnly, readableDocsFilter, requireDoc, roleAt, visibleSpaces, type AccessContext } from './guard.js';
+import { atLeast, contextForRow, isMailMember, isMessageOnly, mailFolderOpen, readableDocsFilter, requireDoc, roleAt, visibleSpaces, type AccessContext } from './guard.js';
 import { AGENTS_DIR, closestName, HANDOFF_SPACE, isInboxSpace, recipientNote } from './handoff.js';
 import { pathKey } from './paths.js';
 
@@ -62,11 +62,9 @@ export function getMessage(db: Db, docId: string): MessageRow | undefined {
 }
 
 // --- Recipients --------------------------------------------------------------------------------------
-// A valid recipient is an enabled, non-system principal with an explicit
-// principal grant (≥ read) in that inbox space — not through a group, not through superadmin or the
-// admin capability — and read on its own folder `<space>/<name>/` through the guard. Everyone else —
-// unknown, disabled, only in other spaces, only broad readers — is treated identically: not
-// addressable, never suggested.
+// Everyone who is a mail member of the space (core/guard `isMailMember`) can be written to by every other mail
+// member. Everyone else — unknown, disabled, only in other spaces, with access to single folders or documents —
+// is treated identically: not addressable, never suggested. Whoever is not a member is told no names at all.
 
 export interface Recipient {
   id: string;
@@ -79,18 +77,14 @@ export interface Recipient {
 
 const ENABLED = "SELECT * FROM principals WHERE tenant_id = ? AND kind != 'system' AND disabled_at IS NULL";
 
-/**
- * An explicit principal grant (≥ guest: Guest, or read and up) of this principal in this space:
- * membership of an inbox space.
- */
+/** Any personal grant ≥ guest in this space, on single folders and documents too. */
 export function hasExplicitGrant(ctx: AccessContext, space: SpaceRow, principalId: string): boolean {
   return (ctx.snapshot.grantsBySpace.get(space.id) ?? []).some((g) => g.subject_type === 'principal' && g.subject_id === principalId && atLeast(g.role, 'guest'));
 }
 
 function canReceive(core: Core, space: SpaceRow, row: PrincipalRow): boolean {
-  if (!isInboxSpace(space)) return false;
   const ctx = contextForRow(core, row);
-  return hasExplicitGrant(ctx, space, row.id) && atLeast(roleAt(ctx, space, `${row.name.toLowerCase()}/`), 'read');
+  return isMailMember(ctx, space) && mailFolderOpen(ctx, space, row.name);
 }
 
 const recipientOf = (r: PrincipalRow): Recipient => ({
@@ -102,17 +96,29 @@ const recipientOf = (r: PrincipalRow): Recipient => ({
   owner_id: r.owner_id,
 });
 
-/** All valid recipients in this inbox space, by name. */
-export function handoffRecipients(core: Core, space: SpaceRow): Recipient[] {
-  return (core.db.prepare(`${ENABLED} ORDER BY name`).all(core.tenantId) as PrincipalRow[])
-    .filter((r) => canReceive(core, space, r))
+/**
+ * Everyone the caller can write to in this space (itself included), by name; nobody unless it is a mail member there.
+ * Sending, the picker, secrets, suggestions and the external's orientation all take names from here.
+ */
+export function recipientsFor(ctx: AccessContext, space: SpaceRow): Recipient[] {
+  if (!isMailMember(ctx, space)) return [];
+  return (ctx.core.db.prepare(`${ENABLED} ORDER BY name`).all(ctx.core.tenantId) as PrincipalRow[])
+    .filter((r) => canReceive(ctx.core, space, r) && mailFolderOpen(ctx, space, r.name))
     .map(recipientOf);
 }
 
-/** The valid recipient with this exact name (case-insensitive), if any. */
-export function recipientNamed(core: Core, space: SpaceRow, name: string): Recipient | undefined {
-  const row = core.db.prepare(`${ENABLED} AND name = ?`).get(core.tenantId, name.trim().toLowerCase()) as PrincipalRow | undefined;
-  return row && canReceive(core, space, row) ? recipientOf(row) : undefined;
+/** The recipient with this exact name (case-insensitive), if the caller can write to it here. */
+export function recipientNamed(ctx: AccessContext, space: SpaceRow, name: string): Recipient | undefined {
+  const key = name.trim().toLowerCase();
+  return recipientsFor(ctx, space).find((r) => r.name.toLowerCase() === key);
+}
+
+/** The mail member whose mailbox the top-level folder of `path` is. Only handoff_send creates documents there. */
+export function mailboxOwner(core: Core, space: SpaceRow, path: string): string | undefined {
+  const folder = folderOf(path);
+  if (folder === undefined || !isInboxSpace(space)) return undefined;
+  const row = core.db.prepare(`${ENABLED} AND name = ?`).get(core.tenantId, folder.toLowerCase()) as PrincipalRow | undefined;
+  return row && isMailMember(contextForRow(core, row), space) ? row.name : undefined;
 }
 
 /** Top-level folder of a handoff path, or undefined for top-level files and `_agents/`. */
@@ -121,12 +127,6 @@ function folderOf(path: string): string | undefined {
   if (slash <= 0) return undefined;
   const folder = path.slice(0, slash);
   return folder.toLowerCase() === AGENTS_DIR ? undefined : folder;
-}
-
-/** Valid recipient whose name is the top-level folder of `path`. */
-export function recipientFor(core: Core, space: SpaceRow, path: string): Recipient | undefined {
-  const folder = folderOf(path);
-  return folder === undefined ? undefined : recipientNamed(core, space, folder);
 }
 
 /** Whether the caller can read another document (not a message) in that folder. */
@@ -172,15 +172,14 @@ function misspelt(names: readonly string[], folder: string): string | undefined 
  * Note for a document created at `path` whose top-level folder looks like a mistyped recipient; undefined otherwise.
  * An inbox space routes mail by that folder, but a project space has ordinary folders beside its mail (`design/`,
  * `archive/`): only a misspelt name is a mistake. In the `handoff` space every folder is an address, so a shortened
- * name is one too. Compares and suggests only recipients whose folder the caller can write.
+ * name is one too. Compares and suggests only people the caller can write to.
  */
 export function recipientCheck(ctx: AccessContext, space: SpaceRow, path: string): string | undefined {
   if (!isInboxSpace(space)) return undefined;
   const folder = folderOf(path);
-  if (folder === undefined || recipientNamed(ctx.core, space, folder)) return undefined;
-  const names = handoffRecipients(ctx.core, space)
-    .map((r) => r.name)
-    .filter((n) => atLeast(roleAt(ctx, space, `${n.toLowerCase()}/`), 'write'));
+  if (folder === undefined) return undefined;
+  const names = recipientsFor(ctx, space).map((r) => r.name);
+  if (names.some((n) => n.toLowerCase() === folder.toLowerCase())) return undefined;
   const match = misspelt(names, folder) ?? (space.slug === HANDOFF_SPACE ? closestName(names, folder) : undefined);
   // A folder that already holds other documents (not messages) is not a mistyped address.
   if (match === undefined || holdsDocuments(ctx, space, folder, path)) return undefined;
@@ -195,23 +194,18 @@ export type MessagePlan =
 
 /**
  * What a new revision means for the message (called inside commit, before the document row is
- * written): a create under `handoff/<name>/` registers one; a body change reopens one. `pendingAfter`
+ * written): the create of handoff_send registers one (`sendTo`); a body change reopens one. `pendingAfter`
  * — the message is not done/declined after this revision, so the document must not expire.
  */
 export function planMessage(
   core: Core,
   space: SpaceRow,
   existing: { id: string } | undefined,
-  path: string,
-  kind: string,
+  sendTo: string | undefined,
   bodyChanged: boolean,
 ): MessagePlan | undefined {
   if (!isInboxSpace(space)) return undefined;
-  if (!existing) {
-    if (kind !== 'create' && kind !== 'import') return undefined;
-    const to = recipientFor(core, space, path);
-    return to ? { kind: 'create', recipientId: to.id, pendingAfter: true } : undefined;
-  }
+  if (!existing) return sendTo !== undefined ? { kind: 'create', recipientId: sendTo, pendingAfter: true } : undefined;
   const row = getMessage(core.db, existing.id);
   if (!row) return undefined;
   if (bodyChanged) return { kind: 'update', row, bodyChanged: true, pendingAfter: true };
@@ -272,9 +266,14 @@ const SELECT = `SELECT m.*, d.space_id, sp.slug AS space_slug, d.path, d.path_ke
   JOIN principals r ON r.id = m.recipient_id
   LEFT JOIN principals x ON x.id = m.resolved_by`;
 
+/** Spaces where the caller sends and receives (`isMailMember`), by slug. */
+export function mailSpacesOf(ctx: AccessContext): SpaceRow[] {
+  return ctx.snapshot.spaces.filter((s) => isMailMember(ctx, s)).sort((a, b) => a.slug.localeCompare(b.slug));
+}
+
 /**
- * Inbox spaces of the caller: the visible ones, plus those where it is a message-only member (Guest, or
- * an external, which never see an inbox space as such) with an explicit grant. Sorted by slug.
+ * Inbox spaces where the caller may have mail to read: the visible ones, plus those where it is message-only (Guest,
+ * or an external, which never see an inbox space as such). Reading only: sending goes by `mailSpacesOf`. Sorted by slug.
  */
 export function inboxSpacesOf(ctx: AccessContext): SpaceRow[] {
   const visible = visibleSpaces(ctx)
@@ -282,7 +281,7 @@ export function inboxSpacesOf(ctx: AccessContext): SpaceRow[] {
     .map((v) => v.space);
   const guest = ctx.disabled
     ? []
-    : ctx.snapshot.spaces.filter((s) => isMessageOnly(ctx, s) && s.archived_at === null && hasExplicitGrant(ctx, s, ctx.principal.id));
+    : ctx.snapshot.spaces.filter((s) => isMessageOnly(ctx, s) && s.archived_at === null && (isMailMember(ctx, s) || hasExplicitGrant(ctx, s, ctx.principal.id)));
   return [...visible, ...guest].sort((a, b) => a.slug.localeCompare(b.slug));
 }
 

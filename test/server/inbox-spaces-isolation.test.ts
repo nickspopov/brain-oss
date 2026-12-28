@@ -185,23 +185,20 @@ const shape = (r: RawResponse): string => {
 };
 
 describe('recipients and not-found', () => {
-  it('a recipient needs an explicit principal grant; group, superadmin and the admin capability do not count and are never suggested', async () => {
+  it('members through a group and the superadmin are recipients; the admin capability and folder access do not count and are never suggested', async () => {
     const s = await setup();
-    // alice-assistant reaches alpha-handoff only through a group (curators): not a recipient there.
-    const curators = w.groups.curators;
-    setGrant(h.core, { spaceId: s.alphaBox.id, scope: 'space', role: 'write', subjectType: 'group', subjectId: curators }, w.principals.alice.id);
-    const e1 = await err(send(s.alphabot, 'alice-assistant', 'X', { space: 'alpha-handoff' }));
     const e0 = await err(send(s.alphabot, 'alice-qqqqqq', 'X', { space: 'alpha-handoff' }));
-    expect(e1.message).toBe(e0.message.replace('alice-qqqqqq', 'alice-assistant'));
-    expect((await err(send(s.alphabot, 'claude', 'X'))).message).not.toContain('alice-assistant');
-    // A new inbox space: alice (superadmin, created it → explicit admin grant) is a recipient; a
-    // second superadmin-free check: a space created by code has no grant for alice → not a recipient.
+    const unknown = async (name: string) => expect((await err(send(s.alphabot, name, 'X', { space: 'alpha-handoff' }))).message).toBe(e0.message.replace('alice-qqqqqq', name));
+    // alice-assistant: nothing there → unknown; access to one folder → still unknown; through a group (curators) → a member.
+    await unknown('alice-assistant');
+    setGrant(h.core, { spaceId: s.alphaBox.id, scope: 'path', pathPrefix: 'alice-assistant/', role: 'write', subjectType: 'principal', subjectId: w.principals['alice-assistant'].id }, w.principals.alice.id);
+    await unknown('alice-assistant');
+    expect((await err(send(s.alphabot, 'assistant', 'X'))).message).not.toContain('alice-assistant');
+    setGrant(h.core, { spaceId: s.alphaBox.id, scope: 'space', role: 'write', subjectType: 'group', subjectId: w.groups.curators }, w.principals.alice.id);
+    expect((await send(s.alphabot, 'alice-assistant', 'Hi', { space: 'alpha-handoff' })).message.to).toBe('alice-assistant');
+    // The superadmin is a member of every space with messages, with or without a grant of its own.
     h.core.db.prepare('DELETE FROM grants WHERE space_id = ? AND subject_id = ?').run(s.alphaBox.id, w.principals.alice.id);
     h.core.acl.version++;
-    const noAlice = await err(send(s.alphabot, 'alice', 'X'));
-    expect(noAlice.message).toContain('No agent "alice".');
-    expect(noAlice.message).not.toContain('Did you mean');
-    principalGrant(s.alphaBox, w.principals.alice.id, 'admin');
     expect((await send(s.alphabot, 'alice', 'Hi alice')).message.space).toBe('alpha-handoff');
     // The admin capability alone gives nothing either.
     h.core.db.prepare('UPDATE principals SET can_admin = 1 WHERE name = ?').run('alice-helper');

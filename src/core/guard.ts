@@ -32,10 +32,10 @@ export interface AccessContext {
   disabled: boolean;
   snapshot: AclSnapshot;
   /**
-   * handoff_send of an external principal: the one recipient folder of one inbox
-   * space it may create the message in. Set only on the context of that write.
+   * handoff_send: the one new document this write may create, whatever the sender's document role. Set only on the
+   * context of that write, after sender and recipient passed `isMailMember` (core/messages `sendTarget`).
    */
-  inboxSend?: { spaceId: string; folderKey: string } | undefined;
+  inboxSend?: { spaceId: string; pathKey: string; recipientId: string } | undefined;
 }
 
 /** External principals are never members of the computed group all-agents. */
@@ -82,11 +82,37 @@ function baseResolution(ctx: AccessContext, space: SpaceRow, pathKey?: string, d
 }
 
 function resolution(ctx: AccessContext, space: SpaceRow, pathKey?: string, docId?: string): Resolution<GrantRow> {
+  if (docId === undefined && pathKey !== undefined && isMailSend(ctx, space, pathKey)) return MAIL_SEND;
   const r = baseResolution(ctx, space, pathKey, docId);
   if (isMessageOnly(ctx, space)) return messageOnlyRole(ctx, space, r, pathKey, docId);
   return docId !== undefined ? mailRule(ctx, space, r, docId) : r;
 }
 
+/** The document `handoff_send` is creating in this write: exactly that path of that space. */
+export function isMailSend(ctx: AccessContext, space: SpaceRow, key: string): boolean {
+  return ctx.inboxSend !== undefined && ctx.inboxSend.spaceId === space.id && ctx.inboxSend.pathKey === key;
+}
+
+/**
+ * THE mail membership: who writes to whom. In an active space with messages, everyone with a role on the space itself
+ * (≥ guest; personal, or through a named group, a personal one winning) and the instance superadmin. Access to single
+ * folders or documents is not membership. Sender and recipient must both pass; the document role and review do not matter.
+ */
+export function isMailMember(ctx: AccessContext, space: SpaceRow): boolean {
+  return isInboxSpace(space) && space.archived_at === null && atLeast(baseResolution(ctx, space).role, 'guest');
+}
+
+/** No explicit deny on the mail folder `<name>/`: a denied sender cannot write to it, a denied owner receives nothing. */
+export function mailFolderOpen(ctx: AccessContext, space: SpaceRow, name: string): boolean {
+  return atLeast(baseResolution(ctx, space, `${name.toLowerCase()}/`).role, 'guest');
+}
+
+/** The role the caller's grants give on the space itself (or a path in it), before the message-only and mail rules. */
+export function grantedSpaceRole(ctx: AccessContext, space: SpaceRow, pathKey?: string): Role {
+  return baseResolution(ctx, space, pathKey).role;
+}
+
+const MAIL_SEND = { role: 'write', level: 'path', decisive: [], personal: false } as const satisfies Resolution<GrantRow>;
 const NO_ROLE = { role: 'none', level: 'none', decisive: [], personal: false } as const satisfies Resolution<GrantRow>;
 const MAIL_DENIED = { role: 'none', level: 'mail', decisive: [], personal: false } as const satisfies Resolution<GrantRow>;
 /** Own mail of a message-only member: read at most (a Guest membership reads its own mail). */
@@ -136,19 +162,14 @@ export function isMessageOnly(ctx: AccessContext, space: SpaceRow): boolean {
 
 /**
  * A message-only member in an inbox space (Guest; an external): whatever its grants there,
- * it only reads messages it sent or received and its own folder, and writes only the message its own
- * handoff_send creates. No listing, search, `_agents/` or other documents of that space. In other
+ * it only reads messages it sent or received and the ordinary documents of its own folder (other people's mail moved
+ * there stays theirs), and writes only the message its own handoff_send creates. No listing, search, `_agents/` or other documents of that space. In other
  * spaces its grants apply as for anyone (a human may grant normal roles).
  */
 function messageOnlyRole(ctx: AccessContext, space: SpaceRow, r: Resolution<GrantRow>, key?: string, docId?: string): Resolution<GrantRow> {
   if (r.level === 'disabled' || r.level === 'archived') return r;
-  const send = ctx.inboxSend;
-  // A Guest sends with its membership; an external with its grant there (as before).
-  if (send && send.spaceId === space.id && key !== undefined && key.startsWith(send.folderKey)) return r.role === 'guest' ? { ...r, role: 'write' } : r;
-  if (docId !== undefined) {
-    const m = envelopeOf(ctx, docId);
-    if (m && (m.sender === ctx.principal.id || m.recipient === ctx.principal.id)) return capRead(r);
-  }
+  const m = docId !== undefined ? envelopeOf(ctx, docId) : undefined;
+  if (m) return m.sender === ctx.principal.id || m.recipient === ctx.principal.id ? capRead(r) : NO_ROLE;
   if (key !== undefined && key.startsWith(`${ctx.principal.name.toLowerCase()}/`)) return capRead(r);
   return NO_ROLE;
 }

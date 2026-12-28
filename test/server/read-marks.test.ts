@@ -160,15 +160,14 @@ describe('read marks', () => {
     // An own-folder plain document in studio (dora/…, with no message envelope), marked while
     // dora is a writer there; then an edit (rev 2), the clock moves, and her grant becomes Guest.
     const dora = await u.session('dora');
-    const w = await dora.call<{ doc: { id: string; path: string } }>('write', { space: 'studio', path: 'dora/own-notes.md', content: '# Own notes\n\none\n', message: 'seed' });
-    // A write under a recipient folder of an inbox space stores an envelope; remove it (as for handoff/dora/report.md
-    // in conversations.test.ts: a document from before dora was a recipient).
-    h.core.db.prepare('DELETE FROM handoff_messages WHERE doc_id = ?').run(w.doc.id);
+    const w = await dora.call<{ doc: { id: string; path: string } }>('write', { space: 'studio', path: 'drafts/own-notes.md', content: '# Own notes\n\none\n', message: 'seed' });
+    // Moved there: a new document cannot be created in a mailbox (as handoff/dora/report.md in conversations.test.ts).
+    await dora.call('move', { id: w.doc.id, to_path: 'dora/own-notes.md', message: 'mine' });
     expect(h.core.db.prepare('SELECT count(*) AS n FROM handoff_messages WHERE doc_id = ?').get(w.doc.id)).toEqual({ n: 0 });
     await dora.call('read', { id: w.doc.id });
     const before = getReadMark(h.core.db, u.principals.dora.id, w.doc.id, h.clock.now());
-    expect(before?.rev).toBe(1);
-    await u.client('alice').call('write', { space: 'studio', path: 'dora/own-notes.md', content: '# Own notes\n\ntwo\n', expected_rev: 1, message: 'edit' });
+    expect(before?.rev).toBe(2);
+    await u.client('alice').call('write', { space: 'studio', path: 'dora/own-notes.md', content: '# Own notes\n\ntwo\n', expected_rev: 2, message: 'edit' });
     h.clock.advance(60_000);
     u.grant('studio', 'dora', 'guest');
     try {

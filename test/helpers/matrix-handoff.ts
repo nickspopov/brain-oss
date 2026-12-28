@@ -206,8 +206,8 @@ export function handoffMatrix() {
       for (const who of ['ext-carol', 'erin'] as const) expect(rows('SELECT count(*) AS n FROM read_marks WHERE principal_id = ?', u.principals[who].id), who).toBe(0);
     },
     'additive fields × proj-beta: for the reader, related items it cannot read are dropped with no remnant': async () => {
-      // bob can read all three targets; mailbot (only handoff/mailbot/) can read none of them.
-      const sent = await u.client('bob').call<Sent>('handoff_send', {
+      // bob can read all three targets; mailbot (a Guest when it was sent, then only handoff/mailbot/) can read none of them.
+      const sent = await u.asGuest('mailbot', () => u.client('bob').call<Sent>('handoff_send', {
         to: 'mailbot',
         title: 'Links mailbot cannot read',
         body: 'x',
@@ -216,7 +216,7 @@ export function handoffMatrix() {
           { kind: 'message', id: u.mail.visibleRoot.id },
           { kind: 'doc', id: u.docs.teamPlan },
         ],
-      });
+      }));
       const inbox = await u.client('mailbot').raw<Inbox>('handoff_inbox', {});
       const m = (inbox.body.ok ? inbox.body.result.messages : []).find((x) => x.id === sent.message.id)!;
       expect(m).toBeDefined();
@@ -260,9 +260,9 @@ export function handoffMatrix() {
       expect(a.handoff!.related).toEqual([{ kind: 'message', id: u.mail.studioLinkTarget.id, title: u.mail.studioLinkTarget.title }]);
     },
     'dora: the envelope-less handoff/dora/report.md (readable by id) is never a link for her, and her own send linking it ≡ RANDOM_ID': async () => {
-      // Fixture: the document is committed, then its envelope row removed (as if written before dora was a recipient).
-      const w = await u.client('alice').call<{ doc: { id: string } }>('write', { space: 'handoff', path: 'dora/report.md', content: '# Dora report\n\nNo envelope.\n', message: 'seed' });
-      h.core.db.prepare('DELETE FROM handoff_messages WHERE doc_id = ?').run(w.doc.id);
+      // Fixture: an ordinary document moved into her folder (a new one cannot be created there).
+      const w = await u.client('alice').call<{ doc: { id: string } }>('write', { space: 'handoff', path: 'drafts/report.md', content: '# Dora report\n\nNo envelope.\n', message: 'seed' });
+      await u.client('alice').call('move', { id: w.doc.id, to_path: 'dora/report.md', message: 'for dora' });
       const report = w.doc.id;
       // dora can read it by id (her own folder), and that is all.
       expect((await u.client('dora').raw('read', { id: report })).status).toBe(200);
@@ -407,7 +407,10 @@ export function handoffMatrix() {
         const sentTwin = await bobTwin.raw<Sent>(name, ok);
         expect([sentHere.status, sentTwin.status]).toEqual([200, 200]);
         const idsOf = (r: RawResponse<Sent>) => ((r.body as { ok: true; result: Sent }).result.message as { id: string; thread_id: string }).id;
-        const masked = (r: RawResponse<Sent>) => JSON.stringify(envelopeOf(r)).split(idsOf(r)).join('<new id>');
+        // The random end of the new message's path differs like its id; everything before it must be equal.
+        const pathOf = (r: RawResponse<Sent>) => (r.body as { ok: true; result: { message: { path: string } } }).result.message.path;
+        const masked = (r: RawResponse<Sent>) =>
+          JSON.stringify(envelopeOf(r)).split(idsOf(r)).join('<new id>').split(pathOf(r)).join(pathOf(r).replace(/-[0-9a-f]{8}\.md$/, '-<random>.md'));
         expect(masked(sentHere)).toBe(masked(sentTwin));
         const readSent = async (c: typeof bob, r: RawResponse<Sent>) => (await c.call<ReadOut>('read', { id: idsOf(r) })).handoff!;
         const mine = await readSent(bob, sentHere);

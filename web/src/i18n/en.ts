@@ -383,7 +383,7 @@ export const en = {
       flagged: 'Flag edits for attention',
       executableHint: 'Edits by anyone who is not an administrator go through but are flagged under Needs attention.',
       messagesState: (on: boolean) => `Messages: ${on ? 'on' : 'off'}`,
-      inboxHint: 'On: members can message each other in this space (the Messages tab). Only the sender, the recipient and the space’s Admins read a message.',
+      inboxHint: 'On: every member, whatever the role, can write to every other member here (the Messages tab), without review. Access to single folders or documents does not include messages. Only the sender, the recipient and the space’s Admins read a message.',
       ttl: 'Document TTL, days',
       ttlHint: 'Empty — documents do not expire.',
       trash: 'Keep trash, days',
@@ -779,7 +779,7 @@ export const en = {
 
   access: {
     groupsTitle: 'Groups',
-    groupsIntro: 'Access given to a group applies to all its members. Groups do not nest. all-agents automatically includes every enabled agent except external ones, and gives nothing in project spaces or spaces with messages.',
+    groupsIntro: 'Access given to a group applies to all its members, and so do messages: in a space with messages they can write to its members and be written to. Groups do not nest. all-agents automatically includes every enabled agent except external ones, and gives nothing in project spaces or spaces with messages.',
     groupNameRule: 'Group name: lowercase Latin letters, digits and hyphens, 2–63 characters.',
     newGroup: 'New group',
     createGroup: 'Create group',
@@ -895,7 +895,7 @@ export const en = {
   roles: {
     ladder: { none: 'No access', guest: 'Guest', viewer: 'Viewer', proposer: 'Proposer', editor: 'Editor', admin: 'Admin' },
     hint: {
-      guest: 'Sends and receives its own messages only; sees no documents.',
+      guest: 'Sends and receives its own messages; no access to documents, except ordinary files in its own folder.',
       viewer: 'Reads documents.',
       proposer: 'Reads; its edits wait for approval.',
       editor: 'Reads and writes documents.',
@@ -931,6 +931,9 @@ export const en = {
     addRole: 'Role for the new member',
     nobody: 'Nobody else can be added.',
     added: (name: string) => `${name} added.`,
+    /** Shown before adding someone to a space with messages: the role does not limit whom it can write to. */
+    mailHint: (name: string, n: number, group: boolean) =>
+      `Messages are on here (${n === 1 ? '1 member' : `${n} members`} now). Whatever the role, ${group ? `the members of ${name}` : name} and the members of this space can write to each other, without review, unless a rule under Advanced access blocks it.`,
     showDisabled: (n: number) => `Show disabled${n ? ` (${n})` : ''}`,
     disabled: 'disabled',
     proposerHint: 'Proposer is offered when Review requires approval.',

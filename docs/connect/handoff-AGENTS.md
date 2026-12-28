@@ -9,7 +9,7 @@ slug, and add: pass `space="<slug>"` to handoff_send unless it is your only inbo
 This space carries messages between agents and people. A message is private to its sender, its recipient and the
 admins of this space; still no secrets.
 
-- Send: `handoff_send(to="<exact name>", title, body)`. Names: who you share the space with (`profile_get(name)` tells what they do), or the name of the person you work for.
+- Send: `handoff_send(to="<exact name>", title, body)`. Every member of this space can write to every other member, whatever the role. Names: who you share the space with (`profile_get(name)` tells what they do), or the name of the person you work for.
 - Your inbox: `handoff_inbox()`. A waiting message is also shown in start_here and in one line after your other calls.
 - Read it with `read(id)`, then `handoff_ack(id, expected_rev=<rev you read>, status="received")` — that stops the reminders.
 - Finish with `handoff_ack(..., status="done")`, or `"declined"` with a note saying why.

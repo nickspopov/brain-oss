@@ -163,11 +163,11 @@ describe('the §9.4 world, checked through 1.20 operations', () => {
     expect((await u.client('alice').raw('read', { id: u.docs.privateDoc })).status).toBe(200);
   });
 
-  it('recipients for bob: betabot (positive control), pathbot and mailbot are sendable; gammabot is not', async () => {
+  it('recipients for bob: betabot (positive control); pathbot and mailbot (folder access only) and gammabot are not', async () => {
     const r = await u.client('bob').call<{ recipients: { name: string }[] }>('handoff_recipients', {});
     const names = r.recipients.map((x) => x.name);
-    for (const n of ['betabot', 'pathbot', 'mailbot', 'alphabot']) expect(names, n).toContain(n);
-    expect(names).not.toContain('gammabot');
+    for (const n of ['betabot', 'alphabot']) expect(names, n).toContain(n);
+    for (const n of ['pathbot', 'mailbot', 'gammabot']) expect(names, n).not.toContain(n);
     expect(names).not.toContain('old-indexer');
   });
 

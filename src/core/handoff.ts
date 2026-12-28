@@ -28,7 +28,7 @@ export function setLastStartHere(db: Db, principalId: string, at: number): void 
 }
 
 export const recipientNote = (folder: string, match: string): string =>
-  `Note: '${folder}' is not an agent name; recipients find documents only under their exact name (e.g. '${match}').`;
+  `Note: '${folder}' is nobody's mailbox, so this is an ordinary document and nobody is told about it. To write to ${match} use handoff_send.`;
 
 /** Closest name: one containing `wanted` or contained in it; the shortest length difference wins. */
 export function closestName(names: readonly string[], wanted: string): string | undefined {

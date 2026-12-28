@@ -1,6 +1,7 @@
 // handoff_send and handoff_ack. Sending is an ordinary create through commit (grants,
-// secret scan, quotas, audit); the commit hook registers the message. An ack changes only the
+// secret scan, quotas, audit), opened for its one path and never reviewed; the commit hook registers the message. An ack changes only the
 // envelope row and the document expiry; it is audited but is not a revision.
+import { randomBytes } from 'node:crypto';
 import { getLiveDocViewByPathKey, updateDocument } from '../store/documents.js';
 import { recordAudit } from './audit.js';
 import type { DocInfoOut } from './docview.js';
@@ -9,16 +10,17 @@ import { conflict, invalidInput, notFound, OpError } from './errors.js';
 import { recordMailEvent } from '../store/mailevents.js';
 import { getPrincipalById } from '../store/principals.js';
 import { EXTERNAL_TITLE_MAX, limitsOf, utcDayStart } from './external.js';
-import { atLeast, isMessageOnly, isSuperadmin, requireDoc, revisionOf, roleAt, type AccessContext } from './guard.js';
+import { isMailMember, isMessageOnly, isSuperadmin, requireDoc, revisionOf, type AccessContext } from './guard.js';
 import { AGENTS_DIR, closestName, HANDOFF_SPACE, isInboxSpace } from './handoff.js';
 import {
   ago,
   getMessage,
-  handoffRecipients,
   inboxSpacesOf,
   lastSeen,
+  mailSpacesOf,
   messageOut,
   recipientNamed,
+  recipientsFor,
   resolvedExpiry,
   setThread,
   statusOf,
@@ -67,7 +69,7 @@ export interface SendOut {
 
 /** "No agent" error: suggestions only from valid recipients of the spaces given (the caller's own). */
 function noRecipient(ctx: AccessContext, spaces: readonly SpaceRow[], raw: string): OpError {
-  const names = [...new Set(spaces.flatMap((s) => handoffRecipients(ctx.core, s).map((p) => p.name)))];
+  const names = [...new Set(spaces.flatMap((s) => recipientsFor(ctx, s).map((p) => p.name)))];
   const match = closestName(names, raw.trim().toLowerCase());
   const see = spaces.find((s) => s.slug === HANDOFF_SPACE) ?? (spaces.length === 1 ? spaces[0] : undefined);
   return invalidInput(
@@ -76,25 +78,25 @@ function noRecipient(ctx: AccessContext, spaces: readonly SpaceRow[], raw: strin
   );
 }
 
-/** Write context of a send into `<space>/<to>/`: a message-only member (Guest, external) may create exactly that message. */
-function sendCtx<C extends AccessContext>(ctx: C, space: SpaceRow, to: string): C {
-  return isMessageOnly(ctx, space) ? { ...ctx, inboxSend: { spaceId: space.id, folderKey: `${to.toLowerCase()}/` } } : ctx;
-}
+const NARROW = 'Access to single documents or folders does not include mail; ask an admin of the space to add you as a member.';
 
-/** The caller can create a message to `to` in this space (write on the recipient folder). */
-function canSendIn(ctx: AccessContext, space: SpaceRow, to: string): boolean {
-  return atLeast(roleAt(sendCtx(ctx, space, to), space, `${to.toLowerCase()}/`), 'write');
+/**
+ * No mail for the caller in a space it can see: archived, or it has access to single documents or folders only. The same
+ * answer whatever the recipient, so it tells nothing about who is a member.
+ */
+function noMailIn(space: SpaceRow): OpError {
+  return invalidInput('space', space.archived_at !== null ? `${space.slug} is archived.` : `You are not a member of ${space.slug}. ${NARROW}`);
 }
 
 /**
  * The inbox space of a send. A reply stays in the space of its parent (a
- * different `space` is an error). A given `space` must be one of the caller's inbox spaces; an unknown,
- * hidden or non-inbox slug gets one error and never falls back elsewhere. Otherwise: the unique inbox
- * space where the caller can write and `to` is a valid recipient; several → `handoff` if among them,
- * else an error listing only those. Errors name only the caller's own spaces and their recipients.
+ * different `space` is an error). A given `space` must be one where the caller is a mail member; an unknown,
+ * hidden or non-inbox slug gets one error and never falls back elsewhere. Otherwise: the unique space where the
+ * caller and `to` are both mail members; several → `handoff` if among them, else an error listing only those.
+ * The caller's own membership is settled before any name is looked up; errors name only its own spaces and their members.
  */
 function sendTarget(ctx: WriteContext, slug: string | undefined, parent: SpaceRow | undefined, rawTo: string): { space: SpaceRow; to: Recipient } {
-  const mine = inboxSpacesOf(ctx);
+  const mine = mailSpacesOf(ctx);
   let space: SpaceRow;
   // An old (alias) slug names its canonical space.
   const named = slug !== undefined ? ctx.snapshot.spaceBySlug.get(slug) : undefined;
@@ -102,22 +104,20 @@ function sendTarget(ctx: WriteContext, slug: string | undefined, parent: SpaceRo
     if (slug !== undefined && named?.id !== parent.id) throw invalidInput('space', `A reply stays in the space of reply_to (${parent.slug}); omit space.`);
     space = parent;
   } else if (slug !== undefined) {
-    const s = named ? mine.find((x) => x.id === named.id) : undefined;
+    const s = named ? inboxSpacesOf(ctx).find((x) => x.id === named.id) : undefined;
     if (!s) throw invalidInput('space', 'No such inbox space.');
     space = s;
   } else {
-    if (mine.length === 0) throw invalidInput('space', 'No inbox space you can write to.');
-    const hits = mine.filter((s) => recipientNamed(ctx.core, s, rawTo) !== undefined);
-    const writable = hits.filter((s) => canSendIn(ctx, s, rawTo.trim()));
-    // Read-only where the recipient is: the write itself refuses (forbidden), as before.
-    const pool = writable.length > 0 ? writable : hits;
+    if (mine.length === 0) throw invalidInput('space', `You are not a member of any space with messages. ${NARROW}`);
+    const pool = mine.filter((s) => recipientNamed(ctx, s, rawTo) !== undefined);
     if (pool.length === 0) throw noRecipient(ctx, mine, rawTo);
     const dflt = pool.find((s) => s.slug === HANDOFF_SPACE);
     if (dflt) space = dflt;
     else if (pool.length === 1) space = pool[0]!;
     else throw invalidInput('space', `Specify space: one of ${pool.map((s) => s.slug).join(', ')}.`);
   }
-  const to = recipientNamed(ctx.core, space, rawTo);
+  if (!isMailMember(ctx, space)) throw noMailIn(space);
+  const to = recipientNamed(ctx, space, rawTo);
   if (!to) throw noRecipient(ctx, [space], rawTo);
   return { space, to };
 }
@@ -126,7 +126,7 @@ export interface SendableRecipient {
   name: string;
   display_name: string;
   external: boolean;
-  /** Name of the managing person (principal owner), if any. */
+  /** Name of the managing person (principal owner), if any and if the caller can write to that person too. */
   manager: string | null;
   /** Free-text name of the person outside who runs an external agent. */
   owner_label: string | null;
@@ -137,17 +137,17 @@ export interface SendableRecipient {
 }
 
 /**
- * Whom the caller can message (the To picker): exactly the recipients `sendTarget` accepts —
- * a valid recipient in one of the caller's own inbox spaces where the caller can write the recipient's
- * folder. Never another space's members, never disabled principals, never the caller.
+ * Whom the caller can message (the To picker): exactly the recipients `sendTarget` accepts, without the caller itself.
+ * Secret channels use the same list in both directions.
  */
 export function sendableRecipients(ctx: AccessContext): SendableRecipient[] {
   const out = new Map<string, SendableRecipient>();
-  for (const space of inboxSpacesOf(ctx)) {
-    // A superadmin still sees archived spaces; nobody is offered there.
-    if (space.archived_at !== null) continue;
-    for (const r of handoffRecipients(ctx.core, space)) {
-      if (r.id === ctx.principal.id || !canSendIn(ctx, space, r.name)) continue;
+  // Managers are named only where the caller can write to them too (or is one, or administers everything).
+  const known = new Set<string>([ctx.principal.name]);
+  for (const space of mailSpacesOf(ctx)) {
+    for (const r of recipientsFor(ctx, space)) {
+      known.add(r.name);
+      if (r.id === ctx.principal.id) continue;
       const hit = out.get(r.id);
       if (hit) {
         hit.spaces.push(space.slug);
@@ -168,7 +168,10 @@ export function sendableRecipients(ctx: AccessContext): SendableRecipient[] {
       });
     }
   }
-  return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const seesAll = isSuperadmin(ctx);
+  return [...out.values()]
+    .map((r) => (r.manager === null || seesAll || known.has(r.manager) ? r : { ...r, manager: null }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Limits of an external sender: per-principal settings with defaults. */
@@ -223,9 +226,10 @@ export function messageFileName(title: string, now: number): string {
   return `${new Date(now).toISOString().slice(0, 10)}-${slug}`;
 }
 
+/** A new path with a random end: a counter would tell the sender that someone else sent the same title that day. */
 function freePath(ctx: WriteContext, spaceId: string, folder: string, base: string): string {
-  for (let i = 1; i < 1000; i++) {
-    const path = `${folder}/${base}${i === 1 ? '' : `-${i}`}.md`;
+  for (let i = 0; i < 10; i++) {
+    const path = `${folder}/${base}-${randomBytes(4).toString('hex')}.md`;
     if (!getLiveDocViewByPathKey(ctx.core.db, spaceId, pathKey(path))) return path;
   }
   throw conflict('path_taken');
@@ -238,8 +242,7 @@ export function messageContent(title: string, body: string): string {
 
 /**
  * The 1.21 send fields, validated before any write. A message-only sender (Guest, external) in the send space may not
- * use them at all. Every `related_to` target goes through the related resolver with the caller's **normal** context
- * (never `sendCtx`, which lets a message-only member write the recipient's folder). Returns the links to store, kind
+ * use them at all. Every `related_to` target goes through the related resolver with the caller's **normal** context. Returns the links to store, kind
  * normalised (a document backed by a message is stored as `message`), first occurrence kept.
  */
 function checkRichSend(ctx: WriteContext, space: SpaceRow, input: SendInput): ItemLink[] {
@@ -315,30 +318,27 @@ export function sendMessage(ctx: WriteContext, input: SendInput): SendOut {
       }
       thread = { threadId: row.thread_id, replyTo: row.doc_id };
     }
-    const wctx = sendCtx(ctx, space, to.name);
-    const path = freePath(wctx, space.id, to.name, messageFileName(title, ctx.core.now()));
-    const res = writeDocument(wctx, {
+    const path = freePath(ctx, space.id, to.name, messageFileName(title, ctx.core.now()));
+    // Only this write may create this one path; everything read back below uses the caller's own rights.
+    const res = writeDocument({ ...ctx, inboxSend: { spaceId: space.id, pathKey: pathKey(path), recipientId: to.id } }, {
       space: space.slug,
       path,
       content: messageContent(title, input.body),
       expectedRev: 0,
       message: `Message to ${to.name}`,
     });
-    // A message that needs review is not delivered: roll the proposal back and say so.
-    if (res.status !== 'committed') {
-      throw new OpError('conflict', { reason: 'review_required' }, `Your writes to ${space.slug} need review, so the message was not sent. Ask the space admin.`);
-    }
+    if (res.status !== 'committed') throw new Error('a message is never a proposal');
     if (thread) setThread(ctx.core.db, res.doc.id, thread.threadId, thread.replyTo);
     // The 1.21 fields, in the send transaction (message content: they go with the document by ON DELETE CASCADE).
     if (input.options !== undefined || input.dueAt !== undefined) {
       setMessageMeta(ctx.core.db, res.doc.id, { options: input.options ?? null, due_at: input.dueAt ?? null });
     }
     if (links.length > 0) insertItemLinks(ctx.core.db, res.doc.id, links);
-    const view = visibleMessage(wctx, res.doc.id);
+    const view = visibleMessage(ctx, res.doc.id);
     if (!view) throw new Error('sent message is not registered');
     const seen = lastSeen(ctx.core.db, to.id);
     return {
-      message: messageOut(wctx, view),
+      message: messageOut(ctx, view),
       doc: res.doc,
       recipient_last_seen: seen === null ? null : new Date(seen).toISOString(),
       ...(to.external ? { recipient_external: { owner: to.owner_label } } : {}),

@@ -11,6 +11,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { setGrant } from '../../src/core/grants.js';
+import { addGroupMember, createGroup, setGroupMembers } from '../../src/core/groups.js';
 import { applySpacesMigration, parsePair, previewSpacesMigration, renderSpacesMigration, type SpacePair } from '../../src/core/spacesmigrate.js';
 import type { SpaceRow } from '../../src/store/types.js';
 import type { ChangesResult, SearchResult } from '../helpers/api.js';
@@ -235,21 +236,84 @@ describe('migrate-spaces preview', () => {
     expect(p.blocked.join(' ')).toMatch(/Folder, document, group, propose or none grants in proj-alpha-inbox \(betabot\)/);
     h.core.db.prepare("DELETE FROM grants WHERE path_prefix = 'alphabot/'").run();
     h.core.acl.version++;
-    // A Viewer of the project who could send in the inbox would lose sending: blocks.
-    grant('proj-alpha', w.principals['alice-helper'].id, 'read');
-    p = previewSpacesMigration(h.core, [PAIR], { acceptOversight: true }).pairs[0]!;
-    expect(p.members.find((x) => x.name === 'alice-helper')!.blocks).toEqual(['loses_send']);
-    expect(p.ok).toBe(false);
-    // Review on in the project: messages would need review.
+    // A Viewer or Proposer of the project keeps its mail there (0.10: mail goes by membership): no block, no grant.
+    for (const role of ['read', 'propose'] as const) {
+      grant('proj-alpha', w.principals['alice-helper'].id, role);
+      p = previewSpacesMigration(h.core, [PAIR], { acceptOversight: true }).pairs[0]!;
+      expect(p.members.find((x) => x.name === 'alice-helper')).toMatchObject({ blocks: [], grant_added: null });
+      expect(p.ok).toBe(true);
+    }
+    // Review in the project does not touch mail; a personal none does.
     grant('proj-alpha', w.principals['alice-helper'].id, 'none');
     await s.alice.call('admin_space_update', { slug: 'proj-alpha', review_mode: 'all' });
     p = previewSpacesMigration(h.core, [PAIR], { acceptOversight: true }).pairs[0]!;
-    expect(p.blocked.join(' ')).toContain('has review on (all)');
+    expect(p.blocked).toEqual([expect.stringContaining('alice-helper: has a personal "none" on the project')]);
     expect(p.members.find((x) => x.name === 'alice-helper')!.blocks).toEqual(['project_deny']);
     expect(() => parsePair('proj-alpha')).toThrow(/Expected <project>=<inbox>/);
     expect(() => previewSpacesMigration(h.core, [PAIR, { project: 'proj-beta', inbox: 'proj-alpha-inbox' }])).toThrow(/more than one pair/);
     expect(() => previewSpacesMigration(h.core, [{ project: 'proj-alpha', inbox: 'proj-alpha' }])).toThrow(/two different spaces/);
     expect(previewSpacesMigration(h.core, [{ project: 'proj-beta', inbox: 'shared' }]).pairs[0]!.blocked[0]).toContain('shared is not a space with messages');
+  });
+
+  it('a project role from a group stays one: no personal grant is added, and mail there ends with the group', async () => {
+    const s = await setup();
+    const by = w.principals.alice.id;
+    const hermes = w.principals['alice-helper'].id;
+    const crew = createGroup(h.core, 'crew', '', by);
+    addGroupMember(h.core, crew.id, hermes, by);
+    setGrant(h.core, { spaceId: space('proj-alpha').id, scope: 'space', role: 'read', subjectType: 'group', subjectId: crew.id }, by);
+    const out = applySpacesMigration(h.core, [PAIR], { acceptOversight: true, actorId: by, via: 'cli' });
+    expect(out.pairs[0]!.members.find((m) => m.name === 'alice-helper')).toMatchObject({ project_after: 'viewer', grant_added: null, blocks: [] });
+    const names = async () => (await s.alphabot.call<{ recipients: { name: string }[] }>('handoff_recipients', {})).recipients.map((r) => r.name);
+    const readme = () => s.hermes.raw('read', { id: s.readme });
+    expect([(await names()).includes('alice-helper'), (await readme()).status]).toEqual([true, 200]);
+    setGroupMembers(h.core, crew, [], by);
+    // They may still share handoff: compare the spaces offered.
+    const spaces = (await s.alphabot.call<{ recipients: { name: string; spaces: string[] }[] }>('handoff_recipients', {})).recipients.find((r) => r.name === 'alice-helper')?.spaces ?? [];
+    expect(spaces).not.toContain('proj-alpha');
+    expect((await readme()).status).toBe(404);
+  });
+
+  it('mail that a project deny would hide blocks the pair: an external denied the project, a closed folder with moved mail', async () => {
+    const s = await setup();
+    const one = (name: string) => previewSpacesMigration(h.core, [PAIR], { acceptOversight: true }).pairs[0]!.members.find((m) => m.name === name)!;
+    grant('proj-alpha', (h.core.db.prepare("SELECT id FROM principals WHERE name = 'friend-bot'").get() as { id: string }).id, 'none');
+    expect(one('friend-bot')).toMatchObject({ blocks: ['project_deny'], grant_added: null, project_after: 'none' });
+    await s.alice.call('move', { id: s.a.id, to_path: 'archive/a.md', message: 'm' });
+    expect(one('alphabot').blocks).toEqual([]);
+    grant('proj-alpha', w.principals.alphabot.id, 'none', 'archive/');
+    expect(one('alphabot').blocks).toEqual(['project_folder_deny']);
+  });
+
+  it('access to single folders or documents of the project that a Guest membership would hide blocks the pair', async () => {
+    const s = await setup();
+    const one = (name: string) => previewSpacesMigration(h.core, [PAIR], { acceptOversight: true }).pairs[0]!.members.find((m) => m.name === name)!;
+    const clear = (scope: string) => {
+      h.core.db.prepare("DELETE FROM grants WHERE space_id = ? AND scope = ?").run(space('proj-alpha').id, scope);
+      h.core.acl.version++;
+    };
+    const friend = (h.core.db.prepare("SELECT id FROM principals WHERE name = 'friend-bot'").get() as { id: string }).id;
+    for (const [name, id, block] of [['alice-helper', w.principals['alice-helper'].id, 'narrow_access_hidden'], ['friend-bot', friend, 'external_loses_documents']] as const) {
+      grant('proj-alpha', id, 'read', 'notes/');
+      expect(one(name).blocks, name).toEqual([block]);
+      clear('path');
+      setGrant(h.core, { spaceId: space('proj-alpha').id, scope: 'doc', pathPrefix: null, docId: s.readme, role: 'read', subjectType: 'principal', subjectId: id }, w.principals.alice.id);
+      expect(one(name).blocks, name).toEqual([block]);
+      clear('doc');
+      expect(one(name).blocks, name).toEqual([]);
+    }
+  });
+
+  it('a target with messages already on: an external that is a member through a group gets no personal grant', async () => {
+    await setup();
+    const by = w.principals.alice.id;
+    const friend = (h.core.db.prepare("SELECT id FROM principals WHERE name = 'friend-bot'").get() as { id: string }).id;
+    await w.client('alice').call('admin_space_update', { slug: 'proj-alpha', inbox: true, review_mode: 'all' });
+    const crew = createGroup(h.core, 'crew', '', by);
+    addGroupMember(h.core, crew.id, friend, by);
+    setGrant(h.core, { spaceId: space('proj-alpha').id, scope: 'space', role: 'read', subjectType: 'group', subjectId: crew.id }, by);
+    const p = previewSpacesMigration(h.core, [PAIR], { acceptOversight: true }).pairs[0]!;
+    expect(p.members.find((m) => m.name === 'friend-bot')).toMatchObject({ project_after: 'guest', grant_added: null, blocks: [] });
   });
 
   it('admin_spaces_preview: the same dry run for admins; invisible to others', async () => {
